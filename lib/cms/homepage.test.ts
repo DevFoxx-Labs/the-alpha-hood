@@ -6,7 +6,8 @@ import { seedDemoCatalog } from "@/lib/catalog/seed";
 import { createMemoryCatalogStore } from "@/lib/catalog/store";
 import { parseShopAll, saveCategories, saveCollections, shopAllCategories, taxonomyView } from "@/lib/catalog/taxonomy";
 import { createMemoryReviewStore } from "@/lib/reviews/store";
-import { applyHomepage, BUILTIN_IMAGES, builtInContent, builtInDrop, envLandingLayout, INTERNAL_HREF_RE, landingLayout, parseAmbassador, parseCampaign, parseHeroSlides, parseHomepage, parseLimited, parsePoints, parseSeo, parseSpotlights } from "./homepage";
+import { applyHomepage, BUILTIN_IMAGES, builtInContent, builtInDrop, envLandingLayout, INTERNAL_HREF_RE, landingLayout, parseAmbassador, parseCampaign, parseFilm, parseHeroSlides, parseHomepage, parseLimited, parseMarquee, parsePoints, parseSeo, parseSpotlights } from "./homepage";
+import type { HomeBlock } from "./types";
 import { homepageView, saveHomepage } from "./homepage-admin";
 import { MOCK_DROP_HOMEPAGE, MOCK_HOMEPAGE } from "./mock-home";
 
@@ -206,7 +207,7 @@ describe("landing page layout switch (full store ↔ exclusive drop)", () => {
   it("the drop layout has no discount / combo / category / tab / new-arrival blocks — only the drop's sections", () => {
     const types = MOCK_DROP_HOMEPAGE.map((b) => b.type);
     for (const gone of ["promo_band", "offer_tiles", "collection_tiles", "category_rail", "product_tabs", "product_grid"]) expect(types, gone).not.toContain(gone);
-    expect(types).toEqual(["hero", "marquee", "ambassador", "product_spotlight", "product_spotlight", "exclusive_points", "limited_edition", "club_band", "ugc_grid", "trust_strip", "seo"]);
+    expect(types).toEqual(["hero", "marquee", "ambassador", "product_spotlight", "brand_film", "product_spotlight", "exclusive_points", "limited_edition", "club_band", "ugc_grid", "trust_strip", "seo"]);
   });
 
   it("layout must be store, drop or null (follow the environment); default store", () => {
@@ -291,6 +292,85 @@ describe("landing page layout switch (full store ↔ exclusive drop)", () => {
     v = await homepageView(deps);
     expect(v.content.layout).toBe("store");
     expect(v.content.drop?.spotlights?.[0].productId).toBe(real); // and the drop's content is kept too
+  });
+});
+
+describe("film band + word tapes (Admin → Homepage, per layout)", () => {
+  const base = builtInContent(MOCK_HOMEPAGE, MOCK_DROP_HOMEPAGE);
+  const ofType = <T extends HomeBlock["type"]>(page: HomeBlock[], type: T) => page.find((b): b is Extract<HomeBlock, { type: T }> => b.type === type);
+
+  it("built-in starting point matches what the store shows, and validates", () => {
+    expect(base.film).toMatchObject({ enabled: true, film: "logo-intro", cta: { href: "/about" } });
+    expect(base.marquee).toMatchObject({ enabled: true, liveLinks: true });
+    expect(base.drop.film.enabled).toBe(true);
+    expect(base.drop.marquee.front).toContain("Hand-signed");
+    expect(parseFilm(base.film)).toEqual(base.film);
+    expect(parseMarquee(base.marquee)).toEqual(base.marquee);
+    expect(parseMarquee(base.drop.marquee)).toEqual(base.drop.marquee);
+  });
+
+  it("switched off → the section is gone from that layout only", () => {
+    const content = { film: { ...base.film, enabled: false }, marquee: { ...base.marquee, enabled: false } };
+    const store = applyHomepage(MOCK_HOMEPAGE, content, "store");
+    expect(ofType(store, "brand_film")).toBeUndefined();
+    expect(ofType(store, "marquee")).toBeUndefined();
+    const drop = applyHomepage(MOCK_DROP_HOMEPAGE, content, "drop");
+    expect(ofType(drop, "brand_film")).toBeDefined();
+    expect(ofType(drop, "marquee")).toBeDefined();
+    const dropOff = applyHomepage(MOCK_DROP_HOMEPAGE, { drop: { film: { ...base.drop.film, enabled: false } } }, "drop");
+    expect(ofType(dropOff, "brand_film")).toBeUndefined();
+  });
+
+  it("customised → admin text, film, button and words replace the built-in; links follow the layout", () => {
+    const film = parseFilm({ ...base.film, eyebrow: "Wear the hood", cta: null });
+    const marquee = parseMarquee({ enabled: true, front: ["Winter drop", "Free shipping"], back: ["Made in India"], liveLinks: false });
+    const store = applyHomepage(MOCK_HOMEPAGE, { film, marquee }, "store");
+    expect(ofType(store, "brand_film")).toMatchObject({ eyebrow: "Wear the hood", cta: null, film: "logo-intro" });
+    expect(ofType(store, "marquee")).toMatchObject({ front: ["Winter drop", "Free shipping"], back: ["Made in India"], links: "none", below: "light" });
+    const drop = applyHomepage(MOCK_DROP_HOMEPAGE, { drop: { marquee: { ...marquee, liveLinks: true } } }, "drop");
+    expect(ofType(drop, "marquee")).toMatchObject({ links: "drop", below: "dark" });
+    // Same position as the built-in block.
+    expect(store.findIndex((b) => b.type === "brand_film")).toBe(MOCK_HOMEPAGE.findIndex((b) => b.type === "brand_film"));
+  });
+
+  it("film: only a built film id (no URL / path / prototype key), same-site button, plain text, no extra fields", () => {
+    for (const bad of ["https://evil.example/x.mp4", "/brand/film/logo-intro-16x9.mp4", "__proto__", "constructor", "", 1]) {
+      expect(() => parseFilm({ ...base.film, film: bad }), String(bad)).toThrow(/choose one of the films/);
+    }
+    expect(() => parseFilm({ ...base.film, cta: { label: "Go now", href: "javascript:alert(1)" } })).toThrow();
+    expect(() => parseFilm({ ...base.film, cta: { label: "Go now", href: "https://evil.example" } })).toThrow();
+    expect(() => parseFilm({ ...base.film, src: "https://evil.example/x.mp4" })).toThrow();
+    expect(() => parseFilm({ ...base.film, label: "" })).toThrow(/description/);
+    expect(() => parseFilm({ ...base.film, eyebrow: "x".repeat(81) })).toThrow();
+  });
+
+  it("tapes: 1–8 words per tape, 2–32 characters, only characters the display font has", () => {
+    const t = (over: Record<string, unknown>) => parseMarquee({ ...base.marquee, ...over });
+    expect(() => t({ front: [] })).toThrow(/1–8/);
+    expect(() => t({ back: Array.from({ length: 9 }, (_, i) => `Word ${i}`) })).toThrow(/1–8/);
+    expect(() => t({ front: ["x".repeat(33)] })).toThrow();
+    for (const bad of ["₹999 only", "नया ड्रॉप", "<script>", "Sale 🔥", "50% off"]) expect(() => t({ front: [bad] }), bad).toThrow(/English letters/);
+    expect(t({ front: ["When it's gone, it's gone!", "Rock & roll"] }).front).toHaveLength(2);
+    expect(() => t({ below: "dark" })).toThrow();
+    expect(() => t({ links: "categories" })).toThrow();
+  });
+
+  it("saving: per-layout parts saved and kept; null goes back to built-in; summary reports them", async () => {
+    let v = await homepageView(deps);
+    expect(v.films).toContain("logo-intro");
+    const r = await saveHomepage(deps, { revision: v.revision, film: { ...v.builtIn.film, enabled: false }, drop: { marquee: { ...v.builtIn.drop.marquee, front: ["Signed"] } } });
+    expect(r.summary).toMatchObject({ film: false, dropTapes: true, tapes: -1, dropFilm: -1 });
+    v = await homepageView(deps);
+    expect(v.content.film?.enabled).toBe(false);
+    expect(v.content.drop?.marquee?.front).toEqual(["Signed"]);
+    await saveHomepage(deps, { revision: v.revision, hero: [slide()] });
+    v = await homepageView(deps);
+    expect(v.content.film?.enabled).toBe(false); // parts left out keep what is stored
+    await saveHomepage(deps, { revision: v.revision, film: null, drop: { marquee: null } });
+    v = await homepageView(deps);
+    expect(v.content.film).toBeUndefined();
+    expect(v.content.drop?.marquee).toBeUndefined();
+    await expect(saveHomepage(deps, { revision: v.revision, film: { ...v.builtIn.film, film: "https://evil.example/x.mp4" } })).rejects.toThrow(/choose one of the films/);
   });
 });
 

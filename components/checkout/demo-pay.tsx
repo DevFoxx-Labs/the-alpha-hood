@@ -2,6 +2,7 @@
 
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { AlphaLoader } from "@/components/store/alpha-loader";
 import { Button } from "@/components/ui/button";
 import { formatINR } from "@/lib/format";
 import { api, ApiError } from "./api";
@@ -44,7 +45,9 @@ export function DemoPay() {
             {error}
           </p>
         ) : !payment ? (
-          <p className="mt-4 text-[14px] text-ink-2">Loading…</p>
+          <div className="mt-6 flex justify-center">
+            <AlphaLoader size={56} label="Loading payment" showLabel />
+          </div>
         ) : (
           <>
             <dl className="tabular mt-5 space-y-2 text-[14px]">

@@ -1,3 +1,4 @@
+import { getFilm } from "@/lib/brand/films";
 import { MASCOT, MASCOT_HERO } from "@/lib/brand/mascot";
 import { ValidationError } from "@/lib/http/guard";
 import { asObject, cleanText, rejectUnknownFields } from "@/lib/validation";
@@ -14,7 +15,7 @@ import type { Device, FigureLook, HeroSlide, HomeBlock } from "./types";
  * own media store (`/api/media/med_…`, checked to exist) or one of the built-in brand images (allow-list). Nothing
  * here is ever fetched from a URL an admin typed.
  */
-export const HOMEPAGE_LIMITS = { slides: 6, headlineLines: 3, seoGroups: 3, seoLinks: 24, seoParagraphs: 3, ambassadorProducts: 4, limitedProducts: 3, editionMax: 100_000, spotlights: 6, spotlightDetails: 5, points: 4 } as const;
+export const HOMEPAGE_LIMITS = { slides: 6, headlineLines: 3, seoGroups: 3, seoLinks: 24, seoParagraphs: 3, ambassadorProducts: 4, limitedProducts: 3, editionMax: 100_000, spotlights: 6, spotlightDetails: 5, points: 4, tapeWords: 8, tapeWordLength: 32 } as const;
 
 export interface StoredHeroSlide {
   id: string;
@@ -100,6 +101,26 @@ export interface StoredPoints {
   points: { title: string; text: string }[];
 }
 
+/** Brand film band (`brand_film`): which built film plays and the line + button under it. */
+export interface StoredFilm {
+  enabled: boolean;
+  /** Id in lib/brand/films.json (built by scripts/build-brand-film.py) — never a URL. */
+  film: string;
+  /** Name of the band for screen readers. */
+  label: string;
+  eyebrow: string;
+  cta: { label: string; href: string } | null;
+}
+
+/** Crossed word tapes under the hero (`marquee`). Colour below and link source stay as the layout defines them. */
+export interface StoredMarquee {
+  enabled: boolean;
+  front: string[];
+  back: string[];
+  /** Add the live links to the front tape (full store: categories; drop: its pieces + pieces left). */
+  liveLinks: boolean;
+}
+
 export type LandingLayout = "store" | "drop";
 
 /** The "Exclusive drop" landing page's own parts (hero and SEO differ from the full store's). */
@@ -108,6 +129,8 @@ export interface StoredDrop {
   seo?: StoredSeo;
   spotlights?: StoredSpotlight[];
   points?: StoredPoints;
+  film?: StoredFilm;
+  marquee?: StoredMarquee;
 }
 
 export interface HomepageContent {
@@ -122,6 +145,10 @@ export interface HomepageContent {
   ambassador?: StoredAmbassador;
   /** Limited-edition drop (pinned finale). */
   limited?: StoredLimited;
+  /** Full store's film band. */
+  film?: StoredFilm;
+  /** Full store's word tapes under the hero. */
+  marquee?: StoredMarquee;
 }
 
 // ── Images ─────────────────────────────────────────────────────────────────────────────────────────
@@ -379,11 +406,56 @@ export function parsePoints(raw: unknown): StoredPoints {
   };
 }
 
+export function parseFilm(raw: unknown, where = "Film band"): StoredFilm {
+  const o = asObject(raw);
+  rejectUnknownFields(o, ["enabled", "film", "label", "eyebrow", "cta"]);
+  // An id from the built films only (allow-list, own-property lookup) — never a URL or a path.
+  if (typeof o.film !== "string" || !getFilm(o.film)) throw new ValidationError(`${where}: choose one of the films.`);
+  return {
+    enabled: o.enabled !== false,
+    film: o.film,
+    label: text(o.label, `${where} description`, 4, 80),
+    eyebrow: text(o.eyebrow, `${where} small line`, 0, 80),
+    cta: o.cta === null || o.cta === undefined ? null : cta(o.cta, where),
+  };
+}
+
+/** Anton is self-hosted with the basic Latin subset: words outside it would fall back to another font. */
+const TAPE_WORD_RE = /^[A-Za-z0-9 '’\-&,.!]+$/;
+function tapeWords(v: unknown, where: string): string[] {
+  const { tapeWords: max, tapeWordLength: len } = HOMEPAGE_LIMITS;
+  if (!Array.isArray(v) || v.length < 1 || v.length > max) throw new ValidationError(`${where}: 1–${max} words or phrases.`);
+  return v.map((w, i) => {
+    const word = text(w, `${where} ${i + 1}`, 2, len);
+    if (!TAPE_WORD_RE.test(word)) throw new ValidationError(`${where} ${i + 1}: use English letters, numbers, spaces and ' - & , . ! only.`);
+    return word;
+  });
+}
+
+export function parseMarquee(raw: unknown, where = "Word tapes"): StoredMarquee {
+  const o = asObject(raw);
+  rejectUnknownFields(o, ["enabled", "front", "back", "liveLinks"]);
+  return {
+    enabled: o.enabled !== false,
+    front: tapeWords(o.front, `${where}: yellow tape`),
+    back: tapeWords(o.back, `${where}: black tape`),
+    liveLinks: o.liveLinks !== false,
+  };
+}
+
 /** `drop` in the save body: each part content or null (built-in); parts left out keep what is stored. */
 export function parseDrop(raw: unknown, current: StoredDrop | undefined): StoredDrop {
   const o = asObject(raw);
-  rejectUnknownFields(o, ["hero", "seo", "spotlights", "points"]);
+  rejectUnknownFields(o, ["hero", "seo", "spotlights", "points", "film", "marquee"]);
   const next: StoredDrop = { ...(current ?? {}) };
+  if (o.film !== undefined) {
+    if (o.film === null) delete next.film;
+    else next.film = parseFilm(o.film, "Film band (drop)");
+  }
+  if (o.marquee !== undefined) {
+    if (o.marquee === null) delete next.marquee;
+    else next.marquee = parseMarquee(o.marquee, "Word tapes (drop)");
+  }
   if (o.hero !== undefined) {
     if (o.hero === null) delete next.hero;
     else next.hero = parseHeroSlides(o.hero);
@@ -409,8 +481,16 @@ export function parseDrop(raw: unknown, current: StoredDrop | undefined): Stored
  * `null` (go back to the built-in content). Parts left out keep what is stored.
  */
 export function parseHomepage(body: Record<string, unknown>, current: HomepageContent | undefined): HomepageContent {
-  rejectUnknownFields(body, ["revision", "layout", "drop", "hero", "campaign", "seo", "ambassador", "limited"]);
+  rejectUnknownFields(body, ["revision", "layout", "drop", "hero", "campaign", "seo", "ambassador", "limited", "film", "marquee"]);
   const next: HomepageContent = { ...(current ?? {}) };
+  if (body.film !== undefined) {
+    if (body.film === null) delete next.film;
+    else next.film = parseFilm(body.film);
+  }
+  if (body.marquee !== undefined) {
+    if (body.marquee === null) delete next.marquee;
+    else next.marquee = parseMarquee(body.marquee);
+  }
   if (body.layout !== undefined) {
     // null = no admin choice: follow LANDING_LAYOUT (or the full store).
     if (body.layout === null) delete next.layout;
@@ -472,6 +552,19 @@ const seoOf = (blocks: HomeBlock[]): StoredSeo => {
   return seo?.type === "seo" ? { heading: seo.heading, groups: seo.groups, text: seo.text } : { heading: "More about shopping with us", groups: [], text: [] };
 };
 
+const filmOf = (blocks: HomeBlock[]): StoredFilm => {
+  const f = blocks.find((b) => b.type === "brand_film");
+  return f?.type === "brand_film"
+    ? { enabled: true, film: f.film, label: f.label, eyebrow: f.eyebrow, cta: f.cta }
+    : { enabled: false, film: "logo-intro", label: "The Alpha Hood logo film", eyebrow: "", cta: null };
+};
+const marqueeOf = (blocks: HomeBlock[]): StoredMarquee => {
+  const m = blocks.find((b) => b.type === "marquee");
+  return m?.type === "marquee"
+    ? { enabled: true, front: m.front, back: m.back, liveLinks: m.links !== "none" }
+    : { enabled: false, front: ["New drops every week"], back: ["Designed in India"], liveLinks: false };
+};
+
 /** The built-in drop parts in the stored shape (spotlight product ids are empty: the admin picks them). */
 export function builtInDrop(dropBlocks: HomeBlock[]): Required<StoredDrop> {
   const points = dropBlocks.find((b) => b.type === "exclusive_points");
@@ -482,11 +575,13 @@ export function builtInDrop(dropBlocks: HomeBlock[]): Required<StoredDrop> {
       b.type === "product_spotlight" ? [{ lead: b.lead, title: b.title, productId: b.productId, details: b.details, signedBy: b.signedBy, editionSize: b.editionSize, reverse: b.reverse }] : [],
     ),
     points: points?.type === "exclusive_points" ? { title: points.title, points: points.points } : { title: "Why it's exclusive", points: [] },
+    film: filmOf(dropBlocks),
+    marquee: marqueeOf(dropBlocks),
   };
 }
 
 /** The built-in parts in the stored shape, so "Customise" starts from what the store shows today. */
-export function builtInContent(blocks: HomeBlock[], dropBlocks: HomeBlock[] = []): Required<HomepageContent> {
+export function builtInContent(blocks: HomeBlock[], dropBlocks: HomeBlock[] = []): Required<HomepageContent> & { drop: Required<StoredDrop> } {
   const hero = blocks.find((b) => b.type === "hero");
   const campaign = blocks.find((b) => b.type === "campaign_band");
   const amb = blocks.find((b) => b.type === "ambassador");
@@ -515,6 +610,8 @@ export function builtInContent(blocks: HomeBlock[], dropBlocks: HomeBlock[] = []
         ? { enabled: true, kicker: campaign.kicker, headline: campaign.headline, text: campaign.text, cta: campaign.cta, image: campaign.image.src, alt: campaign.image.alt, bg: campaign.image.bg }
         : { enabled: false, kicker: "", headline: ["New season"], text: "", cta: { label: "Shop now", href: "/collections/new-in" }, image: MASCOT["scene-22-the-pack"].src, alt: "Campaign image", bg: null },
     seo: seoOf(blocks),
+    film: filmOf(blocks),
+    marquee: marqueeOf(blocks),
   };
 }
 
@@ -563,9 +660,23 @@ export function applyHomepage(blocks: HomeBlock[], content: HomepageContent | nu
   const drop = layout === "drop" ? content.drop : undefined;
   const heroContent = layout === "drop" ? drop?.hero : content.hero;
   const seoContent = layout === "drop" ? drop?.seo : content.seo;
+  const filmContent = layout === "drop" ? drop?.film : content.film;
+  const marqueeContent = layout === "drop" ? drop?.marquee : content.marquee;
   let spotlightsDone = false;
   const out: HomeBlock[] = [];
   for (const block of blocks) {
+    if (block.type === "brand_film" && filmContent) {
+      const { enabled, ...rest } = filmContent;
+      if (enabled) out.push({ ...block, ...rest });
+      continue;
+    }
+    if (block.type === "marquee" && marqueeContent) {
+      if (!marqueeContent.enabled) continue;
+      // The colour below and which links fit stay as the layout defines them; the admin can only switch them off.
+      const links = marqueeContent.liveLinks ? (block.links === "none" ? (layout === "drop" ? "drop" : "categories") : block.links) : "none";
+      out.push({ ...block, front: marqueeContent.front, back: marqueeContent.back, links });
+      continue;
+    }
     if (block.type === "product_spotlight" && drop?.spotlights) {
       // The admin's list replaces the built-in spotlights, at the first one's place.
       if (!spotlightsDone) {

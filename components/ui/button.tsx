@@ -1,6 +1,7 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
 import * as React from "react";
+import { LoaderEyes } from "@/components/store/alpha-loader";
 import { cn } from "@/lib/utils";
 
 /** DESIGN.md §3 Button: square, uppercase 700 label, 48 px (lg 54, sm 36). */
@@ -40,17 +41,16 @@ function Button({ className, variant, size, asChild = false, loading = false, ch
   return (
     <Comp
       data-slot="button"
-      className={cn(buttonVariants({ variant, size }), className)}
+      // Busy is not "unavailable": keep full colour so the loader's eyes read clearly.
+      className={cn(buttonVariants({ variant, size }), loading && "disabled:opacity-100", className)}
       disabled={asChild ? undefined : disabled || loading}
       aria-busy={loading || undefined}
       {...props}
     >
       {loading && !asChild ? (
         <>
-          <span
-            aria-hidden="true"
-            className="size-4 animate-spin rounded-full border-2 border-current border-r-transparent"
-          />
+          {/* Brand loader: the wolf's blinking eyes instead of a round spinner. */}
+          <LoaderEyes />
           <span className="sr-only">Loading</span>
           <span aria-hidden="true">{children}</span>
         </>

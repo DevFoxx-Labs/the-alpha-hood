@@ -50,6 +50,7 @@ describe("CMS adapter", () => {
       "product_tabs",
       "shop_the_look",
       "product_grid",
+      "brand_film",
       "campaign_band",
       "club_band",
       "ugc_grid",

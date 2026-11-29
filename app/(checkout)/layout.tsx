@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { CookiePreferencesButton } from "@/components/consent/cookie-banner";
 import { CheckoutHeader } from "@/components/checkout/checkout-header";
+import { NavigationLoader } from "@/components/store/navigation-loader";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
@@ -16,6 +17,9 @@ export default function CheckoutLayout({ children }: LayoutProps<"/">) {
       <main id="main" className="flex-1">
         {children}
       </main>
+      <Suspense fallback={null}>
+        <NavigationLoader />
+      </Suspense>
       <footer className="border-t border-line bg-white">
         <nav aria-label="Legal" className="mx-auto flex max-w-[1280px] flex-wrap gap-x-5 gap-y-2 px-4 py-4 text-[12px] text-ink-2 lg:px-10">
           <Link href="/legal/terms" className="hover:text-ink">Terms</Link>

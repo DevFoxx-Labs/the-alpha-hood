@@ -6,11 +6,11 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { formatDeliveryDate } from "@/components/pdp/use-delivery";
+import { AlphaLoader } from "@/components/store/alpha-loader";
 import { GarmentArt } from "@/components/store/garment-art";
 import { useStoreUI } from "@/components/store/store-ui-provider";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
-import { Skeleton } from "@/components/ui/skeleton";
 import { track } from "@/lib/analytics/client";
 import { formatINR } from "@/lib/format";
 import type { publicOrder } from "@/lib/orders/store";
@@ -92,9 +92,8 @@ export function OrderConfirmation() {
   }
   if (!order) {
     return (
-      <div className="mx-auto max-w-[720px] space-y-4 px-4 py-12" aria-busy="true">
-        <Skeleton className="h-28 w-full" />
-        <Skeleton className="h-64 w-full" />
+      <div className="mx-auto grid min-h-[420px] max-w-[720px] place-items-center px-4 py-12" aria-busy="true">
+        <AlphaLoader size={88} label="Loading your order" showLabel />
       </div>
     );
   }
@@ -113,6 +112,9 @@ export function OrderConfirmation() {
         {order.status === "confirmed" ? (
           // MASCOT_PROMPTS #12 "Celebration" — only for a confirmed order, never for a failed or pending payment.
           <Mascot name="alpha-12-celebration" sizes="180px" blend className="mx-auto w-[150px] lg:w-[180px]" />
+        ) : order.status === "pending_payment" && polls < MAX_POLLS ? (
+          // Payment wait: the brand loader while we poll the payment partner (the title says what is happening).
+          <AlphaLoader size={72} label="Confirming your payment" delay={false} className="mx-auto" />
         ) : (
           <Icon icon={status.icon} size={40} className={`mx-auto ${status.tone}`} />
         )}

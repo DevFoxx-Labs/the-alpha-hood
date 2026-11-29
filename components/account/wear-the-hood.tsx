@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useId, useState } from "react";
 import { Mascot } from "@/components/brand/mascot";
 import { api, ApiError } from "@/components/checkout/api";
+import { AlphaLoader } from "@/components/store/alpha-loader";
 import { showMessageToast } from "@/components/store/toast";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -131,6 +132,10 @@ export function WearTheHoodView() {
               {photo ? (
                 // eslint-disable-next-line @next/next/no-img-element -- private, owner-only upload preview
                 <img src={photo.url} alt="Your photo" className="mt-2 h-40 w-32 object-cover" />
+              ) : busy ? (
+                <div className="mt-2 grid h-40 w-32 place-items-center border border-line">
+                  <AlphaLoader size={56} label="Uploading photo" showLabel delay={false} />
+                </div>
               ) : (
                 <input
                   id={`${id}-f`}

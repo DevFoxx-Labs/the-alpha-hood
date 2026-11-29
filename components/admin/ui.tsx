@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AlertDialog as AD, Dialog as DialogPrimitive, Select as SelectPrimitive, Slot, Tooltip as TooltipPrimitive } from "radix-ui";
 import * as React from "react";
 import { useEffect, useRef, useState } from "react";
+import { AlphaLoader, LoaderEyes } from "@/components/store/alpha-loader";
 import { cn } from "@/lib/utils";
 
 /**
@@ -55,8 +56,8 @@ export function AButton({
     );
   }
   return (
-    <button className={cn(buttonVariants({ variant, size }), className)} disabled={disabled || loading} aria-busy={loading || undefined} {...props}>
-      {loading ? <span aria-hidden="true" className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" /> : null}
+    <button className={cn(buttonVariants({ variant, size }), loading && "disabled:opacity-100", className)} disabled={disabled || loading} aria-busy={loading || undefined} {...props}>
+      {loading ? <LoaderEyes className="h-2.5 w-8" /> : null}
       {children}
     </button>
   );
@@ -407,7 +408,7 @@ export function DataTable<T>({
     <div className="relative overflow-hidden rounded-xl border border-border bg-card">
       {busy || !rows ? (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/60 backdrop-blur-[2px]" aria-busy="true">
-          <span className="h-5 w-5 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
+          <AlphaLoader size={48} />
         </div>
       ) : null}
       <div className="overflow-x-auto">

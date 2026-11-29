@@ -160,6 +160,21 @@ export type HomeBlock = Targeting & { id: string } & (
         links: "categories" | "drop" | "none";
       }
     | {
+        /**
+         * Brand film band: a short muted film on black that plays only while it is on screen, after the page has loaded
+         * (never for reduced motion / Data-Saver unless the visitor presses play). 16:9 on desktop, a 4:5 centre crop on
+         * phones. Page load only fetches the poster still.
+         */
+        type: "brand_film";
+        /** Id in lib/brand/films.json (built by scripts/build-brand-film.py). Unknown id = block not shown. */
+        film: string;
+        /** Accessible name of the band, e.g. "The Alpha Hood logo film". */
+        label: string;
+        /** Small line under the film; empty = none. */
+        eyebrow: string;
+        cta: { label: string; href: string } | null;
+      }
+    | {
         type: "seo";
         heading: string;
         groups: { title: string; links: NavLink[] }[];

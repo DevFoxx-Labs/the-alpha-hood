@@ -3,6 +3,7 @@
 import { StarIcon } from "@hugeicons/core-free-icons";
 import { useCallback, useEffect, useId, useState } from "react";
 import { api, ApiError } from "@/components/checkout/api";
+import { AlphaLoader } from "@/components/store/alpha-loader";
 import { GarmentArt } from "@/components/store/garment-art";
 import { showMessageToast } from "@/components/store/toast";
 import {
@@ -89,8 +90,8 @@ function PhotoPicker({ value, onChange }: { value: string[]; onChange: (ids: str
           </div>
         ))}
         {value.length < MAX_PHOTOS ? (
-          <label htmlFor={id} className={cn("grid h-20 w-16 cursor-pointer place-items-center border border-dashed border-ink-2 text-center text-[11px] font-semibold", busy && "opacity-50")}>
-            {busy ? "Uploading…" : "+ Add photo"}
+          <label htmlFor={id} className={cn("grid h-20 w-16 cursor-pointer place-items-center border border-dashed border-ink-2 text-center text-[11px] font-semibold", busy && "cursor-wait")}>
+            {busy ? <AlphaLoader size={40} label="Uploading photo" delay={false} /> : "+ Add photo"}
             <input
               id={id}
               type="file"

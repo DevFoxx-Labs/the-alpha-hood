@@ -12,10 +12,11 @@ describe("AButton", () => {
     expect(html).toContain("border-input"); // outline variant applied to the link
     expect(html).not.toContain("<button");
   });
-  it("as a button it shows the spinner while loading and is disabled", () => {
+  it("as a button it shows the brand loader (blinking wolf eyes) while loading and is disabled", () => {
     const html = renderToStaticMarkup(h(AButton, { loading: true }, "Save"));
     expect(html).toMatch(/^<button[^>]*disabled/);
-    expect(html).toContain("animate-spin");
+    expect(html).toContain("ah-blink");
+    expect(html).not.toContain("animate-spin");
   });
 });
 

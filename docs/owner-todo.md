@@ -2,6 +2,18 @@
 
 Items only the owner can do. Never ticked off without the owner's confirmation.
 
+## 2026-11-29 (omnichannel / POS design — `docs/alpha-hood-store-kit/OMNICHANNEL-SAAR.md` §5)
+- [ ] Answer the omnichannel questions:
+  - first stores, cities/states, own or franchise, outlets/pop-ups;
+  - warehouses;
+  - ship-from-store / click & collect, and from when;
+  - safety stock per size;
+  - exact vs banded in-store availability;
+  - OSM vs MapTiler;
+  - area managers.
+- [ ] Answer `POS.md` §13 (build vs buy, hardware, EDC provider, store return policy, discount limits, offline need, barcodes).
+- [ ] CA: sign off the revenue definition (`OMNICHANNEL.md` HQ-02: COD and returns timing) and inter-state transfer documents.
+
 ## 2026-11-22 (after M0/M1)
 - [ ] Decide the commerce platform: headless Shopify (A) or Medusa (B) — PRD §4.
 - [ ] Provide legal entity details: company name, registered address, GSTIN, support email/phone,

@@ -1,0 +1,36 @@
+{
+  "logo-intro": {
+    "16x9": {
+      "width": 1280,
+      "height": 720,
+      "webm": {
+        "src": "/brand/film/logo-intro-16x9.79f310f413.webm",
+        "bytes": 488199
+      },
+      "mp4": {
+        "src": "/brand/film/logo-intro-16x9.d81d5a28d0.mp4",
+        "bytes": 533671
+      },
+      "poster": {
+        "src": "/brand/film/logo-intro-16x9-poster.5e607ad9da.webp",
+        "bytes": 112264
+      }
+    },
+    "4x5": {
+      "width": 720,
+      "height": 900,
+      "webm": {
+        "src": "/brand/film/logo-intro-4x5.ce4fdfa4e5.webm",
+        "bytes": 488794
+      },
+      "mp4": {
+        "src": "/brand/film/logo-intro-4x5.30683c9dc9.mp4",
+        "bytes": 579950
+      },
+      "poster": {
+        "src": "/brand/film/logo-intro-4x5-poster.e30b92e0fb.webp",
+        "bytes": 57014
+      }
+    }
+  }
+}

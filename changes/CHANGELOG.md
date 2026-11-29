@@ -1,5 +1,174 @@
 # Change log
 
+## 2026-11-29 — Omnichannel design: multi-store locations, unified stock, HQ console, store locator (docs only, proposed)
+
+**Asked for:** a POS inside this app that runs many stores/outlets, each with its own stock and an overall total;
+an admin view of each store, revenue (online + offline) and stock everywhere; and a store locator with a map that
+the admin manages and customers browse.
+
+- `docs/alpha-hood-store-kit/OMNICHANNEL.md` (new): the foundation that `POS.md` assumes. It covers:
+  - **Locations** (`LOC`): warehouse, store, outlet, kiosk, pop-up and shop-in-shop types, plus regions and a
+    franchise-ready legal entity.
+  - **Per-location stock on an append-only movement ledger** (`INV`). `WH-01` is migrated from today's
+    single-pool `inventory_skus`, so the web store is unchanged. The four stock numbers are defined, and online
+    ATP comes from locations allowed to ship.
+  - **HQ console** (`HQ`): one revenue definition across channels (`channel`, `soldAt`, `fulfilledFrom`), an
+    Overview, Store detail and the "Where is it?" stock grid.
+  - **Store locator** (`SL`): admin pin on the existing Leaflet map; SSR `/stores` + store pages with
+    `ClothingStore` JSON-LD; "near me" computed on the device; banded in-store availability on the PDP.
+  - Register screen sketch, data tables, threat model, milestones OMNI-M0…M4 (the locator can ship before the
+    POS), store-owner recommendations and open questions.
+- `POS.md` now links to it.
+- `docs/alpha-hood-store-kit/OMNICHANNEL-SAAR.md` (new): a Hindi owner brief of the same design. It covers the main
+  points, the build order, store-owner advice and the questions for the owner.
+- The questions were added to `docs/owner-todo.md`. No code changed.
+
+## 2026-11-29 — Admin → Homepage: film band and hero word tapes can be switched off and customised
+
+**Asked for:** check whether the film band can be switched on/off and customised from the admin (it couldn't), then
+build everything except video upload.
+
+- **Film band** (`StoredFilm`, `content.film` / `content.drop.film`) — one per layout, like the hero:
+  - on/off;
+  - pick a film from the built ones (`lib/brand/films.json`, sent to the editor as `films`);
+  - film description for screen readers;
+  - the small line under it;
+  - the button text + link, or no button.
+- **Word tapes under the hero** (`StoredMarquee`, `content.marquee` / `content.drop.marquee`):
+  - on/off;
+  - the yellow (front) and black (back) tape words: one per row, 1–8 per tape, 2–32 characters;
+  - "add live links": full store = categories; drop = its pieces + "N left" from real stock.
+  - The colour below the tapes and which kind of links fit stay as each layout defines them.
+- **Editor** (`components/admin/homepage-editor.tsx`): two new cards, "Word tapes under the hero" and "Film band".
+  - They follow "Edit … of: Full store / Exclusive drop".
+  - Each card has the same Customise / Use built-in flow; nothing changes on the store until Save.
+  - The film picker says video upload isn't available yet.
+- **Storefront** (`applyHomepage`): switched off = the block is removed from that layout only. Customised = the
+  admin's text replaces the built-in, in the same place.
+- **Threat model:**
+  - New inputs are admin-only (`catalog.write`, existing route, same-origin, rate limit, audit, optimistic revision).
+  - Film is an id from the allow-list (`getFilm`, own-property lookup): no URL, path or `__proto__`.
+  - Button links are same-site paths only (`INTERNAL_HREF_RE`).
+  - Text is plain and length-capped.
+  - Tape words are limited to the characters the self-hosted Anton subset has (no ₹, Devanagari, emoji, `<`, `%`), so
+    they never fall back to another font.
+  - Unknown fields are refused; a client can't set `below` / `links` directly.
+- **Tests:** `lib/cms/homepage.test.ts`, "film band + word tapes", 6 tests:
+  - the built-in parts validate;
+  - off removes the block from that layout only;
+  - customised text, film and words show in place, and links follow the layout;
+  - bad film ids, URLs, `javascript:`, extra fields and bad tape characters are refused;
+  - save, keep and null → built-in, plus the save summary.
+- **Verified:**
+  - `pnpm typecheck` ✔ · eslint on changed files ✔ · `pnpm build` ✔.
+  - `pnpm test` without `lib/db/**`: 53 files / 577 tests ✔.
+  - `lib/db/contract.test.ts` on local MySQL: 119 passed, 3 failed, 4 skipped. Failures: the local `alpha_hood_test`
+    schema is behind (table `reviews` missing, column `login_email` unknown). This change doesn't touch the database.
+  - The admin screen wasn't opened in a browser (it needs a staff sign-in). Check it at 1440 / 390 px.
+
+## 2026-11-29 — Brand loader: the wolf with blinking, glowing eyes replaces round spinners
+
+**Asked for:** instead of round spinners, a progress indicator made from the logo and the logo film's blinking eyes,
+with a glow, used for page loading, buttons, uploads and the payment wait.
+
+- **Asset, from the master, not redrawn:** `scripts/build-loader-mark.mjs` splits `public/brand/logo/mark_color.svg`
+  into two layers.
+  - The wolf without its eyes: `public/brand/loader/wolf-body.<hash>.svg`, 45 KB, cached `immutable` (next.config.ts).
+  - The two Wolf-eye Yellow paths: `lib/brand/loader-mark.json`, 3.5 KB, inlined.
+  - `lib/brand/loader-mark.test.ts` proves the body is the master minus only the eye path, byte for byte.
+- **`components/store/alpha-loader.tsx`** (no JS, works in server components):
+  - `AlphaLoader`: `role="status"`, spoken label, fades in after 300 ms so fast loads never flash.
+  - `AlphaMark`: the animated wolf on its own (decorative).
+  - `LoaderEyes`: the two eyes on a black strip, for buttons.
+- **Animation** (`globals.css` `ah-*`, transform / opacity only):
+  - a blink, then a double blink, on a 3.6 s cycle (`scaleY` to 0.06 around the eyes);
+  - a blurred copy of the eyes pulses its opacity as the glow (the blur itself is static);
+  - with reduced motion the eyes stay open and glowing.
+- **Where it is used:**
+  - **Page loading:** `NavigationLoader` in the store and checkout layouts. On an in-app link click or back/forward,
+    after 300 ms a fixed card with the wolf shows until the new URL lands (gives up after 12 s). It does not block
+    clicks and is not in the server HTML.
+  - **Buttons:** `components/ui/button.tsx` and the admin `AButton`. Busy buttons keep full colour (no 40% fade).
+    Also the admin sidebar's pending link and the admin table's busy overlay.
+  - **Uploads:**
+    - the admin `UploadProgress` (homepage, style and taxonomy photos), with the wolf beside the % bar;
+    - review, return and Wear-the-Hood photo tiles (return photos had no uploading state before);
+    - the admin CSV import wait.
+  - **Payment wait:**
+    - order confirmation while the order loads;
+    - while `pending_payment` is polled (the clock icon stays once polling stops, and for `needs_review`);
+    - the dev demo-pay page.
+- **Why not `loading.tsx`:** in Next 16 with Cache Components, a route-group `loading.tsx` turns the whole page into
+  one fallback. The hero would no longer be in the first HTML (worse LCP), so page loading is a client overlay instead.
+- **Not changed:** content skeletons (bag, checkout, account, admin lists) stay. They hold the page's shape (CLS), and
+  the admin panel standard asks for skeletons.
+- **Threat model:** static assets and UI only; no new endpoint or input, nothing sent anywhere. The navigation loader
+  only reads link `href`s, and only same-origin http(s) links count (tested).
+- **Tests:** `components/store/alpha-loader.test.ts` covers:
+  - the status role and label, fixed size, low-priority image with no preload;
+  - button eyes, plus a guard that fails if `animate-spin` comes back in `app/` or `components/`;
+  - which clicks count as a page load.
+  Admin `ui.test.ts` was updated.
+- **Checked in headless Chrome** (dev server):
+  - `/dev/components` Loader block at 1440, 390 and 360 px: overflowX 0.
+  - The blink reaches `scaleY` 0.06. With reduced motion: no transform, glow visible.
+  - Home at 390 px, link click: the loader card shows during the load and is gone after landing.
+  - Seen in the same session, not caused by this change: `/dev/components` logs a `Date.now()` prerender warning and
+    a duplicate key (`mock_111`) from its mock data.
+- **Verification:** `pnpm typecheck` ✓ · `pnpm lint` ✓ · `pnpm test` 703/703 ✓ · `pnpm build` ✓ (204 pages, with a
+  throwaway `SECRET_BOX_KEY` / `OTP_PEPPER` in the shell, as before).
+  - An earlier full run had 26 failures, all in `lib/db/contract.test.ts` on local MySQL: duplicate keys and counts
+    that didn't add up. The file passed 126/126 on its own straight after, and the next full run was clean.
+  - It looks like a flaky shared test database, not this change (which touches no data code).
+- **Not measured:** Lighthouse / CWV before and after. The loader is not in the server HTML, and its image is
+  low-priority with no preload.
+
+## 2026-11-29 — Logo film band on the landing page (both layouts), with no cost to page load
+
+**Asked for:** use the promo videos (an 8-second logo teaser, a store walkthrough, 16:9 and 9:16) on the landing page
+to make it more engaging, without slowing the page. The first one given was the 8-second teaser
+(`The_Alpha_Hood_Logo_Animation_16x9.mp4`).
+
+- **What it is:** a logo intro: glowing eyes in the dark, the wolf mark builds, the wordmark lands. The logo sits in the
+  centre, so it would fight a hero headline. It became its own black **film band** (`brand_film` CMS block,
+  `components/home/brand-film.tsx`) and loops seamlessly (it opens and closes on the eyes in the dark).
+  - Store layout: after "New arrivals", before "The Pack".
+  - Drop layout: between Piece 01 and Piece 02.
+  - Under the film: "Designed in India · Built for the ones who lead" and an "Our story" link (volt on black).
+- **Web copies** (`scripts/build-brand-film.py`, ffmpeg): from a 17.8 MB, 1080p master with audio, it makes:
+  - 16:9 at 1280×720 and a 4:5 centre crop at 720×900 for phones;
+  - WebM (VP9) ≈ 0.49 MB and MP4 (H.264, faststart) ≈ 0.53–0.58 MB per shape;
+  - no audio track;
+  - colours re-encoded only (no grading);
+  - poster stills (WebP, 112 KB / 57 KB, served through next/image);
+  - content-hashed names (`public/brand/film/`), cached `immutable` (next.config.ts), with the manifest at
+    `lib/brand/films.json`.
+- **Performance (web-performance §6b video):**
+  - Page load fetches **only the lazy poster**. The box is sized (`aspect-[4/5]`, `md:aspect-video`, max 85svh), so
+    there is no layout shift.
+  - `<FilmPlayer>` (small client island) waits for `load`, then for the band to be 35% on screen, and then sets `src`
+    on a `preload="none"` muted video. It plays one file: the shape for the screen, WebM where supported. It pauses
+    off screen.
+  - Reduced motion or Data-Saver: no download until the visitor presses play.
+  - Pause/Play button (44 px, Hugeicons, `aria-label`) covers WCAG 2.2.2 for moving content.
+- **Checked in headless Chrome** (dev server, drop layout):
+  - At 1440, 390 and 360 px, 0 film requests before scrolling. After scrolling, exactly one file, playing, with the
+    button showing "Pause film".
+  - Reduced motion at 390 px: no film request, poster only, "Play film".
+  - No horizontal overflow at any of the three widths.
+- **Threat model:** static files only, no new endpoint or input. The film id comes from built-in content and is looked
+  up with `Object.hasOwn` (unknown → nothing rendered). Self-hosted, so no third-party embed or tracker (DPDP).
+- **Tests:** `components/home/brand-film.test.ts` covers:
+  - only a lazy poster in the HTML, with no video URL;
+  - load, view, reduced-motion and saveData gates;
+  - unknown ids (including `__proto__`);
+  - every file exists, is < 1 MB and has a hashed name;
+  - the immutable header;
+  - the band is on both layouts.
+  `lib/cms` block-order tests were updated.
+- **Verified:** `pnpm typecheck` ✔ · eslint on changed files ✔ · `pnpm test components/home lib/cms` 6 files / 57 tests ✔
+  · `pnpm build` ✔. Note: `pnpm exec vitest` currently fails for every file ("reading 'config'"). Use `pnpm test`.
+
 ## 2026-11-29 — Signature upload works at any size (Auto-fit / Use as uploaded), real upload progress; real claw marks
 
 **Asked for:** (1) the limited-edition signature upload stuck on "Uploading…", then failed with "must be 600–6000 px".

@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { api, ApiError } from "@/components/checkout/api";
 import { formatDeliveryDate } from "@/components/pdp/use-delivery";
+import { AlphaLoader } from "@/components/store/alpha-loader";
 import { GarmentArt } from "@/components/store/garment-art";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -15,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { RadioCard, RadioDot, RadioGroup } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatINR } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { useMe } from "./account-frame";
 import { useOrder } from "./order-detail";
 
@@ -52,6 +54,7 @@ export function ReturnForm({ number }: { number: string }) {
   const [reason, setReason] = useState<string>("too_small");
   const [comment, setComment] = useState("");
   const [photos, setPhotos] = useState<{ id: string; url: string }[]>([]);
+  const [uploading, setUploading] = useState(false);
   const [resolution, setResolution] = useState<"exchange" | "store_credit" | "refund">("exchange");
   const [refundTo, setRefundTo] = useState<"upi" | "store_credit">("upi");
   const [upiId, setUpiId] = useState("");
@@ -88,6 +91,7 @@ export function ReturnForm({ number }: { number: string }) {
       setError("Photos must be JPEG or PNG and 5 MB or smaller.");
       return;
     }
+    setUploading(true);
     try {
       const res = await fetch("/api/returns/photos", { method: "POST", headers: { "Content-Type": file.type }, body: file });
       const data = (await res.json().catch(() => null)) as { id?: string; error?: { message?: string } } | null;
@@ -96,6 +100,8 @@ export function ReturnForm({ number }: { number: string }) {
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed.");
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -231,9 +237,9 @@ export function ReturnForm({ number }: { number: string }) {
                 </span>
               ))}
               {photos.length < 3 ? (
-                <label className="grid h-20 w-16 cursor-pointer place-items-center border border-dashed border-ink-2 text-[11px] text-ink-2">
-                  Add
-                  <input type="file" accept="image/jpeg,image/png" className="sr-only" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+                <label className={cn("grid h-20 w-16 cursor-pointer place-items-center border border-dashed border-ink-2 text-[11px] text-ink-2", uploading && "cursor-wait")}>
+                  {uploading ? <AlphaLoader size={40} label="Uploading photo" delay={false} /> : "Add"}
+                  <input type="file" accept="image/jpeg,image/png" className="sr-only" disabled={uploading} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
                 </label>
               ) : null}
             </div>

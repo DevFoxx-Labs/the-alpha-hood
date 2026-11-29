@@ -2,6 +2,7 @@ import { ProductCard } from "@/components/store/product-card";
 import { ArrowLink, CampaignBand, CollectionTile, OfferTile, PromoBand } from "@/components/store/merch-tiles";
 import { CategorySlider } from "./category-slider";
 import { AmbassadorBand } from "./ambassador-band";
+import { BrandFilm } from "./brand-film";
 import { BrandMarquee } from "./brand-marquee";
 import { LimitedFinale } from "./limited-finale";
 import { ProductSpotlight } from "./product-spotlight";
@@ -136,6 +137,9 @@ function Block({ resolved, left }: { resolved: ResolvedHomeBlock; left: number |
           below={block.below}
         />
       );
+
+    case "brand_film":
+      return <BrandFilm block={block} />;
 
     case "trust_strip":
       return (

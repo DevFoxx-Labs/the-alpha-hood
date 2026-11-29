@@ -3,6 +3,7 @@ import type { CatalogAdminDeps } from "@/lib/catalog/admin";
 import { type Demand, demandFor } from "@/lib/catalog/hold";
 import { revisionOf, write } from "@/lib/catalog/taxonomy";
 import { skuKey } from "@/lib/catalog/store";
+import { FILM_IDS } from "@/lib/brand/films";
 import { ValidationError } from "@/lib/http/guard";
 import { asObject } from "@/lib/validation";
 import { BUILTIN_IMAGES, builtInContent, envLandingLayout, type HomepageContent, landingLayout, HOMEPAGE_LIMITS, mediaIdsOf, parseHomepage, productIdsOf } from "./homepage";
@@ -55,6 +56,8 @@ export async function homepageView(deps: CatalogAdminDeps, alerts?: AlertStore) 
     /** What the store shows when a part isn't customised — the editor's starting point. */
     builtIn: builtInContent(MOCK_HOMEPAGE, MOCK_DROP_HOMEPAGE),
     builtInImages: BUILTIN_IMAGES,
+    /** Films built by scripts/build-brand-film.py, for the film band's picker. */
+    films: FILM_IDS,
     limits: HOMEPAGE_LIMITS,
   };
 }
@@ -85,6 +88,10 @@ export async function saveHomepage(deps: CatalogAdminDeps, body: unknown): Promi
       seoLinks: homepage.seo ? homepage.seo.groups.reduce((n, g) => n + g.links.length, 0) : -1,
       ambassador: homepage.ambassador ? (homepage.ambassador.enabled ? homepage.ambassador.productIds.length : 0) : -1,
       limited: homepage.limited ? (homepage.limited.enabled ? homepage.limited.productIds.length : 0) : -1,
+      film: homepage.film ? homepage.film.enabled : -1,
+      dropFilm: homepage.drop?.film ? homepage.drop.film.enabled : -1,
+      tapes: homepage.marquee ? homepage.marquee.enabled : -1,
+      dropTapes: homepage.drop?.marquee ? homepage.drop.marquee.enabled : -1,
     },
   };
 }

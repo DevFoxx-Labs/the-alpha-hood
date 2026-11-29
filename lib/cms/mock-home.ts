@@ -118,6 +118,16 @@ export const MOCK_HOMEPAGE: HomeBlock[] = [
   },
   { id: "look-street-uniform", type: "shop_the_look", lookId: "street-uniform", lead: "Shop", title: "The look" },
   { id: "new-arrivals", type: "product_grid", lead: "Fresh", title: "New arrivals", viewAllHref: "/collections/new-in", sort: "newest", limit: 4 },
+  // The 8-second logo film: a dark breather between the product rows and the pack. It loops seamlessly (it opens and
+  // closes on the glowing eyes in the dark).
+  {
+    id: "logo-film",
+    type: "brand_film",
+    film: "logo-intro",
+    label: "The Alpha Hood logo film",
+    eyebrow: "Designed in India · Built for the ones who lead",
+    cta: { label: "Our story", href: "/about" },
+  },
   {
     id: "the-pack",
     type: "campaign_band",
@@ -246,6 +256,8 @@ export const MOCK_DROP_HOMEPAGE: HomeBlock[] = [
     editionSize: 100,
     reverse: false,
   },
+  // Between the two pieces: the same logo film as the full store.
+  blockById("logo-film"),
   {
     id: "spotlight-tee",
     type: "product_spotlight",

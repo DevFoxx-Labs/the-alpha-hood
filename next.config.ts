@@ -53,6 +53,10 @@ const nextConfig: NextConfig = {
         headers: [{ key: "X-Robots-Tag", value: "noindex, follow" }],
       })),
       { source: "/search", headers: [{ key: "X-Robots-Tag", value: "noindex, follow" }] },
+      // Brand films (scripts/build-brand-film.py): content-hashed names, so a new cut is a new URL.
+      { source: "/brand/film/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
+      // Brand loader body (scripts/build-loader-mark.mjs): content-hashed name as well.
+      { source: "/brand/loader/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
       // PWA: the service worker must always be revalidated so a fix ships at once.
       { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache" }, { key: "Service-Worker-Allowed", value: "/" }] },
     ];

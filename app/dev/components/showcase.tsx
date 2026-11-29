@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { AlphaLoader, AlphaMark } from "@/components/store/alpha-loader";
 import { Badge, LowStockNote } from "@/components/store/badges";
 import { CheckoutStep, DoneLine, PaymentMethods, type PaymentChoice } from "@/components/store/checkout-blocks";
 import { ColourPicker } from "@/components/store/colour-picker";
@@ -257,6 +258,35 @@ export function ComponentShowcase({
         <Button size="lg" className="w-full sm:w-auto">
           Pay {formatINR(toPay)} securely
         </Button>
+      </Block>
+
+      {/* ───────────── Brand loader ───────────── */}
+      <Block title="Loader" spec="components/store/alpha-loader.tsx · the wolf's eyes blink and glow (brand film)">
+        <Label>Page / payment wait · sizes</Label>
+        <div className="flex flex-wrap items-end gap-8">
+          <AlphaLoader size={88} label="Loading your order" showLabel delay={false} />
+          <AlphaLoader size={64} label="Loading page" showLabel delay={false} />
+          <AlphaLoader size={40} label="Uploading photo" delay={false} />
+        </div>
+        <Label>Buttons while loading</Label>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button loading>Pay securely</Button>
+          <Button variant="outline" loading>
+            Save
+          </Button>
+          <Button size="sm" loading>
+            Apply
+          </Button>
+        </div>
+        <div className="on-dark mt-3 flex flex-wrap items-center gap-3 bg-black p-4">
+          <Button variant="on-dark" loading>
+            Shop the drop
+          </Button>
+          <Button variant="volt" loading>
+            Join now
+          </Button>
+          <AlphaMark size={64} />
+        </div>
       </Block>
 
       {/* ───────────── Badges ───────────── */}

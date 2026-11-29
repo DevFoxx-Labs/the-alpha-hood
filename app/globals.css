@@ -360,6 +360,57 @@
 }
 
 /*
+ * Brand loader (components/store/alpha-loader.tsx): the wolf's eyes blink (a single blink, then a double blink, like
+ * the brand film) while a blurred copy of the eyes glows. Transform / opacity only; the blur is static and tiny.
+ * Reduced motion (global rule above) leaves every animation on its last frame: eyes open, glow on, loader visible.
+ */
+@layer components {
+  @keyframes ah-blink {
+    0%,
+    40%,
+    46%,
+    84%,
+    87%,
+    90%,
+    100% {
+      transform: scaleY(1);
+    }
+    43%,
+    85.5%,
+    88.5% {
+      transform: scaleY(0.06);
+    }
+  }
+  @keyframes ah-glow {
+    0%,
+    100% {
+      opacity: 0.9;
+    }
+    50% {
+      opacity: 0.3;
+    }
+  }
+  @keyframes ah-loader-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  .ah-blink {
+    animation: ah-blink 3.6s ease-in-out infinite;
+  }
+  .ah-glow {
+    filter: blur(var(--ah-glow, 2px));
+    animation: ah-glow 1.8s ease-in-out infinite;
+  }
+  .ah-loader-in {
+    animation: ah-loader-in 200ms ease-out 300ms both;
+  }
+}
+
+/*
  * ───────────── Ambassador band + Limited-edition finale (homepage) ─────────────
  * Ported from the GymYardHQ hero and download finale. CSS only, scroll-driven (view timelines), transform / opacity
  * only (no animated blur: our performance rule for big display text). Without scroll timelines or with reduced motion

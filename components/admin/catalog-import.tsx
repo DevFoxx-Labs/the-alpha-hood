@@ -3,6 +3,7 @@
 import { Download04Icon, FileImportIcon } from "@hugeicons/core-free-icons";
 import Link from "next/link";
 import { useState } from "react";
+import { AlphaLoader } from "@/components/store/alpha-loader";
 import { cn } from "@/lib/utils";
 import { adminApi, notify, useAdmin } from "./admin-shell";
 import { AButton, AIcon, Card, Confirm, DataTable, ErrorState, KpiCard, PageHeader, StatusBadge } from "./ui";
@@ -97,7 +98,11 @@ export function CatalogImportScreen() {
         </div>
       </Card>
 
-      {busy && !report ? <div className="h-40 animate-pulse rounded-xl bg-muted" aria-busy="true" /> : null}
+      {busy && !report ? (
+        <div className="grid h-40 place-items-center rounded-xl bg-muted" aria-busy="true">
+          <AlphaLoader size={56} label="Reading the file" showLabel />
+        </div>
+      ) : null}
 
       {report ? (
         <>

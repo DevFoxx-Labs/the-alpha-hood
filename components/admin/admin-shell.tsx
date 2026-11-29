@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { DropdownMenu, Tooltip as TooltipPrimitive } from "radix-ui";
 import { createContext, Suspense, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { LoaderEyes } from "@/components/store/alpha-loader";
 import { type Permission, type Role, ROLE_META } from "@/lib/admin/permissions";
 import { cn } from "@/lib/utils";
 import { NAV_CONFIG, type NavItem } from "./nav";
@@ -325,7 +326,7 @@ function NavLeaf({ item, active, collapsed, count }: { item: Exclude<NavItem, { 
 /** Inline feedback on the clicked sidebar link while its page loads (must sit inside the <Link>). */
 function PendingDot() {
   const { pending } = useLinkStatus();
-  return pending ? <span aria-hidden="true" className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent" /> : null;
+  return pending ? <LoaderEyes className="h-2 w-[26px]" /> : null;
 }
 
 function ThemeToggle({ dark, onToggle }: { dark: boolean; onToggle: () => void }) {

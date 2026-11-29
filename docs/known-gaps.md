@@ -159,13 +159,18 @@
   address + customer, GST assumes one warehouse state, consent sources are web/android/ios only.
 
 ## Product / design
+- 🟡 Brand films (`brand_film` block, 2026-11-29): Admin → Homepage can switch the band on/off per layout, pick a
+  film and edit its line and button, but can't upload a video. New films are made by a developer with
+  `python -I scripts/build-brand-film.py <master> --id <id> --poster <s>` and then show up in the picker. The store
+  walkthrough (click-to-play, with sound) is not built. The 9:16 masters aren't used: phones get a 4:5 centre crop.
+- 🟡 Brand loader (`components/store/alpha-loader.tsx`, 2026-11-29): the page-loading overlay covers store and
+  checkout link clicks and back/forward only. A navigation started from code (`router.push`, e.g. after sign-in) shows
+  no overlay; those screens have their own button loaders. The admin uses its sidebar pending eyes + skeletons, not
+  the overlay. Content skeletons (bag, checkout, account, admin lists) were kept on purpose (layout shape, CLS).
 - 🟡 Limited-edition signature: no real ambassador signature uploaded yet, so the write-on and the "Signed" stamp/tape
   words don't show. Upload it in Admin → Homepage → Limited edition (any size; Auto-fit or Use as uploaded).
 - 🟡 Signature Auto-fit (`components/admin/upload-media.ts`) treats light pixels as paper. A signature in light ink
   (e.g. silver/gold pen) or on dark paper loses ink. Then use "Use as uploaded" with a transparent PNG.
-- 🟡 Hero crossed tapes (`components/home/brand-marquee.tsx`, 2026-11-29): the front/back words are built in
-  (`lib/cms/mock-home.ts`) for both layouts. Admin → Homepage can't edit them yet. Fix: add `marquee.front/back` to the
-  homepage document + editor (allow-listed length and characters, Anton-safe). Links and stock are already live.
 - 🟡 Hero tapes on very wide screens: each half of the loop is sized for screens up to about 2560 px. Wider ones could show
   a gap at the end of the loop. Fix: raise `fillHalf`'s `minPx` (costs DOM nodes).
 - 🟡 `docs/` is in `.gitignore`, so `docs/samples/outline-text-background/` (the owner's original sample, 2026-11-28)
@@ -291,6 +296,11 @@
 - 🟡 The admin contract tests (incl. the new password-reset ones) only ran on memory on 2026-11-25. The local
   MongoDB test target timed out in setup (not running), and MySQL / PostgreSQL are commented out in `.env.test.local`.
   Re-run `lib/db/contract.test.ts` against all three databases before deploying migration `2026_11_28_008`.
+  - 2026-11-29: on local MySQL, 119 passed and 3 failed, because the `alpha_hood_test` schema is behind: table `reviews`
+    is missing and column `login_email` is unknown. Fix: run the migrations on the local `_test` database, then re-run.
+  - 2026-11-29 (later): one full `pnpm verify` had 26 MySQL contract failures (duplicate keys, counts off). The file
+    passed 126/126 alone, and the next full run was clean. Likely leftover rows or parallel runs sharing
+    `alpha_hood_test`. Fix: give each test run its own key prefix, or clean up per test.
 - 🟡 Reports chart uses plain CSS bars (`recharts` not installed — needs the owner's OK to add the package).
 - 🟡 No notification bell feed in the admin topbar yet (counts only).
 - 🟡 Missing negative tests: admin ticket reuse, COD payout marked paid twice, production setup without/with a wrong token.
