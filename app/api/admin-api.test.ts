@@ -38,6 +38,11 @@ import { PATCH as staffPATCH } from "./admin/staff/[id]/route";
 import { POST as resetLinkPOST } from "./admin/staff/[id]/reset-link/route";
 import { POST as forgotPOST } from "./admin/password/forgot/route";
 import { GET as subscribersGET } from "./admin/subscribers/route";
+import { GET as locationsGET, POST as locationsPOST } from "./admin/locations/route";
+import { GET as locationGET, PUT as locationPUT } from "./admin/locations/[id]/route";
+import { GET as locationGeoGET } from "./admin/locations/geo/route";
+import { GET as stockGET, POST as stockPOST } from "./admin/stock/route";
+import { GET as stockHistoryGET } from "./admin/stock/history/route";
 import { GET as settingsGET } from "./admin/settings/route";
 import { GET as smsGET, POST as smsPOST } from "./admin/sms-providers/route";
 import { DELETE as smsDELETE, PATCH as smsPATCH } from "./admin/sms-providers/[id]/route";
@@ -510,6 +515,104 @@ describe("categories & collections: authorization (lib/catalog/taxonomy.ts)", ()
     expect((await homepagePUT(req("/api/admin/homepage", "PUT", { revision: 0, hero: [] }, { cookie: marketing }))).status).toBe(403);
     expect((await homepagePUT(req("/api/admin/homepage", "PUT", { revision: 0, hero: [] }, { cookie: owner, headers: { origin: "https://evil.example" } }))).status).toBe(403);
     expect((await homepageGET(req("/api/admin/homepage", "GET", undefined, { cookie: owner }))).status).toBe(409);
+  });
+});
+
+describe("stores & locations (OMNI-M0, LOC-01)", () => {
+  const draft = (over: Record<string, unknown> = {}) => ({
+    name: "Bandra West", type: "store", status: "active", region: "Mumbai",
+    address: { line1: "Shop 4, Linking Road", line2: "", landmark: "", city: "Mumbai", state: "Maharashtra", pincode: "400050" },
+    geo: { lat: 19.0596, lng: 72.8295 }, phone: "022 2640 1234", whatsapp: "", email: "", gstin: "",
+    hours: Array.from({ length: 7 }, () => ({ open: "11:00", close: "21:00" })), specialDays: [],
+    capabilities: { sellsInStore: true, fulfilsOnline: false, clickAndCollect: false, acceptsReturns: true },
+    safetyStock: 1, showOnLocator: true, description: "", amenities: ["trial_rooms"], reopensOn: "", ...over,
+  });
+
+  it("401 without a session; read-only roles can't write; others 403; cross-origin refused", async () => {
+    expect((await locationsGET(req("/api/admin/locations", "GET"))).status).toBe(401);
+    expect((await locationsPOST(req("/api/admin/locations", "POST", { code: "MUM-09", draft: draft() }))).status).toBe(401);
+    const support = await invite(`support-loc-${ip}@example.test`, "support");
+    expect((await locationsGET(req("/api/admin/locations", "GET", undefined, { cookie: support }))).status).toBe(403);
+    const warehouse = await invite(`wh-loc-${ip}@example.test`, "warehouse");
+    expect((await locationsGET(req("/api/admin/locations", "GET", undefined, { cookie: warehouse }))).status).toBe(200);
+    expect((await locationsPOST(req("/api/admin/locations", "POST", { code: "MUM-09", draft: draft() }, { cookie: warehouse }))).status).toBe(403);
+    expect((await locationsPOST(req("/api/admin/locations", "POST", { code: "MUM-09", draft: draft() }, { cookie: owner, headers: { origin: "https://evil.example" } }))).status).toBe(403);
+  });
+
+  it("store-form geocoding (current location → address): locations.write only, India only, valid pincode only", async () => {
+    expect((await locationGeoGET(req("/api/admin/locations/geo?lat=19.06&lng=72.83", "GET"))).status).toBe(401);
+    const warehouse = await invite(`wh-geo-${ip}@example.test`, "warehouse");
+    expect((await locationGeoGET(req("/api/admin/locations/geo?lat=19.06&lng=72.83", "GET", undefined, { cookie: warehouse }))).status).toBe(403);
+    expect((await locationGeoGET(req("/api/admin/locations/geo?lat=51.5&lng=-0.12", "GET", undefined, { cookie: owner }))).status).toBe(422);
+    expect((await locationGeoGET(req("/api/admin/locations/geo?lat=abc", "GET", undefined, { cookie: owner }))).status).toBe(422);
+    expect((await locationGeoGET(req("/api/admin/locations/geo?pincode=12345", "GET", undefined, { cookie: owner }))).status).toBe(422);
+  });
+
+  it("the default warehouse exists; create validates on the server, edits are optimistic and audited", async () => {
+    const list = (await (await locationsGET(req("/api/admin/locations", "GET", undefined, { cookie: owner }))).json()).locations as { code: string }[];
+    expect(list.some((l) => l.code === "WH-01")).toBe(true);
+    const bad = await locationsPOST(req("/api/admin/locations", "POST", { code: "MUM-07", draft: draft({ type: "warehouse" }) }, { cookie: owner }));
+    expect(bad.status).toBe(422);
+    expect((await bad.json()).error.fields).toHaveProperty("showOnLocator");
+    const made = await locationsPOST(req("/api/admin/locations", "POST", { code: `ST${"ABCDEFGHIJ"[ip % 10]}-${String(ip % 100).padStart(2, "0")}`, draft: draft({ name: `Bandra ${ip}` }) }, { cookie: owner }));
+    expect(made.status).toBe(201);
+    const loc = (await made.json()).location as { id: string; version: number; phone: string };
+    expect(loc.phone).toBe("+912226401234");
+    expect((await locationGET(req(`/api/admin/locations/${loc.id}`, "GET", undefined, { cookie: owner }), p({ id: loc.id }))).status).toBe(200);
+    expect((await locationGET(req("/api/admin/locations/../x", "GET", undefined, { cookie: owner }), p({ id: "../x" }))).status).toBe(404);
+    const saved = await locationPUT(req(`/api/admin/locations/${loc.id}`, "PUT", { version: loc.version, draft: draft({ name: `Linking Road ${ip}` }) }, { cookie: owner }), p({ id: loc.id }));
+    expect(saved.status).toBe(200);
+    const stale = await locationPUT(req(`/api/admin/locations/${loc.id}`, "PUT", { version: loc.version, draft: draft({ name: "Lost" }) }, { cookie: owner }), p({ id: loc.id }));
+    expect(stale.status).toBe(409);
+    const actions = (await resolveAudit().list({ target: `location:${loc.id}` })).map((a) => a.action);
+    expect(actions).toEqual(expect.arrayContaining(["locations.create", "locations.update"]));
+  });
+});
+
+describe("stock by location (INV-01/02)", () => {
+  const storeDraft = {
+    name: "Stock API store", type: "store", status: "active", region: "",
+    address: { line1: "Shop 9, Test Road", line2: "", landmark: "", city: "Pune", state: "Maharashtra", pincode: "411045" },
+    geo: null, phone: "", whatsapp: "", email: "", gstin: "", hours: Array.from({ length: 7 }, () => null), specialDays: [],
+    capabilities: { sellsInStore: true, fulfilsOnline: false, clickAndCollect: false, acceptsReturns: true },
+    safetyStock: 1, showOnLocator: false, description: "", amenities: [], reopensOn: "",
+  };
+  const body = (locationId: string, over: Record<string, unknown> = {}) => ({ locationId, productId: product.id, reason: "receive", quantities: { [size]: 4 }, note: "DC 77", requestId: crypto.randomUUID(), ...over });
+
+  it("401 / 403 / CSRF; receive is idempotent and audited; below zero → 409; WH-01 and bad input → 422", async () => {
+    expect((await stockGET(req("/api/admin/stock", "GET"))).status).toBe(401);
+    expect((await stockPOST(req("/api/admin/stock", "POST", body("loc_00000000000000000000")))).status).toBe(401);
+    const marketing = await invite(`mkt-stk-${ip}@example.test`, "marketing");
+    expect((await stockGET(req("/api/admin/stock", "GET", undefined, { cookie: marketing }))).status).toBe(403);
+    const catalog = await invite(`cat-stk-${ip}@example.test`, "catalog_editor");
+    expect((await stockGET(req("/api/admin/stock", "GET", undefined, { cookie: catalog }))).status).toBe(200);
+    expect((await stockPOST(req("/api/admin/stock", "POST", body("loc_00000000000000000000"), { cookie: catalog }))).status).toBe(403);
+
+    const code = `SA${"ABCDEFGHIJ"[ip % 10]}-${String(ip % 100).padStart(2, "0")}`;
+    const made = await locationsPOST(req("/api/admin/locations", "POST", { code, draft: { ...storeDraft, name: `Stock API ${ip}` } }, { cookie: owner }));
+    expect(made.status).toBe(201);
+    const loc = (await made.json()).location as { id: string };
+    expect((await stockPOST(req("/api/admin/stock", "POST", body(loc.id), { cookie: owner, headers: { origin: "https://evil.example" } }))).status).toBe(403);
+
+    const b = body(loc.id);
+    const first = await stockPOST(req("/api/admin/stock", "POST", b, { cookie: owner }));
+    expect(first.status).toBe(200);
+    expect((await first.json()).applied).toBe(true);
+    expect((await (await stockPOST(req("/api/admin/stock", "POST", b, { cookie: owner }))).json()).applied).toBe(false);
+    expect((await resolveAudit().list({ target: `stock:${code}:${product.id}` })).map((a) => a.action)).toEqual(["stock.change"]);
+
+    expect((await stockPOST(req("/api/admin/stock", "POST", body(loc.id, { reason: "damage", quantities: { [size]: 99 } }), { cookie: owner }))).status).toBe(409);
+    const wh = ((await (await locationsGET(req("/api/admin/locations", "GET", undefined, { cookie: owner }))).json()).locations as { id: string; code: string }[]).find((l) => l.code === "WH-01")!;
+    expect((await stockPOST(req("/api/admin/stock", "POST", body(wh.id), { cookie: owner }))).status).toBe(422);
+    expect((await stockPOST(req("/api/admin/stock", "POST", body(loc.id, { reason: "sale" }), { cookie: owner }))).status).toBe(422);
+    expect((await stockPOST(req("/api/admin/stock", "POST", body(loc.id, { note: "" }), { cookie: owner }))).status).toBe(422);
+    expect((await stockPOST(req("/api/admin/stock", "POST", { ...body(loc.id), price: 1 }, { cookie: owner }))).status).toBe(422);
+
+    const m = await (await stockGET(req(`/api/admin/stock?q=${product.id}`, "GET", undefined, { cookie: owner }))).json();
+    expect(m.rows.find((r: { productId: string }) => r.productId === product.id).cells[code][size]).toBe(4);
+    const h = await stockHistoryGET(req(`/api/admin/stock/history?location=${code}&productId=${product.id}&size=${encodeURIComponent(size)}`, "GET", undefined, { cookie: owner }));
+    expect((await h.json()).movements).toHaveLength(1);
+    expect((await stockHistoryGET(req("/api/admin/stock/history?location=../x&productId=a&size=M", "GET", undefined, { cookie: owner }))).status).toBe(422);
   });
 });
 

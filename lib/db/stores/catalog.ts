@@ -1,4 +1,5 @@
 import { type CatalogDocs, CatalogConflictError, type CatalogStore, type ProductRecord, skuKey } from "@/lib/catalog/store";
+import { DEFAULT_WAREHOUSE_CODE } from "@/lib/locations/types";
 import { type ReviewStore, roundAverage } from "@/lib/reviews/store";
 import type { Review } from "@/lib/reviews/types";
 import { isMongoDuplicate, type MongoConn, mongoTx } from "../mongo";
@@ -92,7 +93,8 @@ export function createSqlCatalogStore(db: SqlDb): CatalogStore {
       }
     },
     async onHand() {
-      const rows = await db.selectFrom("inventory_skus").selectAll().execute();
+      // INV-01: the online pool is WH-01's stock level.
+      const rows = await db.selectFrom("stock_levels").selectAll().where("location_code", "=", DEFAULT_WAREHOUSE_CODE).execute();
       return new Map(rows.map((r) => [skuKey(r.product_id, r.size), Number(r.on_hand)]));
     },
     async writeMany(inserts, replaces) {
@@ -253,8 +255,9 @@ export function createMongoCatalogStore(conn: Promise<MongoConn>): CatalogStore 
       }
     },
     async onHand() {
-      const rows = await (await conn).db.collection<{ _id: string; on_hand: number }>("inventory_skus").find().toArray();
-      return new Map(rows.map((r) => [r._id, r.on_hand]));
+      // INV-01: the online pool is WH-01's stock level.
+      const rows = await (await conn).db.collection<{ _id: string; product_id: string; size: string; on_hand: number }>("stock_levels").find({ location_code: DEFAULT_WAREHOUSE_CODE }).toArray();
+      return new Map(rows.map((r) => [skuKey(r.product_id, r.size), r.on_hand]));
     },
     async writeMany(inserts, replaces) {
       const c = await conn;

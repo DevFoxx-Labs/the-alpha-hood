@@ -22,9 +22,10 @@ const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: r
 /**
  * HOME-01 / DESIGN.md §4.1 hero: 330 px mobile / 640 px desktop. Autoplay 6 s; pauses on hover/focus,
  * with a pause button, and never autoplays under reduced motion (WCAG 2.2.2). Arrows, progress dashes,
- * swipe and ←/→ keys. Slide 1 is server-rendered and its image gets fetchPriority=high (LCP).
+ * swipe and ←/→ keys. Slide 1 is server-rendered and its image gets fetchPriority=high (LCP) — unless the intro film
+ * sits above the carousel (`priority={false}`): then the film's still is the LCP and slide 1 loads lazily.
  */
-export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
+export function HeroCarousel({ slides, priority = true }: { slides: HeroSlide[]; priority?: boolean }) {
   const [index, setIndex] = useState(0);
   const [userPaused, setUserPaused] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -68,7 +69,7 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
       }}
     >
       {slides.map((slide, i) => (
-        <Slide key={slide.id} slide={slide} active={i === index} first={i === 0} position={`${i + 1} of ${count}`} />
+        <Slide key={slide.id} slide={slide} active={i === index} first={i === 0} priority={priority} position={`${i + 1} of ${count}`} />
       ))}
 
       {count > 1 ? (
@@ -130,7 +131,7 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
   );
 }
 
-function Slide({ slide, active, first, position }: { slide: HeroSlide; active: boolean; first: boolean; position: string }) {
+function Slide({ slide, active, first, priority, position }: { slide: HeroSlide; active: boolean; first: boolean; priority: boolean; position: string }) {
   return (
     <div
       role="group"
@@ -145,7 +146,7 @@ function Slide({ slide, active, first, position }: { slide: HeroSlide; active: b
       style={{ backgroundColor: slide.placeholder.fill }}
     >
       {slide.image ? (
-        <HeroImage image={slide.image} first={first} />
+        <HeroImage image={slide.image} first={first && priority} />
       ) : (
         <>
           {/* Placeholder art until the campaign shoot (DESIGN.md §5). */}

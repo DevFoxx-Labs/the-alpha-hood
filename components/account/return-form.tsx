@@ -238,7 +238,7 @@ export function ReturnForm({ number }: { number: string }) {
               ))}
               {photos.length < 3 ? (
                 <label className={cn("grid h-20 w-16 cursor-pointer place-items-center border border-dashed border-ink-2 text-[11px] text-ink-2", uploading && "cursor-wait")}>
-                  {uploading ? <AlphaLoader size={40} label="Uploading photo" delay={false} /> : "Add"}
+                  {uploading ? <AlphaLoader size={36} label="Uploading photo" delay={false} /> : "Add"}
                   <input type="file" accept="image/jpeg,image/png" className="sr-only" disabled={uploading} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
                 </label>
               ) : null}

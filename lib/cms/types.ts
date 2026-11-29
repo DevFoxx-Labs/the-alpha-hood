@@ -166,6 +166,11 @@ export type HomeBlock = Targeting & { id: string } & (
          * phones. Page load only fetches the poster still.
          */
         type: "brand_film";
+        /**
+         * "intro" = the intro film at the very top of the page (its still is the LCP image: loaded eagerly with high
+         * priority; Admin → Homepage → Intro film). Absent = the film band further down (lazy still; → Film band).
+         */
+        slot?: "intro";
         /** Id in lib/brand/films.json (built by scripts/build-brand-film.py). Unknown id = block not shown. */
         film: string;
         /** Accessible name of the band, e.g. "The Alpha Hood logo film". */

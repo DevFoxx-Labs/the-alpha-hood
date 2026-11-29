@@ -27,18 +27,22 @@ export function HomeBlocks({ blocks }: { blocks: ResolvedHomeBlock[] }) {
   // Pieces left in the drop's edition: the same products and rule as the limited-edition finale, so both agree.
   const limited = blocks.find((r) => r.block.type === "limited_edition");
   const left = limited && limited.block.type === "limited_edition" && "products" in limited ? editionLeft(limited.products, limited.block.editionSize) : null;
+  // The intro film above the hero takes the LCP: then the hero's first image is no longer fetched with high priority.
+  const heroAt = blocks.findIndex((r) => r.block.type === "hero");
+  const introAt = blocks.findIndex((r) => r.block.type === "brand_film" && r.block.slot === "intro");
+  const heroPriority = introAt === -1 || introAt > heroAt;
   return blocks.map((resolved) => (
     <div key={resolved.block.id} className={deviceClass(resolved.block.devices)}>
-      <Block resolved={resolved} left={left} />
+      <Block resolved={resolved} left={left} heroPriority={heroPriority} />
     </div>
   ));
 }
 
-function Block({ resolved, left }: { resolved: ResolvedHomeBlock; left: number | null }) {
+function Block({ resolved, left, heroPriority }: { resolved: ResolvedHomeBlock; left: number | null; heroPriority: boolean }) {
   const { block } = resolved;
   switch (block.type) {
     case "hero":
-      return <HeroCarousel slides={block.slides} />;
+      return <HeroCarousel slides={block.slides} priority={heroPriority} />;
 
     case "category_rail": {
       const categories = "categories" in resolved ? resolved.categories : [];

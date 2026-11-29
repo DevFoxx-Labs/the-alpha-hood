@@ -14,7 +14,7 @@ export function UploadProgress({ phase }: { phase: UploadPhase }) {
   const text = phase.step === "preparing" ? "Preparing the image…" : phase.step === "sending" ? `${prefix}Uploading… ${phase.pct}%` : `${prefix}Processing on the server…`;
   return (
     <div className="flex items-center gap-3" role="status" aria-live="polite">
-      <AlphaMark size={36} />
+      <AlphaMark size={44} />
       <div className="min-w-0 flex-1 space-y-1">
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
           <div

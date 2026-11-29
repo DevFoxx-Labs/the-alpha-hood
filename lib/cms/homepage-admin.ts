@@ -90,6 +90,8 @@ export async function saveHomepage(deps: CatalogAdminDeps, body: unknown): Promi
       limited: homepage.limited ? (homepage.limited.enabled ? homepage.limited.productIds.length : 0) : -1,
       film: homepage.film ? homepage.film.enabled : -1,
       dropFilm: homepage.drop?.film ? homepage.drop.film.enabled : -1,
+      intro: homepage.intro ? homepage.intro.enabled : -1,
+      dropIntro: homepage.drop?.intro ? homepage.drop.intro.enabled : -1,
       tapes: homepage.marquee ? homepage.marquee.enabled : -1,
       dropTapes: homepage.drop?.marquee ? homepage.drop.marquee.enabled : -1,
     },

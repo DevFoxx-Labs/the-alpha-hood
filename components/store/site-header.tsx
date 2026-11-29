@@ -2,6 +2,7 @@
 
 import {
   FavouriteIcon,
+  Location01Icon,
   Menu01Icon,
   Search01Icon,
   ShoppingBag02Icon,
@@ -99,6 +100,10 @@ export function SiteHeader({
           <button type="button" onClick={() => setSearchOpen(true)} aria-haspopup="dialog" aria-label="Search" className={iconBtn}>
             <Icon icon={Search01Icon} />
           </button>
+          {/* GLB-02: store locator, desktop only (phones reach it from the menu and the footer). */}
+          <Link href="/stores" aria-label="Find a store" title="Find a store" className={cn(iconBtn, "hidden lg:grid")}>
+            <Icon icon={Location01Icon} />
+          </Link>
           <Link
             href="/wishlist"
             aria-label={`Wishlist${wishlist.size ? `, ${wishlist.size} items` : ""}`}

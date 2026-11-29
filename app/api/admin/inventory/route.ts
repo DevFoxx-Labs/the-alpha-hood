@@ -39,7 +39,7 @@ export async function POST(request: Request) {
       return jsonError(422, "invalid_input", "Choose a SKU and a whole-number change.");
     }
     const reason = cleanText(input.reason, "Reason", { min: 3, max: 200 });
-    const onHand = await commerce.inventory.adjust(input.productId, input.size, input.delta);
+    const onHand = await commerce.inventory.adjust(input.productId, input.size, input.delta, { actor: w.staff.id, note: reason });
     await audit(w, "inventory.adjust", `${input.productId}:${input.size}`, { delta: input.delta, onHand, reason });
     // PDP-10: a restock may make "notify me" alerts due — checked right away (each fires once).
     if (input.delta > 0) await sweepAlerts({ commerce, alerts: resolveAlerts() }, input.productId).catch(() => 0);

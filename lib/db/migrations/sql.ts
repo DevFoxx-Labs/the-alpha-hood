@@ -823,5 +823,106 @@ export function sqlMigrations(d: Driver): Record<string, Migration> {
         }
       },
     },
+
+    "2026_12_02_017_locations": {
+      async up(db: AnyDb) {
+        // OMNI-M0 (OMNICHANNEL.md LOC-01). New table only (additive). Rows are never deleted: bills, stock movements
+        // and transfers will point at them. UNIQUE code (goes into invoice numbers) and slug (public page address).
+        await db.schema
+          .createTable("locations")
+          .ifNotExists()
+          .addColumn("id", "varchar(40)", (col) => col.primaryKey())
+          .addColumn("code", "varchar(8)", (col) => col.notNull())
+          .addColumn("slug", "varchar(80)", (col) => col.notNull())
+          .addColumn("type", "varchar(16)", (col) => col.notNull())
+          .addColumn("status", "varchar(24)", (col) => col.notNull())
+          .addColumn("show_on_locator", c.bool, (col) => col.notNull().defaultTo(c.falseDefault))
+          .addColumn("doc", "text", (col) => col.notNull())
+          .addColumn("version", "integer", (col) => col.notNull())
+          .addColumn("created_at", c.ts, (col) => col.notNull())
+          .addColumn("updated_at", c.ts, (col) => col.notNull())
+          .modifyEnd(mysqlTable(d))
+          .execute();
+        await createIndex(db, d, "locations_code_uq", "locations", ["code"], true);
+        await createIndex(db, d, "locations_slug_uq", "locations", ["slug"], true);
+        await createIndex(db, d, "locations_public_idx", "locations", ["show_on_locator", "status"]);
+      },
+      async down(db: AnyDb) {
+        await db.schema.dropTable("locations").ifExists().execute();
+      },
+    },
+
+    "2026_12_03_018_stock_by_location": {
+      async up(db: AnyDb) {
+        // OMNI-M0 INV-01. Additive: two new tables, then today's single stock pool (`inventory_skus`) is COPIED into
+        // the online warehouse WH-01 with one "opening" movement per SKU. `inventory_skus` is left untouched (no
+        // longer written by the app; dropped in a later release — expand → migrate → contract).
+        await db.schema
+          .createTable("stock_levels")
+          .ifNotExists()
+          .addColumn("location_code", "varchar(8)", (col) => col.notNull())
+          .addColumn("product_id", "varchar(64)", (col) => col.notNull())
+          .addColumn("size", "varchar(16)", (col) => col.notNull())
+          .addColumn("on_hand", "integer", (col) => col.notNull())
+          .addPrimaryKeyConstraint("stock_levels_pk", ["location_code", "product_id", "size"])
+          .addCheckConstraint("stock_levels_on_hand_ck", sql`on_hand >= 0`)
+          .modifyEnd(mysqlTable(d))
+          .execute();
+        await createIndex(db, d, "stock_levels_product_idx", "stock_levels", ["product_id"]);
+
+        // Append-only. `ref` is the primary key: every movement has a unique, idempotent reference
+        // (sale:<reservation>:<sku>, restock:<ref>:<sku>, <batch>#<line>, opening:<location>:<sku>…).
+        await db.schema
+          .createTable("stock_movements")
+          .ifNotExists()
+          .addColumn("ref", "varchar(200)", (col) => col.primaryKey())
+          .addColumn("location_code", "varchar(8)", (col) => col.notNull())
+          .addColumn("product_id", "varchar(64)", (col) => col.notNull())
+          .addColumn("size", "varchar(16)", (col) => col.notNull())
+          .addColumn("delta", "integer", (col) => col.notNull())
+          .addColumn("on_hand_after", "integer", (col) => col.notNull())
+          .addColumn("reason", "varchar(16)", (col) => col.notNull())
+          .addColumn("actor", "varchar(64)")
+          .addColumn("note", "varchar(200)", (col) => col.notNull())
+          .addColumn("created_at", c.ts, (col) => col.notNull())
+          .modifyEnd(mysqlTable(d))
+          .execute();
+        await createIndex(db, d, "stock_movements_sku_idx", "stock_movements", ["location_code", "product_id", "size", "created_at"]);
+        await createIndex(db, d, "stock_movements_created_idx", "stock_movements", ["created_at"]);
+
+        // Backfill, batched and resumable (keyset pagination; an already-copied SKU is skipped).
+        type Old = { inventory_skus: { product_id: string; size: string; on_hand: number }; stock_levels: { location_code: string; product_id: string; size: string; on_hand: number }; stock_movements: { ref: string; location_code: string; product_id: string; size: string; delta: number; on_hand_after: number; reason: string; actor: string | null; note: string; created_at: Date } };
+        const q = db as unknown as Kysely<Old>;
+        let after: { product_id: string; size: string } | null = null;
+        const at = new Date();
+        for (;;) {
+          let sel = q.selectFrom("inventory_skus").selectAll().orderBy("product_id").orderBy("size").limit(500);
+          if (after) {
+            const a: { product_id: string; size: string } = after;
+            sel = sel.where((eb) => eb.or([eb("product_id", ">", a.product_id), eb.and([eb("product_id", "=", a.product_id), eb("size", ">", a.size)])]));
+          }
+          const rows = await sel.execute();
+          if (rows.length === 0) break;
+          for (const r of rows) {
+            const exists = await q.selectFrom("stock_levels").select("on_hand").where("location_code", "=", "WH-01").where("product_id", "=", r.product_id).where("size", "=", r.size).executeTakeFirst();
+            if (exists) continue;
+            const onHand = Math.max(0, Number(r.on_hand));
+            await q.transaction().execute(async (trx) => {
+              await trx.insertInto("stock_levels").values({ location_code: "WH-01", product_id: r.product_id, size: r.size, on_hand: onHand }).execute();
+              await trx
+                .insertInto("stock_movements")
+                .values({ ref: `opening:WH-01:${r.product_id}:${r.size}`, location_code: "WH-01", product_id: r.product_id, size: r.size, delta: onHand, on_hand_after: onHand, reason: "opening", actor: null, note: "Copied from the single stock pool (INV-01)", created_at: at })
+                .execute();
+            });
+          }
+          after = { product_id: rows[rows.length - 1].product_id, size: rows[rows.length - 1].size };
+        }
+      },
+      async down(db: AnyDb) {
+        // Local _dev/_test only (runner-guarded). inventory_skus was never changed, so nothing is lost there.
+        await db.schema.dropTable("stock_movements").ifExists().execute();
+        await db.schema.dropTable("stock_levels").ifExists().execute();
+      },
+    },
   };
 }

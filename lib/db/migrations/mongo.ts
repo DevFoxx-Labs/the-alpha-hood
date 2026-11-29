@@ -314,4 +314,52 @@ export const MONGO_MIGRATIONS: MongoMigration[] = [
       await db.collection("customers").updateMany({}, { $unset: { login_email: "" } });
     },
   },
+  {
+    name: "2026_12_02_017_locations",
+    async up(db) {
+      // OMNI-M0 (LOC-01): the same UNIQUE rules as SQL — code and slug.
+      await ensureCollection(db, "locations");
+      await db.collection("locations").createIndexes([
+        { key: { code: 1 }, name: "locations_code_uq", unique: true },
+        { key: { slug: 1 }, name: "locations_slug_uq", unique: true },
+        { key: { showOnLocator: 1, status: 1 }, name: "locations_public_idx" },
+      ]);
+    },
+    async down(db) {
+      if (await db.listCollections({ name: "locations" }, { nameOnly: true }).hasNext()) await db.collection("locations").drop();
+    },
+  },
+  {
+    name: "2026_12_03_018_stock_by_location",
+    async up(db) {
+      // OMNI-M0 INV-01: levels keyed `<location>::<product>::<size>`; movements keyed by their unique ref.
+      await ensureCollection(db, "stock_levels");
+      await ensureCollection(db, "stock_movements");
+      await db.collection("stock_levels").createIndexes([{ key: { product_id: 1 }, name: "stock_levels_product_idx" }]);
+      await db.collection("stock_movements").createIndexes([
+        { key: { location_code: 1, product_id: 1, size: 1, created_at: -1 }, name: "stock_movements_sku_idx" },
+        { key: { created_at: -1 }, name: "stock_movements_created_idx" },
+      ]);
+      // Copy the single pool into WH-01 (insert-if-absent: re-running never overwrites a level that has moved on).
+      const at = new Date();
+      for await (const d of db.collection<{ _id: string; product_id: string; size: string; on_hand: number }>("inventory_skus").find()) {
+        const onHand = Math.max(0, d.on_hand);
+        const r = await db.collection<{ _id: string }>("stock_levels").updateOne(
+          { _id: `WH-01::${d.product_id}::${d.size}` },
+          { $setOnInsert: { location_code: "WH-01", product_id: d.product_id, size: d.size, on_hand: onHand, v: 0 } },
+          { upsert: true },
+        );
+        if (r.upsertedCount !== 1) continue;
+        await db
+          .collection<{ _id: string; [k: string]: unknown }>("stock_movements")
+          .insertOne({ _id: `opening:WH-01:${d.product_id}:${d.size}`, location_code: "WH-01", product_id: d.product_id, size: d.size, delta: onHand, on_hand_after: onHand, reason: "opening", actor: null, note: "Copied from the single stock pool (INV-01)", created_at: at })
+          .catch((e: { code?: number }) => {
+            if (e.code !== 11000) throw e;
+          });
+      }
+    },
+    async down(db) {
+      for (const name of ["stock_movements", "stock_levels"]) if (await db.listCollections({ name }, { nameOnly: true }).hasNext()) await db.collection(name).drop();
+    },
+  },
 ];

@@ -91,7 +91,7 @@ function PhotoPicker({ value, onChange }: { value: string[]; onChange: (ids: str
         ))}
         {value.length < MAX_PHOTOS ? (
           <label htmlFor={id} className={cn("grid h-20 w-16 cursor-pointer place-items-center border border-dashed border-ink-2 text-center text-[11px] font-semibold", busy && "cursor-wait")}>
-            {busy ? <AlphaLoader size={40} label="Uploading photo" delay={false} /> : "+ Add photo"}
+            {busy ? <AlphaLoader size={36} label="Uploading photo" delay={false} /> : "+ Add photo"}
             <input
               id={id}
               type="file"

@@ -6,6 +6,17 @@ import type { FooterContent, HomeBlock, ListingTile } from "./types";
  * copy — the live store must only publish offers that are actually running (PRD §14, DESIGN.md §6).
  */
 export const MOCK_HOMEPAGE: HomeBlock[] = [
+  // Intro film at the very top: the 31-second store walkthrough, whole 16:9 frame (its captions are burned in, so it is
+  // never cropped). Its still is the LCP image; the film starts after the page has loaded. Admin → Homepage → Intro film.
+  {
+    id: "intro-film",
+    type: "brand_film",
+    slot: "intro",
+    film: "store-walkthrough",
+    label: "Walk through The Alpha Hood store",
+    eyebrow: "Step into the den · Designed in India",
+    cta: { label: "Shop new in", href: "/collections/new-in" },
+  },
   {
     id: "hero",
     type: "hero",
@@ -217,6 +228,7 @@ const blockById = (id: string) => MOCK_HOMEPAGE.find((b) => b.id === id)!;
  * campaign and SEO content are shared with the full-store layout (one admin content for both). DEMO copy.
  */
 export const MOCK_DROP_HOMEPAGE: HomeBlock[] = [
+  blockById("intro-film"),
   {
     id: "hero",
     type: "hero",
@@ -336,6 +348,7 @@ export function mockFooter(env: Record<string, string | undefined>): FooterConte
           { label: "Shipping", href: "/help/shipping" },
           { label: "Size guide", href: "/help/size-guide" },
           { label: "FAQ", href: "/help/faq" },
+          { label: "Find a store", href: "/stores" },
           { label: "Contact us", href: "/contact" },
         ],
       },

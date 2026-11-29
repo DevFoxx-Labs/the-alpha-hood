@@ -90,7 +90,8 @@ describe("BrandMarquee — crossed word tapes under the hero", () => {
 
   it("right under the hero in both layouts; store links categories, drop links its pieces; Anton-safe words", () => {
     for (const page of [MOCK_HOMEPAGE, MOCK_DROP_HOMEPAGE]) {
-      expect(page[1].type).toBe("marquee");
+      const hero = page.findIndex((b) => b.type === "hero");
+      expect(page[hero + 1].type).toBe("marquee");
       const m = marqueeOf(page);
       for (const w of [...m.front, ...m.back]) expect(w).toMatch(/^[A-Za-z0-9 '’\-&,.]+$/);
     }

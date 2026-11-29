@@ -387,7 +387,46 @@ export interface CustomerSubmissionsTable {
   updated_at: Date;
 }
 
+/** OMNI-M0 (LOC-01): warehouse, stores, outlets… Key columns for UNIQUE rules and filters; the rest in `doc` (JSON). */
+export interface LocationsTable {
+  id: string;
+  code: string;
+  slug: string;
+  type: string;
+  status: string;
+  show_on_locator: boolean | number;
+  doc: string;
+  version: number;
+  created_at: Date;
+  updated_at: Date;
+}
+
+/** INV-01: units on hand per location (CHECK on_hand >= 0). WH-01 = the online store's pool. */
+export interface StockLevelsTable {
+  location_code: string;
+  product_id: string;
+  size: string;
+  on_hand: number;
+}
+
+/** INV-01: append-only stock ledger; `ref` (PK) makes every movement idempotent. */
+export interface StockMovementsTable {
+  ref: string;
+  location_code: string;
+  product_id: string;
+  size: string;
+  delta: number;
+  on_hand_after: number;
+  reason: string;
+  actor: string | null;
+  note: string;
+  created_at: Date;
+}
+
 export interface Database {
+  stock_levels: StockLevelsTable;
+  stock_movements: StockMovementsTable;
+  locations: LocationsTable;
   customer_credentials: CustomerCredentialsTable;
   customer_submissions: CustomerSubmissionsTable;
   customer_identities: CustomerIdentitiesTable;

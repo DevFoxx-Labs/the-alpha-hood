@@ -130,6 +130,8 @@ export interface StoredDrop {
   spotlights?: StoredSpotlight[];
   points?: StoredPoints;
   film?: StoredFilm;
+  /** Drop's intro film at the top. */
+  intro?: StoredFilm;
   marquee?: StoredMarquee;
 }
 
@@ -147,6 +149,8 @@ export interface HomepageContent {
   limited?: StoredLimited;
   /** Full store's film band. */
   film?: StoredFilm;
+  /** Full store's intro film at the very top (`brand_film` with `slot: "intro"`). */
+  intro?: StoredFilm;
   /** Full store's word tapes under the hero. */
   marquee?: StoredMarquee;
 }
@@ -446,11 +450,15 @@ export function parseMarquee(raw: unknown, where = "Word tapes"): StoredMarquee 
 /** `drop` in the save body: each part content or null (built-in); parts left out keep what is stored. */
 export function parseDrop(raw: unknown, current: StoredDrop | undefined): StoredDrop {
   const o = asObject(raw);
-  rejectUnknownFields(o, ["hero", "seo", "spotlights", "points", "film", "marquee"]);
+  rejectUnknownFields(o, ["hero", "seo", "spotlights", "points", "film", "intro", "marquee"]);
   const next: StoredDrop = { ...(current ?? {}) };
   if (o.film !== undefined) {
     if (o.film === null) delete next.film;
     else next.film = parseFilm(o.film, "Film band (drop)");
+  }
+  if (o.intro !== undefined) {
+    if (o.intro === null) delete next.intro;
+    else next.intro = parseFilm(o.intro, "Intro film (drop)");
   }
   if (o.marquee !== undefined) {
     if (o.marquee === null) delete next.marquee;
@@ -481,11 +489,15 @@ export function parseDrop(raw: unknown, current: StoredDrop | undefined): Stored
  * `null` (go back to the built-in content). Parts left out keep what is stored.
  */
 export function parseHomepage(body: Record<string, unknown>, current: HomepageContent | undefined): HomepageContent {
-  rejectUnknownFields(body, ["revision", "layout", "drop", "hero", "campaign", "seo", "ambassador", "limited", "film", "marquee"]);
+  rejectUnknownFields(body, ["revision", "layout", "drop", "hero", "campaign", "seo", "ambassador", "limited", "film", "intro", "marquee"]);
   const next: HomepageContent = { ...(current ?? {}) };
   if (body.film !== undefined) {
     if (body.film === null) delete next.film;
     else next.film = parseFilm(body.film);
+  }
+  if (body.intro !== undefined) {
+    if (body.intro === null) delete next.intro;
+    else next.intro = parseFilm(body.intro, "Intro film");
   }
   if (body.marquee !== undefined) {
     if (body.marquee === null) delete next.marquee;
@@ -552,11 +564,14 @@ const seoOf = (blocks: HomeBlock[]): StoredSeo => {
   return seo?.type === "seo" ? { heading: seo.heading, groups: seo.groups, text: seo.text } : { heading: "More about shopping with us", groups: [], text: [] };
 };
 
-const filmOf = (blocks: HomeBlock[]): StoredFilm => {
-  const f = blocks.find((b) => b.type === "brand_film");
+/** The film band (no slot) or the intro film at the top (`slot: "intro"`) of a layout, in the stored shape. */
+const filmOf = (blocks: HomeBlock[], slot?: "intro"): StoredFilm => {
+  const f = blocks.find((b) => b.type === "brand_film" && b.slot === slot);
   return f?.type === "brand_film"
     ? { enabled: true, film: f.film, label: f.label, eyebrow: f.eyebrow, cta: f.cta }
-    : { enabled: false, film: "logo-intro", label: "The Alpha Hood logo film", eyebrow: "", cta: null };
+    : slot === "intro"
+      ? { enabled: false, film: "store-walkthrough", label: "Walk through The Alpha Hood store", eyebrow: "", cta: null }
+      : { enabled: false, film: "logo-intro", label: "The Alpha Hood logo film", eyebrow: "", cta: null };
 };
 const marqueeOf = (blocks: HomeBlock[]): StoredMarquee => {
   const m = blocks.find((b) => b.type === "marquee");
@@ -576,6 +591,7 @@ export function builtInDrop(dropBlocks: HomeBlock[]): Required<StoredDrop> {
     ),
     points: points?.type === "exclusive_points" ? { title: points.title, points: points.points } : { title: "Why it's exclusive", points: [] },
     film: filmOf(dropBlocks),
+    intro: filmOf(dropBlocks, "intro"),
     marquee: marqueeOf(dropBlocks),
   };
 }
@@ -611,6 +627,7 @@ export function builtInContent(blocks: HomeBlock[], dropBlocks: HomeBlock[] = []
         : { enabled: false, kicker: "", headline: ["New season"], text: "", cta: { label: "Shop now", href: "/collections/new-in" }, image: MASCOT["scene-22-the-pack"].src, alt: "Campaign image", bg: null },
     seo: seoOf(blocks),
     film: filmOf(blocks),
+    intro: filmOf(blocks, "intro"),
     marquee: marqueeOf(blocks),
   };
 }
@@ -661,12 +678,15 @@ export function applyHomepage(blocks: HomeBlock[], content: HomepageContent | nu
   const heroContent = layout === "drop" ? drop?.hero : content.hero;
   const seoContent = layout === "drop" ? drop?.seo : content.seo;
   const filmContent = layout === "drop" ? drop?.film : content.film;
+  const introContent = layout === "drop" ? drop?.intro : content.intro;
   const marqueeContent = layout === "drop" ? drop?.marquee : content.marquee;
   let spotlightsDone = false;
   const out: HomeBlock[] = [];
   for (const block of blocks) {
-    if (block.type === "brand_film" && filmContent) {
-      const { enabled, ...rest } = filmContent;
+    // Each film keeps its own slot: the intro film's content never lands on the film band, and the other way round.
+    const ownFilm = block.type === "brand_film" ? (block.slot === "intro" ? introContent : filmContent) : undefined;
+    if (block.type === "brand_film" && ownFilm) {
+      const { enabled, ...rest } = ownFilm;
       if (enabled) out.push({ ...block, ...rest });
       continue;
     }

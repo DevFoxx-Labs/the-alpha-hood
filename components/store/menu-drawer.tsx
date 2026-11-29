@@ -1,6 +1,6 @@
 "use client";
 
-import { Cancel01Icon, Search01Icon, ShoppingBag02Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, Location01Icon, Search01Icon, ShoppingBag02Icon } from "@hugeicons/core-free-icons";
 import Link from "next/link";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { Icon } from "@/components/ui/icon";
@@ -114,6 +114,11 @@ export function MenuDrawer({ menu }: { menu: typeof MENU }) {
                 </Link>
               ))}
             </div>
+
+            {/* SL-10: store locator, reachable from the menu on every screen size. */}
+            <Link href="/stores" onClick={close} className="mt-3.5 flex h-12 items-center gap-2.5 border border-line px-4 text-[12px] font-bold uppercase tracking-[0.1em] hover:bg-soft">
+              <Icon icon={Location01Icon} size={18} /> Find a store
+            </Link>
           </div>
         </TabsPrimitive.Root>
       </SheetContent>

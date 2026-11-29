@@ -3,9 +3,11 @@ import { contentPageList } from "@/lib/content/pages";
 import { noticeIndex } from "@/lib/legal";
 import { siteUrl } from "@/lib/seo/site";
 import { getSitemapData } from "@/lib/storefront";
+import { getPublicStores } from "@/lib/locations/public";
 
 /**
- * CMS-03 XML sitemap: home, category / sub-category / collection pages, every product, help and legal pages.
+ * CMS-03 XML sitemap: home, category / sub-category / collection pages, every product, help and legal pages,
+ * and the store locator + store pages (SL-11) when stores exist.
  * Only canonical, indexable URLs — no filters, sorts, search, account, checkout or admin.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
@@ -19,6 +21,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ]),
     { url: siteUrl("/grievance"), changeFrequency: "yearly", priority: 0.1 },
   ];
+  // SL-11: the store locator and each public store page, once there is at least one store.
+  const stores = await getPublicStores();
+  if (stores.length) {
+    fixed.push({ url: siteUrl("/stores"), changeFrequency: "weekly", priority: 0.5 }, ...stores.map((st) => ({ url: siteUrl(`/stores/${st.slug}`), changeFrequency: "weekly" as const, priority: 0.5 })));
+  }
   const data = await getSitemapData();
   if (!data) return fixed;
   const { products, tree, collections } = data;

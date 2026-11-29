@@ -22,6 +22,39 @@
   If added, ask for geolocation just-in-time and never send coordinates without consent.
 - 🟡 Hindi only for the Privacy Notice; Terms/Refund/Cookie and the banner are English.
 
+## Stores & locator — OMNI-M0/M1 (2026-11-29)
+- 🟠 **Store stock can't move to or from the warehouse yet (INV-05 transfers).**
+  - Today a store gets stock only by "Received" and loses it by "Damaged / count".
+  - A unit sent from WH-01 to a store must be removed in Admin → Inventory and received at the store by hand —
+    two steps, no in-transit state.
+  - Transfers will make this one audited, atomic movement.
+- 🟠 **"Ships online orders" on a store is a stored setting only.**
+  - The website sells WH-01 only (owner decision).
+  - Ship-from-store / click & collect (INV-03/07) need safety stock + an accuracy gate first.
+- 🟡 `inventory_skus` (the old single pool) is no longer written. Drop it in a later release once every server runs
+  the new code (expand → migrate → contract).
+- 🟡 A "count" uses the level read just before saving. A sale or receive at the same location in the same second
+  could be counted over. Fine for manual counts; POS-era counts will lock the level.
+- 🟡 A paid online sale is never refused at commit. If a manual count removed held units in the meantime, WH-01
+  stops at 0 and the sale movement notes "Oversold by N — count this SKU". There's no alert for it yet (check the
+  history).
+- 🟡 Stock PostgreSQL / MongoDB paths are covered by the contract tests but weren't run locally.
+- 🟠 **Privacy Notice doesn't mention the store locator yet.** It needs to say:
+  - map tiles (OSM / MapTiler) are fetched by the visitor's browser and see their IP;
+  - "Near me" location stays on the device;
+  - Google Maps opens only when "Directions" is tapped;
+  - any store CCTV statement once a store opens.
+
+  Update the notice and its version before the first store is published (lawyer review).
+- 🟠 **Map tiles: MapTiler key not saved yet** (owner TODO). Until then the locator and address map use public OSM
+  tiles (light use only — see the Customer dashboard gap above).
+- 🟡 Special days are stored and shown, but the admin form has no editor for them yet (weekly hours only). Add the
+  editor before the first holiday season with a store.
+- 🟡 Store photos (LOC-01 "photos") are not built; the store page is text + map.
+- 🟡 "Open now" uses the device clock in IST; a phone with a wrong clock sees a wrong state (labels only, no
+  business impact).
+- 🟡 Locations PostgreSQL / MongoDB paths are covered by the contract tests but weren't run locally.
+
 ## "Show as sold out" demand test (2026-12-04)
 - 🟡 Demand counts only come from signed-in "Notify me" alerts (guests sign in with OTP first). Sent alerts are deleted
   after 90 days (retention), so "already notified" fades after that — note the numbers before switching off.
@@ -161,8 +194,13 @@
 ## Product / design
 - 🟡 Brand films (`brand_film` block, 2026-11-29): Admin → Homepage can switch the band on/off per layout, pick a
   film and edit its line and button, but can't upload a video. New films are made by a developer with
-  `python -I scripts/build-brand-film.py <master> --id <id> --poster <s>` and then show up in the picker. The store
-  walkthrough (click-to-play, with sound) is not built. The 9:16 masters aren't used: phones get a 4:5 centre crop.
+  `python -I scripts/build-brand-film.py <master> --id <id> --poster <s>` and then show up in the picker. The 9:16
+  masters aren't used: phones get a 4:5 centre crop (logo film) or the whole 16:9 frame (store walkthrough).
+- 🟡 Intro film (store walkthrough at the top, 2026-11-29): portrait phones get the 16:9 film full width, which is only
+  ~220 px tall at 390 px and has small burned-in captions. A 9:16 or 4:5 cut of the walkthrough with captions placed for
+  phones would fill more of the screen. The owner would need to supply that cut, and the build script would need a
+  phone-master option like `--ultrawide`. Visitors with reduced
+  motion / Data-Saver see the still until they press play or Sound on.
 - 🟡 Brand loader (`components/store/alpha-loader.tsx`, 2026-11-29): the page-loading overlay covers store and
   checkout link clicks and back/forward only. A navigation started from code (`router.push`, e.g. after sign-in) shows
   no overlay; those screens have their own button loaders. The admin uses its sidebar pending eyes + skeletons, not

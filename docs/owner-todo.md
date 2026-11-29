@@ -2,14 +2,21 @@
 
 Items only the owner can do. Never ticked off without the owner's confirmation.
 
+## 2026-11-29 (after OMNI-M0/M1: locations + store locator)
+- [ ] Create a MapTiler account (MFA on), make a key restricted to your domain(s), and save it in
+      Admin → Settings → Maps.
+- [ ] In Admin → Stores & locations, fill in `WH-01`'s real warehouse address (private, never shown to customers).
+- [ ] When the first store is ready:
+  - add it (code like `MUM-01`, map pin, hours, phone);
+  - set it to Open with "Show on the store locator";
+  - have the Privacy Notice update reviewed (see known gaps).
+
 ## 2026-11-29 (omnichannel / POS design — `docs/alpha-hood-store-kit/OMNICHANNEL-SAAR.md` §5)
-- [ ] Answer the omnichannel questions:
-  - first stores, cities/states, own or franchise, outlets/pop-ups;
-  - warehouses;
-  - ship-from-store / click & collect, and from when;
+- [ ] Answer the remaining omnichannel questions (answered 2026-11-29: online-first, one warehouse, at most one
+      store, store stock may serve online later, MapTiler):
+  - store city/state and own vs franchise;
   - safety stock per size;
   - exact vs banded in-store availability;
-  - OSM vs MapTiler;
   - area managers.
 - [ ] Answer `POS.md` §13 (build vs buy, hardware, EDC provider, store return policy, discount limits, offline need, barcodes).
 - [ ] CA: sign off the revenue definition (`OMNICHANNEL.md` HQ-02: COD and returns timing) and inter-state transfer documents.

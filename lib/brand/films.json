@@ -1,5 +1,6 @@
 {
   "logo-intro": {
+    "seconds": 8.5,
     "16x9": {
       "width": 1280,
       "height": 720,
@@ -30,6 +31,42 @@
       "poster": {
         "src": "/brand/film/logo-intro-4x5-poster.e30b92e0fb.webp",
         "bytes": 57014
+      }
+    }
+  },
+  "store-walkthrough": {
+    "seconds": 31.0,
+    "audio": true,
+    "16x9": {
+      "width": 1280,
+      "height": 720,
+      "webm": {
+        "src": "/brand/film/store-walkthrough-16x9.4195afb4c9.webm",
+        "bytes": 2675270
+      },
+      "mp4": {
+        "src": "/brand/film/store-walkthrough-16x9.3f7e789bea.mp4",
+        "bytes": 3946701
+      },
+      "poster": {
+        "src": "/brand/film/store-walkthrough-16x9-poster.cc6d6b6993.webp",
+        "bytes": 210824
+      }
+    },
+    "21x9": {
+      "width": 1680,
+      "height": 720,
+      "webm": {
+        "src": "/brand/film/store-walkthrough-21x9.5348601df5.webm",
+        "bytes": 2888165
+      },
+      "mp4": {
+        "src": "/brand/film/store-walkthrough-21x9.afe87ac574.mp4",
+        "bytes": 4177827
+      },
+      "poster": {
+        "src": "/brand/film/store-walkthrough-21x9-poster.e2f3bd761b.webp",
+        "bytes": 254452
       }
     }
   }

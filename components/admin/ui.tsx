@@ -57,7 +57,7 @@ export function AButton({
   }
   return (
     <button className={cn(buttonVariants({ variant, size }), loading && "disabled:opacity-100", className)} disabled={disabled || loading} aria-busy={loading || undefined} {...props}>
-      {loading ? <LoaderEyes className="h-2.5 w-8" /> : null}
+      {loading ? <LoaderEyes className="h-3.5 w-11" /> : null}
       {children}
     </button>
   );
@@ -408,7 +408,7 @@ export function DataTable<T>({
     <div className="relative overflow-hidden rounded-xl border border-border bg-card">
       {busy || !rows ? (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/60 backdrop-blur-[2px]" aria-busy="true">
-          <AlphaLoader size={48} />
+          <AlphaLoader size={64} label="Loading" showLabel />
         </div>
       ) : null}
       <div className="overflow-x-auto">

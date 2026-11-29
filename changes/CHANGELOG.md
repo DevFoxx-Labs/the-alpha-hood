@@ -1,5 +1,302 @@
 # Change log
 
+## 2026-11-29 — INV-01/02: stock by location (ledger, WH-01 migration, admin grid, store stock changes)
+
+**Asked for:** start store-wise stock (INV-01).
+
+- **Data** (migration `2026_12_03_018_stock_by_location`, additive):
+  - New tables:
+    - `stock_levels`: (location code, product, size) → on hand, with `CHECK on_hand >= 0`.
+    - `stock_movements`: append-only, `ref` is the primary key, so every movement is idempotent.
+  - Today's single pool `inventory_skus` is **copied** into `WH-01`, with one "opening" movement per SKU. The copy is
+    batched and resumable, and a re-run is a no-op. `inventory_skus` itself is untouched; dropping it later is logged
+    as a gap.
+  - MongoDB has the same collections and backfill.
+  - Rollback: `down()` drops only the two new tables (local `_dev` / `_test` only). The old table never changed, so
+    the previous code keeps working against it.
+- **Online stock** (`lib/db/stores/commerce.ts`, SQL + MongoDB):
+  - The checkout inventory now reads and writes WH-01 in `stock_levels`.
+  - Every change appends its movement in the same transaction: opening, sale (once per reservation), restock (once
+    per reference), adjust (staff id + note).
+  - Reservations, locks and idempotency are unchanged.
+  - A paid sale is never refused at commit: stock floors at 0 and the movement notes any oversell.
+  - Admin → Inventory adjustments now carry the staff member and reason into the ledger.
+  - The catalogue's stock reads (`onHand`) use WH-01.
+- **Store stock** (`lib/stock/*`):
+  - `StockLedger`, implemented for memory, MySQL, PostgreSQL and MongoDB:
+    - all-or-nothing batches;
+    - never below zero (409);
+    - idempotent per request id;
+    - fixed lock order;
+    - **refuses WH-01**, so web stock only moves through checkout's rules.
+  - `changeStoreStock` handles four reasons: receive / found add, damage removes, count sets the counted number. It
+    refuses closed locations, unknown sizes, missing notes and unknown fields.
+  - `stockMatrix` (HQ-12) shows WH-01 from checkout's own numbers (on hand, held, sellable) and other locations from
+    the ledger.
+- **Admin → Stores → Stock by location** (`/admin/stock`, `inventory.read`; changes need `inventory.write`):
+  - One card per product: a location × size grid with totals and a "Website can sell now" row (held units shown).
+  - Zero stock shows in red.
+  - Search / location / low filters live in the URL.
+  - Tap any number to see its movement history.
+  - "Change store stock" dialog: one request id per dialog, so a double click applies once.
+  - API:
+    - `GET/POST /api/admin/stock` (POST audited as `stock.change`).
+    - `GET /api/admin/stock/history`.
+- **Threat model:**
+
+  | Abuse case | Defence | Layer |
+  |---|---|---|
+  | Stock edited without rights | Permission check | prevent; test |
+  | CSRF | Same-origin guard | prevent; test |
+  | Web stock moved around checkout holds | Ledger refuses WH-01 | prevent; test |
+  | Theft hidden by editing numbers | Only movements change stock; every change has actor + note + audit | prevent + detect |
+  | Negative stock | CHECK + locked check | prevent; race test |
+  | Double submit / retry | Request id UNIQUE | prevent; test |
+  | Price or other field injected | Unknown fields 422 | prevent; test |
+  | Oversized batch | ≤ 200 lines, 4 KB body | prevent |
+
+- **Verified:**
+  - `pnpm typecheck` ✔, `pnpm lint` ✔.
+  - `pnpm test`: 56 files, 751 ✔, including on local MySQL `alpha_hood_test`:
+    - existing checkout stock tests on the new tables;
+    - ledger sum = level after sale / restock / adjust;
+    - last unit taken once under parallel requests;
+    - migration 018 on existing rows, run twice.
+  - `pnpm build` ✔ (throwaway `SECRET_BOX_KEY` / `OTP_PEPPER`).
+  - `pnpm db:migrate` on local `alpha_hood_dev`: 18 applied; that database's old pool was empty.
+  - Not run: PostgreSQL / MongoDB locally.
+  - Not seen in a browser: `/admin/stock` (needs admin sign-in with an authenticator).
+  - **High tier** (stock is money): run `/security-review` before this reaches production.
+
+## 2026-11-29 — Intro film at the top of the homepage: store walkthrough, 16:9 + 21:9 by screen, Sound on (HOME-01)
+
+**Asked for:**
+- Put the store walkthrough video at the top of the home page, loading fast like himscience.com's hero.
+- Add a button to turn the sound on.
+- Show the 21:9 version on wide screens, so the video fills the full width with no empty sides and no cropping.
+
+- **Web copies** (`scripts/build-brand-film.py`, new `--audio`, `--shapes`, `--ultrawide`):
+  - Built from the owner's masters: 47.8 MB (16:9) and 64.1 MB (21:9).
+  - 16:9 at 1280×720: WebM 2.68 MB, MP4 3.95 MB.
+  - 21:9 at 1680×720: WebM 2.89 MB, MP4 4.18 MB.
+  - Posters: WebP still at 27 s (the storefront).
+  - Soundtrack: Opus 64k / AAC 96k, loudness-normalised to −16 LUFS.
+  - Content-hashed names, cached immutable. The manifest (`lib/brand/films.json`) now records `seconds` and `audio`.
+- **Intro film** (`brand_film` with `slot: "intro"`): first block on both landing layouts (`lib/cms/mock-home.ts`).
+  - The still is the LCP image: eager, `fetchPriority="high"`, preloaded.
+  - The video starts after `load` and only while on screen. It is held for reduced motion / Data-Saver until the
+    visitor presses play.
+  - The hero carousel's first image is no longer high priority when the intro film sits above it.
+- **Version by screen** (`components/home/brand-film.tsx`, `FILM_WIDE_MEDIA`, `film-wide:` variant in `globals.css`):
+  - Screens wider than 8:5 get 21:9; others get 16:9.
+  - One list drives the poster `<picture>`, the box shape and the player, so exactly one still and one video download.
+  - The walkthrough is never cropped (no 4:5 crop: its captions are burned into the frame).
+  - Owner follow-up: side bars still showed on screens wider than 1920 px or with short windows. The film box is now
+    always the full screen width at the film's own shape, with no width or height cap. Checked at 2560, 2400, 3440,
+    1920×760, 1536×1000: full width, no side space. A test now fails if a cap comes back.
+- **Sound** (`components/home/film-player.tsx`):
+  - Autoplay stays muted, the only kind browsers allow.
+  - "Turn sound on / off" button (`aria-pressed`, Hugeicons volume icons). It also starts a held film.
+  - If the browser refuses unmuted play, the film falls back to muted instead of stopping.
+- **Admin → Homepage → Intro film** (per layout): on/off, which film, label, small line and button.
+  - Validated like the film band: built film ids only, never a URL; same-site links.
+  - `intro` / `drop.intro` added to the save body and summary.
+- **Verified:**
+  - `pnpm test`: 56 files, 740 ✔ (new: intro LCP markup, 21:9 `<picture>`, size budget per second, sound button,
+    admin save / validation / per-layout switch).
+  - Lint ✔.
+  - Typecheck: my files are clean. The 2 remaining errors are in `lib/db/migrations/mongo.ts` and
+    `lib/stock/ledger.ts` (stock / locations work in progress), so `pnpm build` was not run.
+  - Headless Chrome (DevTools protocol, exact viewports), video box always full width, no horizontal scroll:
+    - 1440×900, 1920×1080, 1280×800: 21:9 film.
+    - 1024×768, 390, 360: 16:9 film.
+    - Sound button: muted → false, label → "Turn sound off".
+- **Not checked:**
+  - Real phone and Safari (MP4 path).
+  - Lighthouse runs.
+
+## 2026-11-29 — Store form: "Use current location"; locator linked from header, menu and footer (SL-01, SL-10, GLB-02)
+
+**Asked for:**
+- In the store form, get the pincode and address from the current location with one button.
+- The store locator wasn't visible anywhere on the public pages.
+
+- **Admin → Stores & locations → Address & map pin:**
+  - **Use current location:** the browser asks for location only when the button is pressed. The pin is set and the
+    pincode, city, state and area are filled in. Every field stays editable, and a note says when the location is
+    approximate.
+  - Tapping or dragging the pin on the map fills the address the same way.
+  - Typing a 6-digit pincode before any pin is placed centres the map on that area.
+  - New `GET /api/admin/locations/geo`:
+    - `?lat=&lng=` returns an address suggestion; `?pincode=` returns the map centre.
+    - Needs `locations.write`.
+    - India only; pincode format checked.
+    - Rate-limited: 30/min per IP, 300/day per staff member.
+    - Coordinates are not stored by this route.
+  - Negative tests cover: 401 without a session, 403 for read-only roles, 422 outside India or for a bad pincode.
+- **Store locator links (it was linked nowhere before):**
+  - Header: location-pin icon "Find a store", desktop (GLB-02).
+  - Menu drawer: "Find a store" button on every screen size.
+  - Footer: "Find a store" in the Help column (`lib/cms/mock-home.ts`; the drop layout keeps Help unchanged).
+  - With no store yet, `/stores` shows "Our first store is coming soon…".
+- **Verified:**
+  - Lint ✔; typecheck ✔ for this change.
+  - `pnpm test`: 56 files, 739 ✔.
+  - Errors from the in-progress `components/home/brand-film*` files are not part of this change.
+  - Homepage HTML has the header, menu and footer links. Header screenshot at 1440 shows the pin icon.
+  - "Use current location" was not clicked in a real browser (admin sign-in needs an authenticator).
+
+## 2026-11-29 — Brand loader v3: film-style glitch
+
+**Owner feedback on v2:** the glowing eyes are too small to read. Add the logo film's glitch so progress is prominent.
+
+- **Glitch** (`components/store/alpha-loader.tsx`, `globals.css` `ah-jolt` / `ah-split-*` / `ah-slice-*` / `ah-scan`):
+  two bursts every 2.2 s, as hard cuts (`steps(1)`) like the film.
+  - The whole wolf jolts and skews.
+  - Cyan and volt colour fringes split off its outline. They are masked by the transparent light master, so they
+    follow the wolf's own shape. Peak opacity was lowered to 0.5–0.7 so the wolf stays readable.
+  - Two horizontal slices of the wolf slide sideways.
+  - A volt scan line runs down the tile every 1.6 s.
+  - The eye flare now runs at 1.1 s, half the glitch cycle, so the eyes peak on each burst.
+  - Button eyes glitch too: they jolt, with cyan/white split copies.
+- **Fix:** in v2 the eye light sat behind the on-dark body, whose own black backdrop hid it. That is why the glow never
+  showed. It now sits above the body with `mix-blend-mode: screen`.
+- **Colours:** cyan is a glitch effect only (the film's RGB split), never a UI colour. Red is not used, per the
+  red-for-price rule; the film's own split is red/cyan.
+- **Safety:** the effect is small and not full-screen. Reduced motion removes all movement, and the glitch layers end
+  hidden.
+- **Tests:** `alpha-loader.test.ts` checks every glitch layer, the mask source, and the glitch in the button eyes
+  (15/15 loader + mark tests ✓).
+- **Checked in headless Chrome** (dev server):
+  - `getAnimations()` runs on the jolt, split, slice, scan and blink layers.
+  - Frame strips show the bursts (fringes plus slices) and the scan line moving.
+  - 1440, 390 and 360 px: overflowX 0.
+  - Link click: the top bar and centre tile show, and are gone after landing.
+- **Not green at the time of writing, from other work in progress (homepage films and CMS), not this change:**
+  - `tsc` errors in `lib/brand/films.ts` and `components/home/brand-film.test.ts`;
+  - 7 failing tests in `brand-film`, `brand-marquee` and `lib/cms`;
+  - one lint warning in `brand-film.tsx`.
+  Re-run `pnpm verify` once that lands.
+
+## 2026-11-29 — OMNI-M0 locations + OMNI-M1 store locator (LOC-01, SL-01/02/10–13)
+
+**Asked for:** owner decisions:
+- online-first, one warehouse, at most one store for now;
+- store stock may serve online orders later, with safeguards;
+- MapTiler for tiles;
+- revenue timing later;
+- "start the rest".
+
+This builds the first two milestones from `docs/alpha-hood-store-kit/OMNICHANNEL.md`.
+
+- **Locations (LOC-01):**
+  - `lib/locations/types.ts`: types plus server-side allow-list validation (code, type, status, address, pin
+    inside India, business phone → +91, GSTIN, hours, special days, capabilities, safety stock, amenities).
+  - `lib/locations/store.ts`: store interface, memory implementation, `resolveLocations` (fails closed in
+    production), and the service (`ensureDefaultWarehouse`, `createLocation`, `updateLocation`).
+  - Rules:
+    - The code never changes (it goes into bill numbers).
+    - Locations are never deleted; "closed" is a status.
+    - A warehouse is never public and never a counter.
+    - `WH-01` can't be closed and always ships online orders.
+    - Edits are optimistic (`version` → 409).
+    - Slugs are ASCII-only (no lookalike URLs).
+  - Database: `locations` table / collection (migration `2026_12_02_017_locations`, additive, UNIQUE `code` and
+    `slug`). Stores: `lib/db/stores/locations.ts` for MySQL / PostgreSQL / MongoDB.
+  - Contract tests: `lib/db/locations-contract.ts` (race-safe default warehouse, UNIQUE code under parallel
+    creates, stale edits refused).
+- **Admin → Stores & locations:**
+  - Pages: `/admin/stores`, `/admin/stores/new`, `/admin/stores/[id]`, in a new "Stores" nav section.
+  - Permissions: `locations.read` / `locations.write`. Owner and store manager can write; warehouse and finance
+    can read.
+  - API:
+    - `GET/POST /api/admin/locations`.
+    - `GET/PUT /api/admin/locations/[id]`, audited (code / type / status / public / version only).
+    - Field errors come back as 422 `fields`.
+    - Every save refreshes the locator cache (`revalidateTag("locations")`).
+  - Map pin uses the existing Leaflet address map.
+- **Store locator (SL-10–13):**
+  - `/stores`: server-rendered list, cached for minutes.
+  - `components/stores/store-finder.tsx`:
+    - Search by pincode / area / city (a pincode also matches its postal district, with no network call).
+    - "Open now" evaluated in IST in the browser.
+    - "Near me": the browser asks only on tap; distance is computed on the device; the position is never sent.
+    - List / Map tabs on phones; on desktop the map sits beside the list. Leaflet loads only on desktop or when
+      the Map tab is chosen.
+  - `/stores/[slug]`: address, live open state, weekly hours (today in bold), special days, Directions / Call /
+    WhatsApp, amenities. The map loads when it scrolls into view. Includes `ClothingStore` + breadcrumb JSON-LD.
+  - `lib/locations/public.ts` is an allow-list projection: no GSTIN, email, code, id, capabilities or safety stock
+    reaches the page. Warehouses, planned, closed and hidden locations never appear. Click & collect is never
+    advertised until it exists.
+  - The sitemap lists `/stores` and every store page once a store exists.
+- **Threat model:**
+
+  | Abuse case | Defence | Layer |
+  |---|---|---|
+  | Non-admin edits stores | `requireStaff` / `adminWrite` + permission | prevent; test |
+  | CSRF | Same-origin guard | prevent; test |
+  | Lost update between two admins | Version check | prevent; contract test |
+  | Warehouse address leaked | Validation + projection | prevent; test |
+  | Private fields leaked to the page | Projection | prevent; test |
+  | Fake store published | Audit log | detect |
+  | Customer location leaked | Computed on the device | prevent |
+  | Spoofed lookalike store URL | ASCII slug | prevent; test |
+  | Oversized body | 16 KB cap | prevent |
+  | Write flooding | 120/min per IP | prevent |
+
+- **Verified:**
+  - `pnpm typecheck`, `pnpm lint` ✔.
+  - `pnpm test`: 56 files, 734 tests ✔, including the locations contract on memory + local MySQL
+    `alpha_hood_test`.
+  - `pnpm build` ✔ with throwaway `SECRET_BOX_KEY` / `OTP_PEPPER` (as before: `.env.local` has none).
+  - `pnpm db:migrate` on local MySQL `alpha_hood_dev`: 17 applied.
+  - PostgreSQL / MongoDB paths are covered by the contract but weren't run locally (no local servers configured).
+  - UI check:
+    - Setup: headless Chrome against the dev server, with mobile viewports set through DevTools (a plain headless
+      window can't go below ~500 px). A local-only `DEMO-01` store was added to `alpha_hood_dev` for the check,
+      then set to Closed + hidden.
+    - `/stores` at 1440 / 390 / 360: list + map side by side on desktop; List/Map tabs on phones; no horizontal
+      scroll (`scrollWidth` = viewport).
+    - `/stores/[slug]` at 1440 / 360: open state, today's hours in bold, Directions / Call / WhatsApp, map pin.
+    - **Not checked in a browser:** the admin screens `/admin/stores` (needs a signed-in admin with an
+      authenticator). They are covered by the API tests and typecheck only. Please open them once and say if
+      anything looks off.
+
+## 2026-11-29 — Brand loader v2: prominent, clearly "working"
+
+**Owner feedback on v1:** it didn't read as loading. The eyes were tiny (about 5 px each at 64 px), so the blink and
+glow were invisible. It looked like a logo in a square box.
+
+- **Look:** a black tile (like the logo film) with the white wolf. The white wolf is a new layer cut from
+  `mark_color-on-dark.svg`, which `scripts/build-loader-mark.mjs` now also splits.
+  - Eyes: a volt light swells behind them, the eyes glow (scale + opacity) and blink faster (2.6 s cycle), and the
+    wolf breathes.
+  - Clear progress cues:
+    - a volt light running round the tile edge (1.4 s);
+    - an indeterminate volt bar sweeping under the wolf (1.1 s);
+    - the label with animated dots ("LOADING YOUR ORDER...").
+- **Page loading:**
+  - At once on click: a volt bar on a black rail across the very top, filling fast and then creeping towards 92%.
+  - After 300 ms: the page dims (black 35%) and a 96 px loader tile takes the centre.
+- **Bigger elsewhere:**
+  - button eyes 50×16 px, now with the eye light;
+  - admin table overlay 64 px with a label;
+  - admin upload wolf 44 px;
+  - "Confirming payment" 88 px with a label;
+  - demo-pay 72 px.
+- **Reduced motion:** nothing moves. The eyes stay lit, the edge and bar show solid.
+- **Tests:**
+  - `lib/brand/loader-mark.test.ts` now also proves the dark layer comes byte for byte from its master, and that both
+    masters share the eye layer.
+  - `components/store/alpha-loader.test.ts` checks the edge runner, sweep bar, eye light and dots.
+- **Verification:**
+  - `pnpm verify` ✓ (725/725 tests, build 204 pages, with throwaway keys in the shell).
+  - Headless Chrome: every part animates (`getAnimations()` on sweep, run, blink and aura; the samples change over
+    time).
+  - Frames show the edge light travelling and the bar sweeping. 1440, 390 and 360 px: overflowX 0.
+  - The dev server was still serving the old CSS until `globals.css` was saved again. If an open browser shows the
+    old look, hard-refresh it.
+
 ## 2026-11-29 — Omnichannel design: multi-store locations, unified stock, HQ console, store locator (docs only, proposed)
 
 **Asked for:** a POS inside this app that runs many stores/outlets, each with its own stock and an overall total;

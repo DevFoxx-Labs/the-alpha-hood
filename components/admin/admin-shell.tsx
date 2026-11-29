@@ -326,7 +326,7 @@ function NavLeaf({ item, active, collapsed, count }: { item: Exclude<NavItem, { 
 /** Inline feedback on the clicked sidebar link while its page loads (must sit inside the <Link>). */
 function PendingDot() {
   const { pending } = useLinkStatus();
-  return pending ? <LoaderEyes className="h-2 w-[26px]" /> : null;
+  return pending ? <LoaderEyes className="h-3 w-9" /> : null;
 }
 
 function ThemeToggle({ dark, onToggle }: { dark: boolean; onToggle: () => void }) {

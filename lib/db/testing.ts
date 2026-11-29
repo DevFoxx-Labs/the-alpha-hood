@@ -28,6 +28,8 @@ import { createMemoryProviderStore } from "@/lib/providers/store";
 import { createMemorySocialIdentityStore } from "@/lib/auth/social-identities";
 import { createMemoryCredentialStore } from "@/lib/auth/passwords";
 import { createMemorySubmissionStore } from "@/lib/submissions/store";
+import { createMemoryLocationStore } from "@/lib/locations/store";
+import { createMemoryStockLedger } from "@/lib/stock/ledger";
 import { noMaintenance } from "./stores/maintenance";
 import { createMemoryCreditLedger } from "@/lib/wallet/store-credit";
 import { assertDestructiveAllowed, type DbConfig } from "./config";
@@ -99,6 +101,8 @@ export function testTargets(): Target[] {
           socialIdentities: createMemorySocialIdentityStore(),
           credentials: createMemoryCredentialStore(),
           submissions: createMemorySubmissionStore(),
+          locations: createMemoryLocationStore(),
+          stock: createMemoryStockLedger(),
           maintenance: noMaintenance,
         };
       },
@@ -146,6 +150,8 @@ export function testTargets(): Target[] {
           socialIdentities: s.socialIdentities,
           credentials: s.credentials,
           submissions: s.submissions,
+          locations: s.locations,
+          stock: s.stock,
           maintenance: s.maintenance,
         };
       },

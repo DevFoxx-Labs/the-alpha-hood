@@ -46,7 +46,7 @@ export function DemoPay() {
           </p>
         ) : !payment ? (
           <div className="mt-6 flex justify-center">
-            <AlphaLoader size={56} label="Loading payment" showLabel />
+            <AlphaLoader size={72} label="Loading payment" showLabel />
           </div>
         ) : (
           <>

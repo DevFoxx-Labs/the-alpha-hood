@@ -217,6 +217,8 @@ export function HomepageScreen() {
   const [limited, setLimited] = useState<StoredLimited | null>(null);
   const [storeFilm, setStoreFilm] = useState<StoredFilm | null>(null);
   const [dropFilm, setDropFilm] = useState<StoredFilm | null>(null);
+  const [storeIntro, setStoreIntro] = useState<StoredFilm | null>(null);
+  const [dropIntro, setDropIntro] = useState<StoredFilm | null>(null);
   const [storeTapes, setStoreTapes] = useState<StoredMarquee | null>(null);
   const [dropTapes, setDropTapes] = useState<StoredMarquee | null>(null);
   const [titles, setTitles] = useState<Record<string, string>>({});
@@ -245,6 +247,8 @@ export function HomepageScreen() {
         setLimited(v.content.limited ?? null);
         setStoreFilm(v.content.film ?? null);
         setDropFilm(v.content.drop?.film ?? null);
+        setStoreIntro(v.content.intro ?? null);
+        setDropIntro(v.content.drop?.intro ?? null);
         setStoreTapes(v.content.marquee ?? null);
         setDropTapes(v.content.drop?.marquee ?? null);
         setTitles(v.productTitles);
@@ -277,6 +281,8 @@ export function HomepageScreen() {
   // The film band and the word tapes, like the hero, belong to the layout picked in "Edit content for".
   const film = target === "drop" ? dropFilm : storeFilm;
   const editFilm = target === "drop" ? change(setDropFilm) : change(setStoreFilm);
+  const intro = target === "drop" ? dropIntro : storeIntro;
+  const editIntro = target === "drop" ? change(setDropIntro) : change(setStoreIntro);
   const tapes = target === "drop" ? dropTapes : storeTapes;
   const editTapes = target === "drop" ? change(setDropTapes) : change(setStoreTapes);
 
@@ -284,7 +290,7 @@ export function HomepageScreen() {
     if (!view) return;
     setSaving(true);
     try {
-      await adminApi("/api/admin/homepage", { method: "PUT", body: { revision: view.revision, layout, hero: storeHero, campaign, seo: storeSeo, ambassador, limited, film: storeFilm, marquee: storeTapes, drop: { hero: dropHero, seo: dropSeo, spotlights, points, film: dropFilm, marquee: dropTapes } } });
+      await adminApi("/api/admin/homepage", { method: "PUT", body: { revision: view.revision, layout, hero: storeHero, campaign, seo: storeSeo, ambassador, limited, film: storeFilm, intro: storeIntro, marquee: storeTapes, drop: { hero: dropHero, seo: dropSeo, spotlights, points, film: dropFilm, intro: dropIntro, marquee: dropTapes } } });
       notify("success", "Homepage saved — the store shows it within a few seconds");
       reload();
     } catch (e) {
@@ -300,12 +306,13 @@ export function HomepageScreen() {
   const seoBuiltIn = target === "drop" ? view.builtIn.drop.seo : view.builtIn.seo;
   const slides = hero ?? heroBuiltIn;
   const filmBuiltIn = target === "drop" ? view.builtIn.drop.film : view.builtIn.film;
+  const introBuiltIn = target === "drop" ? view.builtIn.drop.intro : view.builtIn.intro;
   const tapesBuiltIn = target === "drop" ? view.builtIn.drop.marquee : view.builtIn.marquee;
   const layoutName = target === "drop" ? " (exclusive drop)" : " (full store)";
 
   return (
     <div className="space-y-5 pb-20">
-      <PageHeader title="Homepage" description="The hero carousel, the word tapes under it, the film band, the brand-ambassador and limited-edition sections, the campaign band and the SEO links on the home page. Categories on the homepage are set in Categories → Homepage category rail." />
+      <PageHeader title="Homepage" description="The intro film at the top, the hero carousel, the word tapes under it, the film band, the brand-ambassador and limited-edition sections, the campaign band and the SEO links on the home page. Categories on the homepage are set in Categories → Homepage category rail." />
 
       {/* ── Landing page layout ── */}
       <Card title="Landing page layout">
@@ -345,7 +352,7 @@ export function HomepageScreen() {
           ))}
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
-          <span className="text-sm text-muted-foreground">Edit the hero, word tapes, film band and SEO block of:</span>
+          <span className="text-sm text-muted-foreground">Edit the intro film, hero, word tapes, film band and SEO block of:</span>
           {(["store", "drop"] as const).map((t) => (
             <AButton key={t} size="sm" variant={target === t ? "default" : "outline"} aria-pressed={target === t} onClick={() => setTarget(t)}>
               {t === "store" ? "Full store" : "Exclusive drop"}
@@ -353,6 +360,30 @@ export function HomepageScreen() {
           ))}
           <span className="text-xs text-muted-foreground">The ambassador, limited-edition and campaign sections are shared by both.</span>
         </div>
+      </Card>
+
+      {/* ── Intro film (top of the page) ── */}
+      <Card
+        title={`Intro film${layoutName}`}
+        action={
+          canEdit ? (
+            intro === null ? (
+              <AButton size="sm" onClick={() => editIntro({ ...introBuiltIn })}>
+                Customise
+              </AButton>
+            ) : (
+              <AButton size="sm" variant="ghost" onClick={() => editIntro(null)}>
+                Use built-in
+              </AButton>
+            )
+          ) : undefined
+        }
+      >
+        <p className="mb-3 text-sm text-muted-foreground">
+          A muted film at the very top of the page, above the hero carousel. Its still shows at once; the film starts after the page has loaded (not for visitors who turned off motion or use Data-Saver, unless they press play).
+          {intro === null ? (introBuiltIn.enabled ? ` Showing the built-in film: ${introBuiltIn.film}.` : " Off in the built-in page.") : ""}
+        </p>
+        {intro !== null ? <FilmFields value={intro} onChange={editIntro} films={view.films} disabled={!canEdit} where="intro" /> : null}
       </Card>
 
       {/* ── Hero ── */}
@@ -1024,14 +1055,14 @@ function TapesFields({ value, onChange, drop, limits, disabled }: { value: Store
   );
 }
 
-function FilmFields({ value, onChange, films, disabled }: { value: StoredFilm; onChange: (v: StoredFilm) => void; films: string[]; disabled: boolean }) {
+function FilmFields({ value, onChange, films, disabled, where = "band" }: { value: StoredFilm; onChange: (v: StoredFilm) => void; films: string[]; disabled: boolean; where?: "band" | "intro" }) {
   const id = useId();
   const set = (patch: Partial<StoredFilm>) => onChange({ ...value, ...patch });
   return (
     <fieldset disabled={disabled} className="grid gap-4 lg:grid-cols-2">
       <div className="space-y-4">
-        <Check id={`${id}-on`} checked={value.enabled} onChange={(v) => set({ enabled: v })} label="Show the film band on the homepage" />
-        <Field id={`${id}-fm`} label="Film" help="Films are prepared for the web by the developer (small, muted, a desktop and a phone version). Video upload isn't available yet.">
+        <Check id={`${id}-on`} checked={value.enabled} onChange={(v) => set({ enabled: v })} label={where === "intro" ? "Show the intro film at the top of the homepage" : "Show the film band on the homepage"} />
+        <Field id={`${id}-fm`} label="Film" help="Films are prepared for the web by the developer (small and muted; a phone crop only when the film has no text in the frame). Video upload isn't available yet.">
           <ASelect label="Film" className="w-full" value={value.film} onValueChange={(film) => set({ film })} options={films.map((f) => ({ value: f, label: f.replaceAll("-", " ") }))} />
         </Field>
         <Field id={`${id}-lb`} label="Film description (for screen readers)" help="e.g. The Alpha Hood logo film (4–80 characters).">

@@ -31,6 +31,8 @@ export const PERMISSIONS = [
   "subscribers.read", // newsletter list (masked) + full-contact CSV export (audited)
   "settings.manage", // store settings, kill switches, integration keys and SMS providers — owner only
   "feedback.manage", // read and answer customers' help & feedback messages
+  "locations.read", // OMNI-M0: warehouse, stores, outlets (LOC-01)
+  "locations.write", // create / edit locations and what the public store locator shows (audited)
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -42,13 +44,13 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   store_manager: [
     "dashboard", "orders.read", "orders.write", "orders.ship", "returns.read", "returns.qc", "refunds.issue",
     "customers.read", "customers.write", "inventory.read", "inventory.write", "catalog.read", "catalog.write", "promotions.read",
-    "reports.read", "privacy.read", "ugc.moderate", "feedback.manage",
+    "reports.read", "privacy.read", "ugc.moderate", "feedback.manage", "locations.read", "locations.write",
   ],
   catalog_editor: ["dashboard", "catalog.read", "catalog.write", "inventory.read", "promotions.read"],
   support: ["dashboard", "orders.read", "orders.write", "returns.read", "refunds.issue", "customers.read", "privacy.read", "privacy.write", "feedback.manage"],
-  warehouse: ["dashboard", "orders.read", "orders.ship", "returns.read", "returns.qc", "inventory.read", "inventory.write"],
+  warehouse: ["dashboard", "orders.read", "orders.ship", "returns.read", "returns.qc", "inventory.read", "inventory.write", "locations.read"],
   marketing: ["dashboard", "catalog.read", "promotions.read", "reports.read", "ugc.moderate", "subscribers.read", "feedback.manage"],
-  finance: ["dashboard", "orders.read", "returns.read", "refunds.issue", "customers.read", "reports.read", "giftcards.issue"],
+  finance: ["dashboard", "orders.read", "returns.read", "refunds.issue", "customers.read", "reports.read", "giftcards.issue", "locations.read"],
 };
 
 /** Money limits per action (paise). Above the limit the action needs an owner or finance. */

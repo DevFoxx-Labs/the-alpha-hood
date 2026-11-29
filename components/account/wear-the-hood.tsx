@@ -134,7 +134,7 @@ export function WearTheHoodView() {
                 <img src={photo.url} alt="Your photo" className="mt-2 h-40 w-32 object-cover" />
               ) : busy ? (
                 <div className="mt-2 grid h-40 w-32 place-items-center border border-line">
-                  <AlphaLoader size={56} label="Uploading photo" showLabel delay={false} />
+                  <AlphaLoader size={56} label="Uploading" showLabel delay={false} />
                 </div>
               ) : (
                 <input

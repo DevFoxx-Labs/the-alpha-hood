@@ -114,7 +114,7 @@ export function OrderConfirmation() {
           <Mascot name="alpha-12-celebration" sizes="180px" blend className="mx-auto w-[150px] lg:w-[180px]" />
         ) : order.status === "pending_payment" && polls < MAX_POLLS ? (
           // Payment wait: the brand loader while we poll the payment partner (the title says what is happening).
-          <AlphaLoader size={72} label="Confirming your payment" delay={false} className="mx-auto" />
+          <AlphaLoader size={88} label="Confirming payment" showLabel delay={false} className="mx-auto" />
         ) : (
           <Icon icon={status.icon} size={40} className={`mx-auto ${status.tone}`} />
         )}

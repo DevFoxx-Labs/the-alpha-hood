@@ -276,6 +276,10 @@ import "./catalog-contract";
 import "./admin-contract";
 // ── Phase 6: retention clean-up, product photos, catalogue import, go-live readiness ─────────────
 import "./switchover-contract";
+// ── OMNI-M0: locations (warehouse, stores, outlets) ───────────────────────────────────────────────
+import "./locations-contract";
+// ── INV-01: stock by location ─────────────────────────────────────────────────────────────────────
+import "./stock-contract";
 
 // ── Guard: database code must never reach the browser bundle ─────────────────────────────────────
 import { existsSync as fileExists, readFileSync as readSource, readdirSync, statSync } from "node:fs";

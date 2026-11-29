@@ -23,10 +23,10 @@ export function isPageNavigation(a: { href: string; target?: string; hasDownload
 }
 
 /**
- * Page loading (storefront + checkout): when a link click or back/forward takes more than 300 ms, the brand loader
- * (wolf with blinking, glowing eyes) floats in the middle of the screen until the new URL lands. It is fixed, does not
- * block clicks and is not in the server HTML, so it never affects LCP or CLS. Pages keep their own skeletons; this only
- * covers the gap between the click and the next page's first paint.
+ * Page loading (storefront + checkout): on an in-app link click or back/forward, a volt bar starts across the very top at
+ * once; if the page takes more than 300 ms, the page dims and the brand loader tile (wolf with glowing, blinking eyes)
+ * takes the centre until the new URL lands. Fixed, never blocks clicks, not in the server HTML: no LCP or CLS cost.
+ * Pages keep their own skeletons; this covers the gap between the click and the next page's first paint.
  */
 export function NavigationLoader() {
   const pathname = usePathname();
@@ -65,7 +65,7 @@ export function NavigationLoader() {
     window.addEventListener("popstate", start);
     // Warm the cache once the page is idle, so the first loader paints the wolf at once.
     const warm = window.setTimeout(() => {
-      new Image().src = mark.body.src;
+      new Image().src = mark.bodyDark.src;
     }, 4000);
     return () => {
       clear();
@@ -80,12 +80,19 @@ export function NavigationLoader() {
     setFrom(null);
     setVisible(false);
   }
-  if (!visible || from === null || from !== here) return null;
+  if (from === null || from !== here) return null;
   return (
-    <div className="pointer-events-none fixed inset-0 z-[60] grid place-items-center">
-      <div className="border border-line bg-white/95 px-6 py-5 shadow-[0_8px_30px_rgba(0,0,0,0.12)]">
-        <AlphaLoader size={64} label="Loading page" showLabel delay={false} />
+    <>
+      {/* At once on click: a bar across the very top (volt glow on a black rail), so the click visibly did something. */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-[61] h-[3px] bg-black">
+        <div className="ah-trickle h-full bg-volt shadow-[0_0_10px_rgb(244_224_77/0.9)]" />
       </div>
-    </div>
+      {/* After 300 ms: the page dims and the wolf tile takes the centre. Clicks still pass through. */}
+      {visible ? (
+        <div className="ah-loader-in pointer-events-none fixed inset-0 z-[60] grid place-items-center bg-black/35 [animation-delay:0ms]">
+          <AlphaLoader size={96} label="Loading" showLabel delay={false} className="shadow-[0_20px_60px_rgb(0_0_0/0.45)]" />
+        </div>
+      ) : null}
+    </>
   );
 }

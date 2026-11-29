@@ -9,14 +9,28 @@ import { AlphaLoader, AlphaMark, LoaderEyes } from "./alpha-loader";
 import { isPageNavigation } from "./navigation-loader";
 
 describe("AlphaLoader", () => {
-  it("is a polite status with a spoken label, the wolf body and blinking + glowing eyes", () => {
+  it("is a polite status with a spoken label: white wolf on black, eye light, blinking + glowing eyes", () => {
     const html = renderToStaticMarkup(h(AlphaLoader, { label: "Confirming your payment" }));
     expect(html).toMatch(/^<span role="status" aria-live="polite"/);
     expect(html).toContain('<span class="sr-only">Confirming your payment</span>');
-    expect(html).toContain(`src="${mark.body.src}"`);
-    expect(html).toContain("ah-blink");
-    expect(html).toContain("ah-glow");
+    expect(html).toContain(`src="${mark.bodyDark.src}"`);
+    for (const cls of ["ah-aura", "ah-blink", "ah-glow", "ah-eyes"]) expect(html).toContain(cls);
     expect(html).toContain("ah-loader-in"); // 300 ms delay: fast loads never flash
+  });
+
+  it("glitches like the logo film: jolt, RGB split, sliding slices, scan line", () => {
+    const html = renderToStaticMarkup(h(AlphaMark, { size: 64 }));
+    for (const cls of ["ah-jolt", "ah-split-a", "ah-split-b", "ah-slice-a", "ah-slice-b", "ah-scan"]) expect(html).toContain(cls);
+    // The colour fringes are masked by the transparent light master, so they follow the wolf's own outline.
+    expect(html).toContain(`url(${mark.body.src})`);
+    const eyes = renderToStaticMarkup(h(LoaderEyes));
+    for (const cls of ["ah-jolt", "ah-split-a", "ah-split-b", "ah-blink"]) expect(eyes).toContain(cls);
+  });
+
+  it("shows visible progress: a light running round the tile and a sweeping bar", () => {
+    const html = renderToStaticMarkup(h(AlphaLoader, { delay: false }));
+    expect(html).toContain("ah-run");
+    expect(html).toContain("ah-sweep");
   });
 
   it("fixed size (no CLS), low-priority body image and no preload that would compete with LCP", () => {
@@ -31,6 +45,7 @@ describe("AlphaLoader", () => {
     expect(html).not.toContain("ah-loader-in");
     expect(html).not.toContain("sr-only");
     expect(html).toContain("Loading page");
+    expect(html).toContain("ah-dot"); // animated dots after the label
   });
 
   it("button loading shows the wolf eyes (decorative) and keeps a spoken 'Loading'", () => {

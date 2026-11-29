@@ -207,7 +207,7 @@ describe("landing page layout switch (full store ↔ exclusive drop)", () => {
   it("the drop layout has no discount / combo / category / tab / new-arrival blocks — only the drop's sections", () => {
     const types = MOCK_DROP_HOMEPAGE.map((b) => b.type);
     for (const gone of ["promo_band", "offer_tiles", "collection_tiles", "category_rail", "product_tabs", "product_grid"]) expect(types, gone).not.toContain(gone);
-    expect(types).toEqual(["hero", "marquee", "ambassador", "product_spotlight", "brand_film", "product_spotlight", "exclusive_points", "limited_edition", "club_band", "ugc_grid", "trust_strip", "seo"]);
+    expect(types).toEqual(["brand_film", "hero", "marquee", "ambassador", "product_spotlight", "brand_film", "product_spotlight", "exclusive_points", "limited_edition", "club_band", "ugc_grid", "trust_strip", "seo"]);
   });
 
   it("layout must be store, drop or null (follow the environment); default store", () => {
@@ -297,7 +297,11 @@ describe("landing page layout switch (full store ↔ exclusive drop)", () => {
 
 describe("film band + word tapes (Admin → Homepage, per layout)", () => {
   const base = builtInContent(MOCK_HOMEPAGE, MOCK_DROP_HOMEPAGE);
-  const ofType = <T extends HomeBlock["type"]>(page: HomeBlock[], type: T) => page.find((b): b is Extract<HomeBlock, { type: T }> => b.type === type);
+  type FilmBlock = Extract<HomeBlock, { type: "brand_film" }>;
+  // The film band further down (no slot) — the intro film at the top is a separate brand_film block.
+  const ofType = <T extends HomeBlock["type"]>(page: HomeBlock[], type: T) =>
+    page.find((b): b is Extract<HomeBlock, { type: T }> => b.type === type && !(b.type === "brand_film" && b.slot === "intro"));
+  const introOf = (page: HomeBlock[]) => page.find((b): b is FilmBlock => b.type === "brand_film" && b.slot === "intro");
 
   it("built-in starting point matches what the store shows, and validates", () => {
     expect(base.film).toMatchObject({ enabled: true, film: "logo-intro", cta: { href: "/about" } });
@@ -330,7 +334,29 @@ describe("film band + word tapes (Admin → Homepage, per layout)", () => {
     const drop = applyHomepage(MOCK_DROP_HOMEPAGE, { drop: { marquee: { ...marquee, liveLinks: true } } }, "drop");
     expect(ofType(drop, "marquee")).toMatchObject({ links: "drop", below: "dark" });
     // Same position as the built-in block.
-    expect(store.findIndex((b) => b.type === "brand_film")).toBe(MOCK_HOMEPAGE.findIndex((b) => b.type === "brand_film"));
+    const band = (bs: HomeBlock[]) => bs.findIndex((b) => b.type === "brand_film" && !b.slot);
+    expect(band(store)).toBe(band(MOCK_HOMEPAGE));
+  });
+
+  it("intro film: built in at the very top of both layouts, edited and switched off on its own", () => {
+    for (const page of [MOCK_HOMEPAGE, MOCK_DROP_HOMEPAGE]) expect(page[0]).toMatchObject({ type: "brand_film", slot: "intro", film: "store-walkthrough" });
+    expect(base.intro).toMatchObject({ enabled: true, film: "store-walkthrough" });
+    expect(base.drop.intro.enabled).toBe(true);
+    expect(parseFilm(base.intro)).toEqual(base.intro);
+    // Switching the intro off leaves the film band; changing the band leaves the intro.
+    const off = applyHomepage(MOCK_HOMEPAGE, { intro: { ...base.intro, enabled: false } }, "store");
+    expect(introOf(off)).toBeUndefined();
+    expect(ofType(off, "brand_film")).toMatchObject({ film: "logo-intro" });
+    const band = applyHomepage(MOCK_HOMEPAGE, { film: { ...base.film, film: "store-walkthrough", eyebrow: "Band only" } }, "store");
+    expect(introOf(band)).toMatchObject({ slot: "intro", eyebrow: MOCK_HOMEPAGE[0].type === "brand_film" ? MOCK_HOMEPAGE[0].eyebrow : "" });
+    expect(ofType(band, "brand_film")).toMatchObject({ eyebrow: "Band only" });
+    expect(band.filter((b) => b.type === "brand_film" && b.slot === "intro")).toHaveLength(1);
+    // Each layout keeps its own intro: the drop's switch doesn't touch the full store.
+    const content = { drop: { intro: { ...base.drop.intro, enabled: false } } };
+    expect(introOf(applyHomepage(MOCK_DROP_HOMEPAGE, content, "drop"))).toBeUndefined();
+    expect(introOf(applyHomepage(MOCK_HOMEPAGE, content, "store"))).toBeDefined();
+    // The admin can't turn the intro slot into something else (no slot field accepted).
+    expect(() => parseFilm({ ...base.intro, slot: "band" })).toThrow();
   });
 
   it("film: only a built film id (no URL / path / prototype key), same-site button, plain text, no extra fields", () => {
@@ -359,7 +385,7 @@ describe("film band + word tapes (Admin → Homepage, per layout)", () => {
     let v = await homepageView(deps);
     expect(v.films).toContain("logo-intro");
     const r = await saveHomepage(deps, { revision: v.revision, film: { ...v.builtIn.film, enabled: false }, drop: { marquee: { ...v.builtIn.drop.marquee, front: ["Signed"] } } });
-    expect(r.summary).toMatchObject({ film: false, dropTapes: true, tapes: -1, dropFilm: -1 });
+    expect(r.summary).toMatchObject({ film: false, dropTapes: true, tapes: -1, dropFilm: -1, intro: -1 });
     v = await homepageView(deps);
     expect(v.content.film?.enabled).toBe(false);
     expect(v.content.drop?.marquee?.front).toEqual(["Signed"]);
@@ -371,6 +397,16 @@ describe("film band + word tapes (Admin → Homepage, per layout)", () => {
     expect(v.content.film).toBeUndefined();
     expect(v.content.drop?.marquee).toBeUndefined();
     await expect(saveHomepage(deps, { revision: v.revision, film: { ...v.builtIn.film, film: "https://evil.example/x.mp4" } })).rejects.toThrow(/choose one of the films/);
+    // Intro film: saved per layout, a URL refused, null back to the built-in.
+    await expect(saveHomepage(deps, { revision: v.revision, intro: { ...v.builtIn.intro, film: "/brand/film/x.mp4" } })).rejects.toThrow(/choose one of the films/);
+    const s = await saveHomepage(deps, { revision: v.revision, intro: { ...v.builtIn.intro, enabled: false }, drop: { intro: { ...v.builtIn.drop.intro, eyebrow: "Drop intro" } } });
+    expect(s.summary).toMatchObject({ intro: false, dropIntro: true });
+    v = await homepageView(deps);
+    expect(v.content.intro?.enabled).toBe(false);
+    expect(v.content.drop?.intro?.eyebrow).toBe("Drop intro");
+    await saveHomepage(deps, { revision: v.revision, intro: null });
+    v = await homepageView(deps);
+    expect(v.content.intro).toBeUndefined();
   });
 });
 
