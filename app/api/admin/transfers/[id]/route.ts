@@ -8,13 +8,18 @@ import { resolveLocations } from "@/lib/locations/store";
 import { stockError } from "@/lib/stock/http";
 import { cancelTransfer, dispatchTransfer, receiveTransfer, resolveTransfers, TRANSFER_ID_RE } from "@/lib/stock/transfers";
 import { asObject, rejectUnknownFields } from "@/lib/validation";
+import { codeIndexFor } from "@/lib/codes/resolve";
+import { dbStores } from "@/lib/db";
 
 /**
  * One transfer. GET (`inventory.read`). POST (`inventory.write`, audited)
  * `{ action: "dispatch" | "receive" | "cancel", version, received?, note }` — `version` is the one on screen;
  * already done / changed by someone else → 409 (reload).
  */
-const deps = () => ({ commerce, locations: resolveLocations(), transfers: resolveTransfers(process.env, commerce.inventory) });
+const deps = () => {
+  const db = dbStores();
+  return { commerce, locations: resolveLocations(), transfers: resolveTransfers(process.env, commerce.inventory), index: codeIndexFor(process.env.COMMERCE_PROVIDER === "own" && db ? db.catalog : null, commerce) };
+};
 
 export async function GET(request: Request, { params }: RouteContext<"/api/admin/transfers/[id]">) {
   const auth = await requireStaff(request, "inventory.read");
@@ -33,19 +38,19 @@ export async function GET(request: Request, { params }: RouteContext<"/api/admin
 }
 
 export async function POST(request: Request, { params }: RouteContext<"/api/admin/transfers/[id]">) {
-  const w = await adminWrite(request, "inventory.write", "transfers", 4_096);
+  const w = await adminWrite(request, "inventory.write", "transfers", 32_768);
   if (!w.ok) return w.response;
   const { id } = await params;
   if (!TRANSFER_ID_RE.test(id)) return jsonError(404, "not_found", "Transfer not found.");
   try {
     const body = asObject(w.body);
-    rejectUnknownFields(body, ["action", "version", "received", "note"]);
-    const input = { id, version: body.version, note: body.note };
+    rejectUnknownFields(body, ["action", "version", "received", "note", "scanned"]);
+    const input = { id, version: body.version, note: body.note, ...(body.scanned !== undefined ? { scanned: body.scanned } : {}) };
     const t =
       body.action === "dispatch"
         ? await dispatchTransfer(deps(), input, w.staff.id)
         : body.action === "receive"
-          ? await receiveTransfer(deps(), { ...input, received: body.received }, w.staff.id)
+          ? await receiveTransfer(deps(), { ...input, ...(body.received !== undefined ? { received: body.received } : {}) }, w.staff.id)
           : body.action === "cancel"
             ? await cancelTransfer(deps(), input, w.staff.id)
             : undefined;

@@ -1,5 +1,57 @@
 # Change log
 
+## 2026-11-30 — CODE-M4: scanning in stores (CODE-32, 50…53)
+
+**Asked for:** start CODE-M4.
+
+- **CODE-50 transfers by scan** (`lib/stock/transfers.ts`; the route accepts `scanned`; 32 KB body):
+  - **Scan out:** the parcel must match the request exactly (`matchScans`). Short, extra or wrong → refused and
+    nothing moves.
+  - **Scan in:** what arrived = what was scanned. A missing piece is the shortfall (a note is still required). A
+    piece that wasn't sent is refused ("record it as Found").
+  - Transfer page: a scan panel with a live tally per line, and the received fields fill from the scans.
+- **CODE-51 receive / found / damage by scan** (`lib/stock/scan-ops.ts`, `POST /api/admin/stock/scan`,
+  `inventory.write`, audited `stock.scan`):
+  - Stores: one all-or-nothing ledger batch per request id.
+  - WH-01: "receive" only, through the checkout inventory (idempotent refs). Found / damage → Admin → Inventory.
+  - Any non-label scan refuses the whole batch.
+- **CODE-52 stock count** (`POST /api/admin/stock/count`, audited `stock.count` with changed / variance):
+  - Racks: scan a rack label `MUM-01/R03`, then its pieces. A rack of another location is refused.
+  - **Preview** shows system vs counted and moves nothing.
+  - **Post** sets each changed unit to the counted number: `count` movements (stores: ledger; WH-01: checkout
+    inventory with `reason: "count"`), idempotent per request id, racks in the movement note.
+  - Optional "full count of these products" zeroes the sizes that weren't scanned.
+- **CODE-32 rack labels:** a new label source "Rack labels". The location comes from the store list (never from
+  text), rack names are allow-listed (`A-Z 0-9 -`, ≤ 10 characters, ≤ 200 per job), and the codes are
+  `LOC/RACK`. A rack layout puts the big rack name next to the barcode.
+- **CODE-53 POS lookup** (`lib/pos/lookup.ts`): from a scan, the unit, its catalogue price (display only), and stock
+  here / in other stores / online; a colour code returns the sizes. **The route comes with the POS sign-in
+  (POS-M1).**
+- **Screens:**
+  - **Stores → Stock by location → "Scan stock / count"** (`/admin/stock/scan`): location + job, scan box, scanned
+    list or count review (difference colour-coded), post with confirm.
+  - Transfers: scan panel.
+  - Labels: "Rack labels" source.
+- **Threat model:**
+
+  | Abuse case | Defence | Layer |
+  |---|---|---|
+  | Stock fiddled by typed counts | Scans resolved on the server; preview before post; audited variance | detect + prevent |
+  | Units pocketed on a transfer | Scan out must match; scan in shortfall needs a note; extras refused | prevent + detect; test |
+  | Double post / retry | Request id idempotency | prevent; test |
+  | Counting another store's rack | Location check | prevent; test |
+  | Rack label text injection | Allow-list | prevent; test |
+  | Field injection | Unknown fields 422 | prevent; test |
+
+- **Verified:**
+  - Store scanning contract on memory + local MySQL (8): scan-out exact match / mismatch moves nothing, scan-in
+    shortfall + stranger refused, receive / damage idempotent, WH-01 receive only, count preview / post / repeat,
+    racks, full count, wrong-store rack, POS lookup here / online / colour / unknown.
+  - Rack label contract.
+  - API negative tests (401 / 403 / CSRF / 422, preview, audit).
+  - **Not verified:** a real scanner or phone, and the screens in a browser (admin sign-in needs an authenticator).
+  - `pnpm typecheck` ✔, `pnpm lint` ✔, `pnpm test`: 62 files, 833 ✔, `pnpm build` ✔ (throwaway secrets).
+
 ## 2026-11-30 — CODE-M3: customer QR link `/q/` and the retail hang tag (CODE-60, CODE-22/31)
 
 **Asked for:** start CODE-M3.

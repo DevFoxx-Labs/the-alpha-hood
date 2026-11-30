@@ -4,6 +4,7 @@ import type { CommerceAdapter } from "@/lib/commerce/types";
 import { dbStores } from "@/lib/db";
 import { BackendUnavailableError, devSingleton, type Env, mockDataAllowed } from "@/lib/mock-guard";
 import type { TransferStore } from "@/lib/stock/transfers";
+import type { LocationStore } from "@/lib/locations/store";
 import { normaliseSize } from "./format";
 import { PLACEHOLDER_PREFIX, readLegalConfig } from "@/lib/legal/config";
 import { siteUrl } from "@/lib/seo/site";
@@ -77,6 +78,8 @@ export interface LabelDeps {
   index: CodeIndex;
   transfers: TransferStore;
   jobs: LabelJobStore;
+  /** For rack labels (CODE-32). */
+  locations?: Pick<LocationStore, "get">;
 }
 
 type Want = { productId: string; size: string; qty: number };
@@ -114,6 +117,18 @@ export async function createLabelJob(deps: LabelDeps, input: Record<string, unkn
     if (t.status !== "dispatched" && t.status !== "received") throw new LabelError("Print labels for a transfer once it is dispatched.");
     wants = t.lines.map((l) => ({ productId: l.productId, size: l.size, qty: t.status === "received" ? (l.received ?? l.qty) : l.qty }));
     source = { type: "transfer", ref: t.number };
+  } else if (src.type === "racks") {
+    // CODE-32 rack / bin labels for stock counts: `MUM-01/R03`. Location from the store list, never from text.
+    const loc = typeof src.locationId === "string" && /^loc_[a-f0-9]{20}$/.test(src.locationId) && deps.locations ? await deps.locations.get(src.locationId) : null;
+    if (!loc) throw new LabelError("Choose a location.");
+    const racks = Array.isArray(src.racks) ? [...new Set(src.racks.map((r) => (typeof r === "string" ? r.trim().toUpperCase() : "")))] : [];
+    if (racks.length === 0 || racks.length > 200 || racks.some((r) => !/^[A-Z0-9-]{1,10}$/.test(r))) throw new LabelError("Rack names: 1–10 letters, digits or dashes (e.g. R03, B2-TOP); up to 200.");
+    const rackLines: LabelLine[] = racks.map((r) => ({ kind: "rack", productId: "", size: r, sku: `${loc.code}/${r}`, gtin: null, title: loc.name, colour: `Rack ${r}`, mrp: 0, qty: 1 }));
+    const job: LabelJob = { id: newLabelJobId(), createdAt: now.toISOString(), actor, source: { type: "racks", ref: loc.code }, template, lines: rackLines, total: rackLines.length };
+    const today = await deps.jobs.labelsSince(actor, new Date(now.getTime() - 86_400_000));
+    if (today + job.total > MAX_LABELS_PER_DAY) throw new LabelError(`Daily limit: ${MAX_LABELS_PER_DAY} labels per person.`, 429);
+    if (template === "hang-300") throw new LabelError("Rack labels use a bag-tag template.");
+    return deps.jobs.create(job);
   } else if (src.type === "scan") {
     if (!Array.isArray(src.codes) || src.codes.length === 0 || src.codes.length > MAX_LABELS_PER_JOB) throw new LabelError(`Scan 1–${MAX_LABELS_PER_JOB} codes.`);
     const merged = new Map<string, Want>();

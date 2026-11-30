@@ -49,6 +49,8 @@ import { GET as codeResolveGET } from "./admin/codes/resolve/route";
 import { GET as labelsGET, POST as labelsPOST } from "./admin/labels/route";
 import { GET as labelJobGET } from "./admin/labels/[id]/route";
 import { POST as receivePOST } from "./admin/inventory/receive/route";
+import { POST as stockScanPOST } from "./admin/stock/scan/route";
+import { POST as stockCountPOST } from "./admin/stock/count/route";
 import { GET as settingsGET } from "./admin/settings/route";
 import { GET as smsGET, POST as smsPOST } from "./admin/sms-providers/route";
 import { DELETE as smsDELETE, PATCH as smsPATCH } from "./admin/sms-providers/[id]/route";
@@ -751,6 +753,26 @@ describe("scanning in online operations (CODE-41/42/43)", () => {
   it("CODE-43 returns QC: scans only on QC pass; flag on → QC pass needs scans", async () => {
     vi.stubEnv("RETURN_SCAN_REQUIRED", "true");
     expect((await returnActionPOST(req("/api/admin/returns/RT0000000000/action", "POST", { to: "picked_up", scanned: [unit] }, { cookie: owner }), p({ number: "RT0000000000" }))).status).toBeGreaterThanOrEqual(404);
+  });
+});
+
+describe("store scanning (CODE-51/52)", () => {
+  it("401 / 403 / CSRF; preview moves nothing; post audited; unknown fields refused", async () => {
+    const unit = `${product.sku}-${size}`;
+    const locs = (await (await locationsGET(req("/api/admin/locations", "GET", undefined, { cookie: owner }))).json()).locations as { id: string; code: string }[];
+    const wh = locs.find((l) => l.code === "WH-01")!;
+    const body = { locationId: wh.id, reason: "receive", scanned: [unit], note: "Challan 5", requestId: crypto.randomUUID() };
+    expect((await stockScanPOST(req("/api/admin/stock/scan", "POST", body))).status).toBe(401);
+    const marketing = await invite(`mkt-scan-${ip}@example.test`, "marketing");
+    expect((await stockScanPOST(req("/api/admin/stock/scan", "POST", body, { cookie: marketing }))).status).toBe(403);
+    expect((await stockCountPOST(req("/api/admin/stock/count", "POST", { locationId: wh.id, scanned: [unit], preview: true }, { cookie: marketing }))).status).toBe(403);
+    expect((await stockScanPOST(req("/api/admin/stock/scan", "POST", body, { cookie: owner, headers: { origin: "https://evil.example" } }))).status).toBe(403);
+    expect((await stockScanPOST(req("/api/admin/stock/scan", "POST", { ...body, delta: 99 }, { cookie: owner }))).status).toBe(422);
+    expect((await stockScanPOST(req("/api/admin/stock/scan", "POST", body, { cookie: owner }))).status).toBe(200);
+    expect((await resolveAudit().list({ target: "stock:WH-01" })).map((a) => a.action)).toContain("stock.scan");
+    const preview = await (await stockCountPOST(req("/api/admin/stock/count", "POST", { locationId: wh.id, scanned: [unit, unit], preview: true }, { cookie: owner }))).json();
+    expect(preview.lines[0]).toMatchObject({ productId: product.id, size, counted: 2 });
+    expect((await stockCountPOST(req("/api/admin/stock/count", "POST", { locationId: wh.id, scanned: [unit], note: "x", requestId: crypto.randomUUID() }, { cookie: owner }))).status).toBe(422);
   });
 });
 

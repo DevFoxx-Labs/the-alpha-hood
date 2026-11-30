@@ -10,6 +10,7 @@ import type { MatrixLocation, MatrixRow } from "@/lib/stock/service";
 import { type Transfer, TRANSFER_STATUS_LABEL, TRANSFER_STATUSES, type TransferStatus } from "@/lib/stock/types";
 import { cn } from "@/lib/utils";
 import { adminApi, notify, useAdmin } from "./admin-shell";
+import { ScanTally, useScanTally } from "./scan/scan-tally";
 import { call } from "./provider-kit";
 import { AButton, AIcon, AInput, ALabel, ASelect, ATextarea, Card, Confirm, DataTable, EmptyState, ErrorState, PageHeader, StatusBadge, useUrlFilters } from "./ui";
 
@@ -267,11 +268,17 @@ function TransferDetail({ t, titles, reload }: { t: Transfer; titles: Record<str
   const [received, setReceived] = useState<string[]>(() => t.lines.map((l) => String(l.received ?? l.qty)));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const short = t.lines.reduce((n, l, i) => n + l.qty - (Number(received[i]) || 0), 0);
+  // CODE-50: scan out / scan in. Once anything is scanned, the scans (not typed numbers) go to the server.
+  const tallyLines = useMemo(() => t.lines.map((l) => ({ productId: l.productId, size: l.size, qty: l.qty, title: titles[l.productId] ?? l.productId })), [t.lines, titles]);
+  const tally = useScanTally(tallyLines);
+  const scanning = tally.scans.length > 0;
+  const receivedNow = scanning ? tally.count : received.map((v) => Number(v) || 0);
+  const short = t.lines.reduce((n, l, i) => n + l.qty - (receivedNow[i] ?? 0), 0);
 
   const act = async (action: "dispatch" | "receive" | "cancel") => {
     setBusy(true);
-    const r = await call<{ transfer: Transfer }>(`/api/admin/transfers/${t.id}`, "POST", { action, version: t.version, note, ...(action === "receive" ? { received: received.map((v) => Number(v) || 0) } : {}) }, `/admin/transfers/${t.id}`);
+    const body = { action, version: t.version, note, ...(action !== "cancel" && scanning ? { scanned: tally.scans } : action === "receive" ? { received: receivedNow } : {}) };
+    const r = await call<{ transfer: Transfer }>(`/api/admin/transfers/${t.id}`, "POST", body, `/admin/transfers/${t.id}`);
     setBusy(false);
     if (!r.ok) {
       notify("error", r.message);
@@ -306,7 +313,7 @@ function TransferDetail({ t, titles, reload }: { t: Transfer; titles: Record<str
                       <td className="tabular px-3 py-2">{l.qty}</td>
                       <td className="px-3 py-2">
                         {t.status === "dispatched" && writable ? (
-                          <AInput aria-label={`Received ${l.size}`} inputMode="numeric" className="h-8 w-20" value={received[i]} onChange={(e) => setReceived((r) => r.map((v, j) => (j === i ? e.target.value.replace(/\D/g, "").slice(0, 5) : v)))} />
+                          <AInput aria-label={`Received ${l.size}`} inputMode="numeric" className="h-8 w-20" value={scanning ? String(tally.count[i] ?? 0) : received[i]} readOnly={scanning} onChange={(e) => setReceived((r) => r.map((v, j) => (j === i ? e.target.value.replace(/\D/g, "").slice(0, 5) : v)))} />
                         ) : l.received === null ? (
                           <span className="text-muted-foreground">—</span>
                         ) : (
@@ -351,6 +358,17 @@ function TransferDetail({ t, titles, reload }: { t: Transfer; titles: Record<str
                       ? `${short} unit${short === 1 ? "" : "s"} short — they will be written off as lost in transit. Add a note.`
                       : `Check the parcel against the sent quantities; change any that didn't arrive.`}
                 </p>
+                <details className="rounded-md border border-border p-2" open={scanning}>
+                  <summary className="cursor-pointer text-sm font-medium">{t.status === "requested" ? "Scan the parcel (scan out)" : "Scan what arrived (scan in)"}</summary>
+                  <div className="mt-2 space-y-2">
+                    <ScanTally lines={tallyLines} tally={tally} disabled={busy} />
+                    {scanning ? (
+                      <AButton type="button" variant="ghost" size="sm" onClick={tally.reset}>
+                        Start over
+                      </AButton>
+                    ) : null}
+                  </div>
+                </details>
                 <ATextarea rows={2} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t.status === "requested" ? "Courier / AWB / challan no. (optional)" : "Who checked, what was missing…"} aria-label="Note" />
                 {t.status === "requested" ? (
                   <Confirm

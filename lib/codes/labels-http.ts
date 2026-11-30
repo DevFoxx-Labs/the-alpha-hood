@@ -3,6 +3,7 @@ import { commerce } from "@/lib/commerce";
 import { dbStores } from "@/lib/db";
 import { jsonError } from "@/lib/http/guard";
 import { resolveTransfers } from "@/lib/stock/transfers";
+import { resolveLocations } from "@/lib/locations/store";
 import { type LabelDeps, LabelError, resolveLabelJobs } from "./labels";
 import { codeIndexFor } from "./resolve";
 
@@ -10,7 +11,7 @@ import { codeIndexFor } from "./resolve";
 export function labelDeps(): LabelDeps {
   const db = dbStores();
   const own = process.env.COMMERCE_PROVIDER === "own" && db ? db.catalog : null;
-  return { commerce, catalog: own, index: codeIndexFor(own, commerce), transfers: resolveTransfers(process.env, commerce.inventory), jobs: resolveLabelJobs() };
+  return { commerce, catalog: own, index: codeIndexFor(own, commerce), transfers: resolveTransfers(process.env, commerce.inventory), jobs: resolveLabelJobs(), locations: resolveLocations() };
 }
 
 export function labelError(error: unknown): Response {

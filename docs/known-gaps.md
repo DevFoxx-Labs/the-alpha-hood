@@ -194,6 +194,18 @@
   field for it yet (add with POS-M2 store-only offers).
 
 ## Product codes & barcodes (planned — `docs/alpha-hood-store-kit/BARCODES.md`, 2026-11-30)
+- 🟠 **CODE-53 POS lookup has no route yet.** `lib/pos/lookup.ts` is built and tested; `GET /api/pos/lookup` comes
+  with the POS sign-in (POS-M1: enrolled device + PIN, store-scoped). Exposing it earlier would need a staff login on
+  the counter, which POS-AUTH replaces.
+- 🟡 Stock counts have no second-person approval (a store lead, POS.md §1). Anyone with `inventory.write` can post,
+  and every count is audited (`stock.count`, changed / variance). Add lead approval for large variances with the POS
+  roles.
+- 🟡 A count sets the numbers seen at preview / post time. A sale at that store during the count isn't separated
+  out (no count freeze). Count when the store is closed, or count a rack at a time.
+- 🟡 Transfer scan-out must match the request exactly. A short parcel means fixing the request (cancel + new) — there
+  is no "dispatch fewer" yet.
+- 🟡 GS1 GTINs and supplier aliases (CODE-05 / CODE-06) aren't needed yet (owner: internal codes only); the index
+  already supports GTINs.
 - 🟠 **Hang tags (CODE-31) need the CA / lawyer's sign-off** on the Legal Metrology wording before printing for
   stores. The demo products still carry "[TO BE PROVIDED…]" manufacturer data; the server refuses to print hang tags
   until real manufacturer / country / net quantity and a customer-care contact are filled in.

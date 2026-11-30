@@ -43,6 +43,19 @@ export function BarcodeLabel({ line, template }: { line: LabelLine; template: La
   const t = TEMPLATE_SPECS[template];
   const small = t.widthMm < 45;
   const pad = LABEL_PADDING_MM(template);
+  if (line.kind === "rack") {
+    // CODE-32: a rack / bin label — the rack name is what people read; the barcode starts that rack's count.
+    return (
+      <div className="barcode-label" style={{ width: `${t.widthMm}mm`, height: `${t.heightMm}mm`, padding: `${pad}mm`, boxSizing: "border-box", background: "#fff", color: "#000", fontFamily: "Inter, Arial, sans-serif", display: "flex", flexDirection: "column", justifyContent: "space-between", overflow: "hidden" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "1mm" }}>
+          <div style={{ fontSize: small ? "1.8mm" : "2.1mm", fontWeight: 700, letterSpacing: "0.1em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>RACK · {line.title}</div>
+          <div style={{ fontSize: small ? "5mm" : "6mm", fontWeight: 800 }}>{line.size}</div>
+        </div>
+        <Code128Svg value={line.sku} availableMm={t.widthMm - 2 * pad} heightMm={small ? 6 : 8} dpi={t.dpi} />
+        <div style={{ fontSize: small ? "2mm" : "2.4mm", fontFamily: "ui-monospace, Menlo, Consolas, monospace" }}>{line.sku}</div>
+      </div>
+    );
+  }
   return (
     <div
       className="barcode-label"

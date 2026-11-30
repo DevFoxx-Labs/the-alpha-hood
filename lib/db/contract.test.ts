@@ -286,6 +286,8 @@ import "./transfers-contract";
 import "./codes-contract";
 // ── CODE-M1: label jobs ───────────────────────────────────────────────────────────────────────────
 import "./labels-contract";
+// ── CODE-M4: store scanning ───────────────────────────────────────────────────────────────────────
+import "./scan-ops-contract";
 
 // ── Guard: database code must never reach the browser bundle ─────────────────────────────────────
 import { existsSync as fileExists, readFileSync as readSource, readdirSync, statSync } from "node:fs";

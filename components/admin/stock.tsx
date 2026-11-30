@@ -1,6 +1,7 @@
 "use client";
 
 import { Add01Icon, PackageIcon } from "@hugeicons/core-free-icons";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { Location } from "@/lib/locations/types";
 import { DEFAULT_WAREHOUSE_CODE, TYPE_LABEL } from "@/lib/locations/types";
@@ -62,9 +63,14 @@ export function StockScreen() {
         description="Where every size is: the online warehouse and each store. Blue +n = in transit to that location. The website sells only from WH-01 for now."
         action={
           writable ? (
-            <AButton onClick={() => setChange({ productId: null })}>
-              <AIcon icon={Add01Icon} /> Change store stock
-            </AButton>
+            <div className="flex flex-wrap gap-2">
+              <AButton asChild variant="outline">
+                <Link href="/admin/stock/scan">Scan stock / count</Link>
+              </AButton>
+              <AButton onClick={() => setChange({ productId: null })}>
+                <AIcon icon={Add01Icon} /> Change store stock
+              </AButton>
+            </div>
           ) : null
         }
       />

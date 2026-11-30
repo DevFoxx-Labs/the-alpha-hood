@@ -16,7 +16,7 @@ import { AButton, AIcon, AInput, ALabel, ASelect, ATextarea, Card, DataTable, Er
  * transfer, or scanned codes — and a template; the server builds the job (SKUs from the catalogue, capped, audited,
  * SKUs locked) and the print page shows the labels at real size.
  */
-type Source = "product" | "transfer" | "scan";
+type Source = "product" | "transfer" | "scan" | "racks";
 type JobRow = { id: string; createdAt: string; template: LabelTemplate; total: number; source: LabelJob["source"]; lines: number };
 
 function useLoad<T>(url: string | null) {
@@ -48,11 +48,15 @@ export function LabelsScreen() {
   const [qty, setQty] = useState<Record<string, string>>({});
   const [transferId, setTransferId] = useState("");
   const [codes, setCodes] = useState("");
+  const [rackLoc, setRackLoc] = useState("");
+  const [racks, setRacks] = useState("");
+  const { data: locs } = useLoad<{ locations: { id: string; code: string; name: string; status: string }[] }>(source === "racks" ? "/api/admin/locations" : null);
   const [busy, setBusy] = useState(false);
   const [mfd, setMfd] = useState("");
   const row = stock?.rows.find((r) => r.productId === productId);
   const scanned = useMemo(() => codes.split(/[\s,]+/).map((c) => c.trim()).filter(Boolean), [codes]);
-  const count = source === "product" ? Object.values(qty).reduce((n, v) => n + (Number(v) || 0), 0) : source === "scan" ? scanned.length : (transfers?.transfers.find((t) => t.id === transferId)?.lines.reduce((n, l) => n + l.qty, 0) ?? 0);
+  const rackList = useMemo(() => [...new Set(racks.split(/[\s,]+/).map((c) => c.trim().toUpperCase()).filter(Boolean))], [racks]);
+  const count = source === "product" ? Object.values(qty).reduce((n, v) => n + (Number(v) || 0), 0) : source === "scan" ? scanned.length : source === "racks" ? rackList.length : (transfers?.transfers.find((t) => t.id === transferId)?.lines.reduce((n, l) => n + l.qty, 0) ?? 0);
 
   const create = async () => {
     const src =
@@ -60,7 +64,9 @@ export function LabelsScreen() {
         ? { type: "product", productId, quantities: Object.fromEntries(Object.entries(qty).filter(([, v]) => v !== "").map(([k, v]) => [k, Number(v)])) }
         : source === "transfer"
           ? { type: "transfer", transferId }
-          : { type: "scan", codes: scanned };
+          : source === "racks"
+            ? { type: "racks", locationId: rackLoc, racks: rackList }
+            : { type: "scan", codes: scanned };
     setBusy(true);
     const r = await call<{ job: LabelJob }>("/api/admin/labels", "POST", { template, source: src, ...(template === "hang-300" ? { mfd } : {}) }, "/admin/labels");
     setBusy(false);
@@ -89,6 +95,7 @@ export function LabelsScreen() {
                   { value: "product", label: "A product — choose sizes and quantities" },
                   { value: "transfer", label: "A dispatched transfer — one label per unit" },
                   { value: "scan", label: "Scanned / typed codes — reprint" },
+                  { value: "racks", label: "Rack labels — for stock counts" },
                 ]}
               />
               {source === "product" ? (
@@ -118,6 +125,15 @@ export function LabelsScreen() {
                   onValueChange={setTransferId}
                   options={(transfers?.transfers ?? []).map((t) => ({ value: t.id, label: `${t.number} · ${t.fromCode} → ${t.toCode} · ${t.lines.reduce((n, l) => n + l.qty, 0)} units` }))}
                 />
+              ) : source === "racks" ? (
+                <div className="space-y-3">
+                  <ASelect label="Location" className="w-full" value={rackLoc} placeholder={locs ? "Choose a location" : "Loading…"} onValueChange={setRackLoc} options={(locs?.locations ?? []).filter((l) => l.status !== "closed").map((l) => ({ value: l.id, label: `${l.code} · ${l.name}` }))} />
+                  <div className="space-y-1.5">
+                    <ALabel htmlFor="lbl-racks">Racks / bins</ALabel>
+                    <ATextarea id="lbl-racks" rows={3} value={racks} onChange={(e) => setRacks(e.target.value.slice(0, 2_000))} placeholder="R01 R02 R03 B2-TOP …" />
+                    <p className="text-xs text-muted-foreground">One label per rack. Scan it at the start of a stock count, then the pieces on that rack.</p>
+                  </div>
+                </div>
               ) : (
                 <div className="space-y-1.5">
                   <ALabel htmlFor="lbl-codes">Codes</ALabel>

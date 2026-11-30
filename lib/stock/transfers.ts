@@ -6,6 +6,8 @@ import { DEFAULT_WAREHOUSE_CODE } from "@/lib/locations/types";
 import { BackendUnavailableError, devSingleton, type Env, mockDataAllowed } from "@/lib/mock-guard";
 import { resolveStockLedger, StockError, type StockLedger } from "./ledger";
 import type { Transfer, TransferEvent, TransferLine, TransferStatus } from "./types";
+import { describeMismatch, MatchInputError, matchScans } from "@/lib/codes/match";
+import type { CodeIndex } from "@/lib/codes/resolve";
 
 /**
  * Stock transfers (OMNICHANNEL.md INV-05, POS-STK-04): WH-01 → store, store → store, store → WH-01.
@@ -136,7 +138,25 @@ export interface TransferDeps {
   commerce: CommerceAdapter;
   locations: LocationStore;
   transfers: TransferStore;
+  /** CODE-50: resolves scanned codes when a step is done by scan. */
+  index?: CodeIndex;
 }
+
+/** CODE-50: scans → units per transfer line (re-resolved on the server). */
+async function scannedPerLine(deps: TransferDeps, t: Transfer, scans: unknown) {
+  if (!deps.index) throw new StockError("invalid_input", "Scanning isn't available here.");
+  const lines = t.lines.map((l, i) => ({ lineId: String(i), productId: l.productId, size: l.size, quantity: l.qty }));
+  try {
+    return { m: await matchScans(deps.index, lines, scans), lines };
+  } catch (e) {
+    if (e instanceof MatchInputError) throw new StockError("invalid_input", e.message);
+    throw e;
+  }
+}
+const lineTitle = (t: Transfer) => (id: string) => {
+  const l = t.lines[Number(id)];
+  return l ? `${l.productId} ${l.size}` : id;
+};
 
 const cleanNote = (v: unknown, max = 200) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max + 1) : "");
 const event = (action: TransferEvent["action"], actor: string, note: string, now: Date): TransferEvent => ({ at: now.toISOString(), actor, action, note });
@@ -196,20 +216,33 @@ const version = (v: unknown) => {
 };
 
 /** Returns the transfer, or null when it was already dispatched / changed by someone else (409). */
-export async function dispatchTransfer(deps: TransferDeps, input: { id: unknown; version: unknown; note: unknown }, actor: string, now = new Date()): Promise<Transfer | null> {
+export async function dispatchTransfer(deps: TransferDeps, input: { id: unknown; version: unknown; note: unknown; scanned?: unknown }, actor: string, now = new Date()): Promise<Transfer | null> {
   const t = await load(deps, input.id);
   const v = version(input.version);
   const note = cleanNote(input.note);
   if (note.length > 200) throw new StockError("invalid_input", "Note: up to 200 characters.");
+  // CODE-50 scan out: the parcel must hold exactly what was requested (short or wrong → fix the parcel or the request).
+  if (input.scanned !== undefined) {
+    const { m } = await scannedPerLine(deps, t, input.scanned);
+    if (!m.ok) throw new StockError("invalid_input", `The scanned pieces don't match the transfer — ${describeMismatch(m, lineTitle(t))}.`);
+  }
   if (t.fromCode === DEFAULT_WAREHOUSE_CODE) await seedWarehouse(deps.commerce, t.lines);
   return deps.transfers.dispatch(t.id, v, event("dispatched", actor, note, now));
 }
 
-export async function receiveTransfer(deps: TransferDeps, input: { id: unknown; version: unknown; received: unknown; note: unknown }, actor: string, now = new Date()): Promise<Transfer | null> {
+export async function receiveTransfer(deps: TransferDeps, input: { id: unknown; version: unknown; received?: unknown; note: unknown; scanned?: unknown }, actor: string, now = new Date()): Promise<Transfer | null> {
   const t = await load(deps, input.id);
   const v = version(input.version);
-  if (!Array.isArray(input.received) || input.received.length !== t.lines.length) throw new StockError("invalid_input", "Enter what arrived for every line.");
-  const received = (input.received as unknown[]).map((r, i) => {
+  // CODE-50 scan in: what arrived = what was scanned; a piece that wasn't sent is refused (record it as "Found").
+  let fromScans: number[] | null = null;
+  if (input.scanned !== undefined) {
+    const { m } = await scannedPerLine(deps, t, input.scanned);
+    if (m.extra.length) throw new StockError("invalid_input", `Scanned pieces that weren't sent — ${describeMismatch({ ...m, missing: [] }, lineTitle(t))}. Put them aside and record them as "Found".`);
+    fromScans = t.lines.map((_, i) => m.scanned[String(i)] ?? 0);
+  }
+  const rawReceived = fromScans ?? input.received;
+  if (!Array.isArray(rawReceived) || rawReceived.length !== t.lines.length) throw new StockError("invalid_input", "Enter what arrived for every line.");
+  const received = (rawReceived as unknown[]).map((r, i) => {
     if (typeof r !== "number" || !Number.isInteger(r) || r < 0) throw new StockError("invalid_input", "Received: whole numbers, 0 or more.");
     if (r > t.lines[i].qty) throw new StockError("invalid_input", `Line ${i + 1}: more arrived than was sent — receive the sent units, then record the extra as "Found".`);
     return r;

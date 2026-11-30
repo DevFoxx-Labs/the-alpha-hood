@@ -35,6 +35,8 @@ export const TEMPLATE_SPECS: Record<LabelTemplate, TemplateSpec> = {
 };
 
 export interface LabelLine {
+  /** "rack" = a location label for a rack / bin (CODE-32): `sku` holds `MUM-01/R03`. Absent = a piece. */
+  kind?: "piece" | "rack";
   productId: string;
   size: string;
   /** The size SKU = the Code 128 content. */
@@ -63,7 +65,7 @@ export interface LabelJob {
   id: string;
   createdAt: string;
   actor: string;
-  source: { type: "product" | "transfer" | "scan"; ref: string | null };
+  source: { type: "product" | "transfer" | "scan" | "racks"; ref: string | null };
   template: LabelTemplate;
   lines: LabelLine[];
   total: number;

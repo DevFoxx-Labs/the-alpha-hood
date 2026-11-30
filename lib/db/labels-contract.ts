@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { MOCK_PRODUCTS } from "@/lib/commerce/mock/data";
 import { createLabelJob } from "@/lib/codes/labels";
+import { ensureDefaultWarehouse } from "@/lib/locations/store";
 import { codeIndexFor } from "@/lib/codes/resolve";
 import { normaliseSize } from "@/lib/codes/format";
 import { siteUrl } from "@/lib/seo/site";
@@ -73,6 +74,16 @@ for (const target of testTargets()) {
       } finally {
         vi.unstubAllEnvs();
       }
+    });
+
+    it("CODE-32 rack labels: location from the store list; rack names allow-listed; codes LOC/RACK", async () => {
+      const wh = await ensureDefaultWarehouse(s.locations);
+      const job = await createLabelJob({ ...deps(), locations: s.locations }, { template: "bag-300", source: { type: "racks", locationId: wh.id, racks: ["r01", "R01", "B2-TOP"] } }, "stf_r");
+      expect(job.lines.map((l) => [l.kind, l.sku])).toEqual([["rack", "WH-01/R01"], ["rack", "WH-01/B2-TOP"]]);
+      for (const racks of [["R 1"], ["<x>"], [], Array.from({ length: 201 }, (_, i) => `R${i}`)]) {
+        await expect(createLabelJob({ ...deps(), locations: s.locations }, { template: "bag-300", source: { type: "racks", locationId: wh.id, racks } }, "stf_r")).rejects.toMatchObject({ status: 422 });
+      }
+      await expect(createLabelJob({ ...deps(), locations: s.locations }, { template: "bag-300", source: { type: "racks", locationId: "loc_nope", racks: ["R1"] } }, "stf_r")).rejects.toMatchObject({ status: 422 });
     });
 
     it("CODE-30: per-job and per-day caps; bad template / source / quantity refused", async () => {
