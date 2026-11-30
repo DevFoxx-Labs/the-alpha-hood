@@ -1,5 +1,55 @@
 # Change log
 
+## 2026-11-30 — CODE-M3: customer QR link `/q/` and the retail hang tag (CODE-60, CODE-22/31)
+
+**Asked for:** start CODE-M3.
+
+- **CODE-60 `/q/{colour SKU | size SKU}`** (`app/q/[code]/route.ts`, `lib/codes/public-link.ts`):
+  - Resolved through the one resolver on every request, so a printed link survives handle changes:
+    - a live product → **308** to `/products/<handle>` (a size SKU adds `?size=M`);
+    - unpublished / retired → 302 to the style's live colour, else its category, else `/search?q=`;
+    - unknown or junk → a plain **404** page with "Shop the store" / "Search".
+  - Only paths on this site are returned (no open redirect).
+  - Public, but **60 per minute per IP** (429 after that).
+  - **No cookies**, `noindex`, `Referrer-Policy: no-referrer`.
+  - `Cache-Control: public, max-age=0, s-maxage=300`: the CDN caches, browsers revalidate, so a 308 isn't kept
+    forever.
+  - When no backend is available it falls back to the homepage.
+- **PDP:** reads `?size=` after hydration and preselects that size if it's in stock. The cached page is unchanged.
+- **CODE-31 hang tag** (`hang-300`, 50 × 75 mm, 300 dpi; `HangTag`):
+  - Layout: brand, title, colour, large size, Code 128 + SKU, **MRP incl. of all taxes**, a QR (`qrcode.react`,
+    already installed; level M, quiet zone 4, 16 mm) to `<site>/q/<size SKU>`.
+  - Declarations: net qty, month / year of manufacture or import, mfd. / marketed (or imported) by, packer, country
+    of origin, customer care.
+  - The server **refuses** a hang-tag job when:
+    - the month isn't MM/YYYY or is in the future;
+    - a product's manufacturer / country / net quantity is missing or still a `[TO BE PROVIDED…]` placeholder;
+    - no customer-care phone / email is set.
+  - Legal data is kept only on hang-tag jobs; bag tags don't carry it.
+  - The Labels screen has a "Month / year of manufacture or import" field, and a note that the CA / lawyer must
+    confirm the wording.
+- **Threat model:**
+
+  | Abuse case | Defence | Layer |
+  |---|---|---|
+  | Open redirect via the code | Site paths only | prevent; test |
+  | Catalogue scraping / enumeration | Per-IP rate limit; unknown → 404, no data | prevent; test |
+  | Tracking without consent | No cookies; the target page applies consent | prevent; test |
+  | Wrong / placeholder legal text on a permanent tag | Server refuses | prevent; test |
+  | Personal data in the QR | Only the SKU | prevent |
+
+- **Verified:**
+  - Link unit tests (live 308 with size, colour 308, unpublished → sibling, retired → category / search, unknown
+    404).
+  - Route tests (site-only redirect, no `set-cookie`, `noindex`, cache headers, URL / script / long-code junk → 404,
+    429 after 60 per IP and a separate IP still works).
+  - Hang-tag contract on memory + local MySQL (date rules, placeholder data refused, missing care refused, job keeps
+    `hang`, bag tag without legal data).
+  - Rendered the hang tag at 4× and checked it.
+  - **Not verified:** decoding the QR / barcode with a real phone (desktop Chrome has no BarcodeDetector) — owner
+    TODO. CODE-61 (packing-slip QR) not built: there's no packing slip yet.
+  - `pnpm typecheck` ✔, `pnpm lint` ✔, `pnpm test`: 62 files, 822 ✔, `pnpm build` ✔ (throwaway secrets).
+
 ## 2026-11-30 — CODE-M2: scanning in online operations (CODE-40…44)
 
 **Asked for:** start CODE-M2. Recommended choices were used for §12 Q7–8:

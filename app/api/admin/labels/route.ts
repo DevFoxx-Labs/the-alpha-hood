@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   if (!w.ok) return w.response;
   try {
     const body = asObject(w.body);
-    rejectUnknownFields(body, ["template", "source"]);
+    rejectUnknownFields(body, ["template", "source", "mfd"]);
     // One job at a time per person, so the daily cap can't be raced.
     const job = await locks.run(`labels:${w.staff.id}`, () => createLabelJob(labelDeps(), body, w.staff.id));
     await audit(w, "labels.print", `labels:${job.id}`, { template: job.template, total: job.total, source: job.source.type, ref: job.source.ref ?? "" });

@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { MOCK_PRODUCTS } from "@/lib/commerce/mock/data";
 import { createLabelJob } from "@/lib/codes/labels";
 import { codeIndexFor } from "@/lib/codes/resolve";
 import { normaliseSize } from "@/lib/codes/format";
+import { siteUrl } from "@/lib/seo/site";
 import { type StoresUnderTest, testTargets } from "./testing";
 
 /**
@@ -39,6 +40,38 @@ for (const target of testTargets()) {
       expect(job.lines[0].qty).toBe(3);
       for (const codes of [[product.sku], ["<script>"], ["AH-NOPE-0000"], []]) {
         await expect(createLabelJob(deps(), { template: "a4-65", source: { type: "scan", codes } }, "stf_a")).rejects.toMatchObject({ name: "LabelError" });
+      }
+    });
+
+    it("CODE-31 hang tag: needs MM/YYYY (not future) and real legal + care details; carries MRP and the /q/ link", async () => {
+      const body = (mfd: unknown) => ({ template: "hang-300", mfd, source: { type: "product", productId: product.id, quantities: { [s1]: 1 } } });
+      const now = new Date("2026-11-30T10:00:00Z");
+      for (const bad of [undefined, "13/2026", "1/2026", "12/2026", "2026-11"]) await expect(createLabelJob(deps(), body(bad), "stf_h", now)).rejects.toMatchObject({ status: 422 });
+      // Placeholder customer care → refused (never print "[TO BE PROVIDED…]" on a permanent tag).
+      vi.stubEnv("SUPPORT_PHONE", "");
+      vi.stubEnv("SUPPORT_EMAIL", "");
+      await expect(createLabelJob(deps(), body("11/2026"), "stf_h", now)).rejects.toThrow(/customer-care/);
+      vi.stubEnv("SUPPORT_EMAIL", "care@example.in");
+      try {
+        // The demo products still carry "[TO BE PROVIDED…]" legal data → refused, exactly as it must be.
+        await expect(createLabelJob(deps(), body("11/2026"), "stf_h", now)).rejects.toThrow(/manufacturer, country of origin and net quantity/);
+        // With real declarations it prints.
+        const legal = { manufacturer: "Shree Garments, Plot 4, MIDC Bhosari, Pune 411026", countryOfOrigin: "India", netQuantity: "1 N (one piece)" };
+        const real = { ...s.commerce, getProductById: async (id: string) => {
+          const p = await s.commerce.getProductById(id);
+          return p ? { ...p, legal } : null;
+        } };
+        const job = await createLabelJob({ ...deps(), commerce: real }, body("11/2026"), "stf_h", now);
+        // The QR points at this site's own /q/ link (SITE_URL is read once at start-up).
+        expect(job.hang).toEqual({ mfd: "11/2026", care: "care@example.in", qrBase: siteUrl("/q/") });
+        expect(job.lines[0]).toMatchObject({ mrp: product.mrp, legal });
+        expect((await s.labelJobs.get(job.id))!.hang?.mfd).toBe("11/2026");
+        // Bag tags don't carry legal data.
+        const bag = await createLabelJob(deps(), { template: "bag-300", source: { type: "product", productId: product.id, quantities: { [s1]: 1 } } }, "stf_h", now);
+        expect(bag.lines[0].legal).toBeUndefined();
+        expect(bag.hang).toBeUndefined();
+      } finally {
+        vi.unstubAllEnvs();
       }
     });
 

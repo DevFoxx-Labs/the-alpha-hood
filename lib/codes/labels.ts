@@ -5,6 +5,8 @@ import { dbStores } from "@/lib/db";
 import { BackendUnavailableError, devSingleton, type Env, mockDataAllowed } from "@/lib/mock-guard";
 import type { TransferStore } from "@/lib/stock/transfers";
 import { normaliseSize } from "./format";
+import { PLACEHOLDER_PREFIX, readLegalConfig } from "@/lib/legal/config";
+import { siteUrl } from "@/lib/seo/site";
 import { type CodeIndex, resolveCode } from "./resolve";
 import { LABEL_TEMPLATES, type LabelJob, type LabelLine, type LabelTemplate, MAX_LABELS_PER_DAY, MAX_LABELS_PER_JOB } from "./label-types";
 
@@ -86,7 +88,7 @@ async function lineFor(deps: LabelDeps, w: Want): Promise<LabelLine> {
   const rec = deps.catalog ? await deps.catalog.getRecord(w.productId) : null;
   const sku = rec?.sizes.find((s) => s.label === w.size)?.sku ?? `${p.sku}-${normaliseSize(w.size)}`;
   const gtin = rec?.sizes.find((s) => s.label === w.size)?.barcode ?? null;
-  return { productId: p.id, size: w.size, sku, gtin, title: p.title.split(" — ")[0], colour: p.colour.name, mrp: p.mrp, qty: w.qty };
+  return { productId: p.id, size: w.size, sku, gtin, title: p.title.split(" — ")[0], colour: p.colour.name, mrp: p.mrp, qty: w.qty, legal: p.legal };
 }
 
 const qtyOf = (v: unknown, what: string) => {
@@ -136,7 +138,27 @@ export async function createLabelJob(deps: LabelDeps, input: Record<string, unkn
 
   const lines: LabelLine[] = [];
   for (const w of wants) lines.push(await lineFor(deps, w));
-  const job: LabelJob = { id: newLabelJobId(), createdAt: now.toISOString(), actor, source, template, lines, total };
+
+  // Hang tags carry legal declarations: never print a placeholder or a missing value on a permanent tag.
+  let hang: LabelJob["hang"];
+  if (template === "hang-300") {
+    const mfd = typeof input.mfd === "string" ? input.mfd.trim() : "";
+    const m = /^(0[1-9]|1[0-2])\/(20\d{2})$/.exec(mfd);
+    if (!m || Number(m[2]) * 12 + Number(m[1]) > now.getUTCFullYear() * 12 + now.getUTCMonth() + 1) throw new LabelError("Month and year of manufacture / import as MM/YYYY (not in the future).");
+    const legal = readLegalConfig();
+    const care = [legal.supportPhone, legal.supportEmail].filter((v) => v && !v.startsWith(PLACEHOLDER_PREFIX)).join(" · ");
+    if (!care) throw new LabelError("Add the customer-care phone or email in Admin → Settings → Legal before printing hang tags.");
+    for (const l of lines) {
+      const g = l.legal;
+      if (!g || [g.manufacturer, g.countryOfOrigin, g.netQuantity].some((v) => !v || v.startsWith(PLACEHOLDER_PREFIX) || v.trim().length < 2)) {
+        throw new LabelError(`${l.title}: fill in the manufacturer, country of origin and net quantity before printing hang tags.`);
+      }
+    }
+    hang = { mfd, care: care.slice(0, 120), qrBase: siteUrl("/q/") };
+  } else {
+    for (const l of lines) delete l.legal; // bag tags don't need them
+  }
+  const job: LabelJob = { id: newLabelJobId(), createdAt: now.toISOString(), actor, source, template, lines, total, ...(hang ? { hang } : {}) };
   const saved = await deps.jobs.create(job);
   // CODE-03: tags now exist for these SKUs.
   if (deps.catalog) await deps.catalog.lockCodes(lines.map((l) => l.sku), now);

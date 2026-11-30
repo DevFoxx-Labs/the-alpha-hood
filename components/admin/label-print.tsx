@@ -3,7 +3,7 @@
 import { PrinterIcon } from "@hugeicons/core-free-icons";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BarcodeLabel, labelPrintCss } from "@/components/labels/barcode-label";
+import { BarcodeLabel, HangTag, labelPrintCss } from "@/components/labels/barcode-label";
 import type { LabelJob } from "@/lib/codes/label-types";
 import { barcodeFit, TEMPLATE_SPECS } from "@/lib/codes/label-types";
 import { adminApi } from "./admin-shell";
@@ -48,9 +48,7 @@ export function LabelPrintScreen() {
         </AButton>
       </div>
       <div className="label-sheet" style={{ display: spec.across > 1 ? undefined : "flex", flexWrap: "wrap" }}>
-        {labels.map((x) => (
-          <BarcodeLabel key={x.key} line={x.line} template={job.template} />
-        ))}
+        {labels.map((x) => (job.template === "hang-300" && job.hang ? <HangTag key={x.key} line={x.line} hang={job.hang} /> : <BarcodeLabel key={x.key} line={x.line} template={job.template} />))}
       </div>
     </div>
   );

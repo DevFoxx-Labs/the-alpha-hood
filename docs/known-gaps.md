@@ -194,6 +194,16 @@
   field for it yet (add with POS-M2 store-only offers).
 
 ## Product codes & barcodes (planned — `docs/alpha-hood-store-kit/BARCODES.md`, 2026-11-30)
+- 🟠 **Hang tags (CODE-31) need the CA / lawyer's sign-off** on the Legal Metrology wording before printing for
+  stores. The demo products still carry "[TO BE PROVIDED…]" manufacturer data; the server refuses to print hang tags
+  until real manufacturer / country / net quantity and a customer-care contact are filled in.
+- 🟡 CODE-61 (packing-slip card QR → a fixed help page) isn't built: there's no packing slip page yet. Use the same
+  QR component when one is added.
+- 🟡 The QR on hang tags and the `/q/` route weren't decoded by a real phone here (desktop Chrome has no
+  BarcodeDetector). Owner test: scan a printed hang tag with a phone camera; it should open the product with the size
+  selected.
+- 🟡 `/q/` 308 redirects are cached by the CDN for 5 minutes (`s-maxage=300`); after an archive, an old tag can open
+  the archived product page for up to 5 minutes.
 - 🟠 **CODE-M2 scan checks are off until switched on** (Settings → Warehouse checks: `PACK_SCAN_REQUIRED`,
   `RETURN_SCAN_REQUIRED`; fail closed = off). While off, scanning is offered but optional. Switch them on once every
   packing table and the returns desk has a scanner and stock is labelled.

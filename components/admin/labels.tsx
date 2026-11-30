@@ -49,6 +49,7 @@ export function LabelsScreen() {
   const [transferId, setTransferId] = useState("");
   const [codes, setCodes] = useState("");
   const [busy, setBusy] = useState(false);
+  const [mfd, setMfd] = useState("");
   const row = stock?.rows.find((r) => r.productId === productId);
   const scanned = useMemo(() => codes.split(/[\s,]+/).map((c) => c.trim()).filter(Boolean), [codes]);
   const count = source === "product" ? Object.values(qty).reduce((n, v) => n + (Number(v) || 0), 0) : source === "scan" ? scanned.length : (transfers?.transfers.find((t) => t.id === transferId)?.lines.reduce((n, l) => n + l.qty, 0) ?? 0);
@@ -61,7 +62,7 @@ export function LabelsScreen() {
           ? { type: "transfer", transferId }
           : { type: "scan", codes: scanned };
     setBusy(true);
-    const r = await call<{ job: LabelJob }>("/api/admin/labels", "POST", { template, source: src }, "/admin/labels");
+    const r = await call<{ job: LabelJob }>("/api/admin/labels", "POST", { template, source: src, ...(template === "hang-300" ? { mfd } : {}) }, "/admin/labels");
     setBusy(false);
     if (!r.ok) return notify("error", r.message);
     notify("success", `${r.data.job.total} labels ready — opening the print page`);
@@ -155,7 +156,14 @@ export function LabelsScreen() {
         <div className="space-y-5">
           <Card title="Template">
             <ASelect label="Template" className="w-full" value={template} onValueChange={(v) => setTemplate(v as LabelTemplate)} options={LABEL_TEMPLATES.map((t) => ({ value: t, label: TEMPLATE_SPECS[t].label }))} />
-            {preview ? (
+            {template === "hang-300" ? (
+              <div className="mt-3 space-y-1.5">
+                <ALabel htmlFor="lbl-mfd">Month / year of manufacture or import</ALabel>
+                <AInput id="lbl-mfd" className="w-32 font-mono" placeholder="MM/YYYY" maxLength={7} value={mfd} onChange={(e) => setMfd(e.target.value.replace(/[^0-9/]/g, "").slice(0, 7))} />
+                <p className="text-xs text-muted-foreground">Hang tags print MRP and the Legal Metrology details from the product and Settings → Legal. Have your CA / lawyer confirm the wording before printing for stores.</p>
+              </div>
+            ) : null}
+            {preview && template !== "hang-300" ? (
               <div className="mt-4 overflow-x-auto rounded-md bg-muted p-3" aria-label="Real-size preview">
                 <div className="w-max shadow-sm">
                   <BarcodeLabel line={preview} template={template} />
@@ -165,7 +173,7 @@ export function LabelsScreen() {
               </div>
             ) : null}
           </Card>
-          <AButton className="w-full" loading={busy} disabled={count === 0 || count > MAX_LABELS_PER_JOB} onClick={() => void create()}>
+          <AButton className="w-full" loading={busy} disabled={count === 0 || count > MAX_LABELS_PER_JOB || (template === "hang-300" && !/^\d{2}\/\d{4}$/.test(mfd))} onClick={() => void create()}>
             <AIcon icon={BarCode01Icon} /> Create {count || ""} label{count === 1 ? "" : "s"} & print
           </AButton>
           {count > MAX_LABELS_PER_JOB ? <p className="text-xs text-destructive">Up to {MAX_LABELS_PER_JOB} labels per print job.</p> : null}

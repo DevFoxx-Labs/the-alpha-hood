@@ -1,5 +1,7 @@
+import { QRCodeSVG } from "qrcode.react";
 import { barWidth, code128 } from "@/lib/codes/barcode";
-import { LABEL_PADDING_MM, type LabelLine, moduleMm, QUIET_MODULES, TEMPLATE_SPECS, type LabelTemplate } from "@/lib/codes/label-types";
+import { formatINR } from "@/lib/format";
+import { type HangTagInfo, LABEL_PADDING_MM, type LabelLine, moduleMm, QUIET_MODULES, TEMPLATE_SPECS, type LabelTemplate } from "@/lib/codes/label-types";
 
 /**
  * CODE-20/31: one barcode label, drawn at its real size in millimetres. Bars are data (SVG rects), not an icon; every
@@ -87,4 +89,53 @@ export function labelPrintCss(template: LabelTemplate): string {
        .label-sheet>.barcode-label{break-inside:avoid}`
     : `@page{size:${t.widthMm}mm ${t.heightMm}mm;margin:0}
        .label-sheet>.barcode-label{break-after:page;page-break-after:always}`;
+}
+
+/**
+ * CODE-31 retail hang tag (50 × 75 mm). MRP incl. of all taxes and the Legal Metrology declarations come from the
+ * catalogue and the store's legal settings on the server (placeholders are refused there). QR (CODE-22: error
+ * correction M, quiet zone 4 modules, ≥ 15 mm) opens `/q/<size SKU>` — no personal data, no order number.
+ * Declarations need the CA / lawyer's confirmation (BARCODES.md §12 Q6).
+ */
+export function HangTag({ line, hang }: { line: LabelLine; hang: HangTagInfo }) {
+  const t = TEMPLATE_SPECS["hang-300"];
+  const pad = 3;
+  const g = line.legal;
+  const by = g?.importer ? `Imported & marketed by: ${g.importer}` : `Mfd. & marketed by: ${g?.manufacturer ?? ""}`;
+  return (
+    <div
+      className="barcode-label"
+      style={{ width: `${t.widthMm}mm`, height: `${t.heightMm}mm`, padding: `${pad}mm`, boxSizing: "border-box", background: "#fff", color: "#000", fontFamily: "Inter, Arial, sans-serif", display: "flex", flexDirection: "column", gap: "1.6mm", overflow: "hidden" }}
+    >
+      <div style={{ fontSize: "2.6mm", fontWeight: 800, letterSpacing: "0.14em" }}>THE ALPHA HOOD</div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1.5mm" }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: "2.8mm", lineHeight: 1.2 }}>{line.title}</div>
+          <div style={{ fontSize: "2.8mm", lineHeight: 1.2, fontWeight: 700 }}>{line.colour}</div>
+        </div>
+        <div style={{ textAlign: "right", lineHeight: 1 }}>
+          <div style={{ fontSize: "1.9mm", fontWeight: 600 }}>SIZE</div>
+          <div style={{ fontSize: "7mm", fontWeight: 800 }}>{line.size}</div>
+        </div>
+      </div>
+      <Code128Svg value={line.sku} availableMm={t.widthMm - 2 * pad} heightMm={9} dpi={t.dpi} />
+      <div style={{ fontSize: "2.3mm", fontFamily: "ui-monospace, Menlo, Consolas, monospace" }}>{line.sku}</div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: "2mm" }}>
+        <div>
+          <div style={{ fontSize: "3.6mm", fontWeight: 800 }}>MRP {formatINR(line.mrp)}</div>
+          <div style={{ fontSize: "2mm" }}>(Incl. of all taxes)</div>
+        </div>
+        <div style={{ width: "16mm", height: "16mm", flexShrink: 0 }}>
+          <QRCodeSVG value={`${hang.qrBase}${line.sku}`} level="M" marginSize={4} style={{ width: "100%", height: "100%", display: "block" }} title={`Product link ${line.sku}`} />
+        </div>
+      </div>
+      <div style={{ fontSize: "1.85mm", lineHeight: 1.3 }}>
+        <div>Net qty: {g?.netQuantity} · Mfd./Imp.: {hang.mfd}</div>
+        <div>{by}</div>
+        {g?.packer ? <div>Packed by: {g.packer}</div> : null}
+        <div>Country of origin: {g?.countryOfOrigin}</div>
+        <div>Customer care: {hang.care}</div>
+      </div>
+    </div>
+  );
 }

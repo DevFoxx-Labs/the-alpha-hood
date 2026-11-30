@@ -10,6 +10,9 @@ Items only the owner can do. Never ticked off without the owner's confirmation.
 - [ ] When every packing table has a scanner and stock is labelled, switch on Settings → Warehouse checks
       ("Scan every piece before packing", "Scan returned pieces at quality check"). Decide who may override packing
       (today: owner and store manager).
+- [ ] Before the first store: fill each product's manufacturer / packer / importer, country of origin and net
+      quantity, and Settings → Legal customer-care phone / email. Then print one **hang tag** and have the CA / lawyer
+      approve it. Scan its QR with a phone (it should open the product with the size selected).
 - [ ] Test print: Admin → Catalogue → Labels → a product → 5 labels → print at 100 % / "Actual size". Scan them with the
       USB scanner (into Notepad) and a phone camera app, then tell me the result.
 

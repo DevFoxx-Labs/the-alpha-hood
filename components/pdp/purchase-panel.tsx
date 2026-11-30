@@ -77,6 +77,17 @@ export function ProductDetail({
     track("view_item", { item: itemFromProduct(product) });
   }, [product]);
 
+  // CODE-60: a tag's QR opens the product with its size (`?size=M`). Read after hydration so the cached page stays
+  // the same for everyone; only an in-stock size of this product is taken.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("size");
+    if (!wanted) return;
+    const hit = product.sizes.find((s) => s.label === wanted && s.stock > 0);
+    if (!hit) return;
+    const id = requestAnimationFrame(() => setSize(hit.label));
+    return () => cancelAnimationFrame(id);
+  }, [product]);
+
   useEffect(() => {
     const el = ctaRef.current;
     if (!el) return;

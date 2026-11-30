@@ -5,8 +5,10 @@
  * - `bag-203` / `bag-300`: 50 × 25 mm thermal gap labels at 203 or 300 dpi (one label per page; any thermal printer
  *   through the OS driver: TSC / TVS / Zebra in label mode).
  * - `a4-65`: A4 sticker sheet, 65 up (38.1 × 21.2 mm, 5 × 13) for an office laser printer.
+ * - `hang-300`: 50 × 75 mm retail hang tag (CODE-31): MRP incl. of all taxes, Legal Metrology declarations, QR to
+ *   the product (`/q/<size SKU>`, CODE-60). Declarations need the CA / lawyer's confirmation.
  */
-export const LABEL_TEMPLATES = ["bag-203", "bag-300", "a4-65"] as const;
+export const LABEL_TEMPLATES = ["bag-203", "bag-300", "a4-65", "hang-300"] as const;
 export type LabelTemplate = (typeof LABEL_TEMPLATES)[number];
 export const MAX_LABELS_PER_JOB = 500;
 export const MAX_LABELS_PER_DAY = 2_000;
@@ -29,6 +31,7 @@ export const TEMPLATE_SPECS: Record<LabelTemplate, TemplateSpec> = {
   "bag-203": { label: "Thermal 50 × 25 mm (203 dpi)", widthMm: 50, heightMm: 25, dpi: 203, across: 1, down: 1, marginTopMm: 0, marginLeftMm: 0 },
   "bag-300": { label: "Thermal 50 × 25 mm (300 dpi)", widthMm: 50, heightMm: 25, dpi: 300, across: 1, down: 1, marginTopMm: 0, marginLeftMm: 0 },
   "a4-65": { label: "A4 sticker sheet · 65 up (38.1 × 21.2 mm)", widthMm: 38.1, heightMm: 21.2, dpi: 600, across: 5, down: 13, marginTopMm: 10.7, marginLeftMm: 4.65 },
+  "hang-300": { label: "Hang tag 50 × 75 mm with MRP + QR (300 dpi)", widthMm: 50, heightMm: 75, dpi: 300, across: 1, down: 1, marginTopMm: 0, marginLeftMm: 0 },
 };
 
 export interface LabelLine {
@@ -39,9 +42,21 @@ export interface LabelLine {
   gtin: string | null;
   title: string;
   colour: string;
-  /** MRP at print time (paise) — for "MRP changed since print" on hang tags later; not printed on bag tags. */
+  /** MRP at print time (paise): printed on hang tags only ("MRP changed since print" later). */
   mrp: number;
   qty: number;
+  /** Hang tag: the product's Legal Metrology declarations (from the catalogue). */
+  legal?: { manufacturer: string; packer?: string; importer?: string; countryOfOrigin: string; netQuantity: string };
+}
+
+/** Hang tag extras for the whole job (server-built). */
+export interface HangTagInfo {
+  /** Month / year of manufacture or import, "MM/YYYY" (from the batch; typed per job). */
+  mfd: string;
+  /** Customer care contact from the store's legal settings. */
+  care: string;
+  /** Absolute base for the QR: `${qrBase}${size SKU}` (this site's /q/ link). */
+  qrBase: string;
 }
 
 export interface LabelJob {
@@ -52,6 +67,7 @@ export interface LabelJob {
   template: LabelTemplate;
   lines: LabelLine[];
   total: number;
+  hang?: HangTagInfo;
 }
 
 /** Quiet zone each side (modules) — Code 128 needs ≥ 10. */

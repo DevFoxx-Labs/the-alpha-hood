@@ -4,17 +4,17 @@ import type { MongoConn } from "../mongo";
 import { fromJson, type SqlDb, toIso } from "../sql";
 
 /** CODE-30 label jobs on the own backend. Append-only: no update or delete path. */
-type Doc = Pick<LabelJob, "source" | "lines">;
+type Doc = Pick<LabelJob, "source" | "lines" | "hang">;
 
 export function createSqlLabelJobStore(db: SqlDb): LabelJobStore {
   type Row = { id: string; actor: string; template: string; total: number | string; doc: unknown; created_at: Date | string };
   const view = (r: Row): LabelJob => {
     const d = fromJson<Doc>(r.doc, { source: { type: "scan", ref: null }, lines: [] });
-    return { id: r.id, actor: r.actor, template: r.template as LabelJob["template"], total: Number(r.total), createdAt: toIso(r.created_at), source: d.source, lines: d.lines };
+    return { id: r.id, actor: r.actor, template: r.template as LabelJob["template"], total: Number(r.total), createdAt: toIso(r.created_at), source: d.source, lines: d.lines, ...(d.hang ? { hang: d.hang } : {}) };
   };
   return {
     async create(job) {
-      await db.insertInto("label_jobs").values({ id: job.id, actor: job.actor, template: job.template, total: job.total, doc: JSON.stringify({ source: job.source, lines: job.lines } satisfies Doc), created_at: new Date(job.createdAt) }).execute();
+      await db.insertInto("label_jobs").values({ id: job.id, actor: job.actor, template: job.template, total: job.total, doc: JSON.stringify({ source: job.source, lines: job.lines, ...(job.hang ? { hang: job.hang } : {}) } satisfies Doc), created_at: new Date(job.createdAt) }).execute();
       return job;
     },
     async get(id) {
