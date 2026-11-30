@@ -2,6 +2,17 @@
 
 Items only the owner can do. Never ticked off without the owner's confirmation.
 
+## 2026-12-01 (after POS-M1a: registers & sign-in)
+- [ ] Answer POS.md §13 before selling starts (M1c):
+  - the store's state + **GSTIN**;
+  - the card / UPI machine (EDC) provider;
+  - PC or tablet + receipt printer model;
+  - the store return policy.
+- [ ] To try the register: Settings → Warehouse checks → "Point of sale" on. Then:
+  1. Stores & locations: tick "Sells at a counter" on the store.
+  2. Registers & POS staff: add a register, open `/pos` on the counter device and type the pairing code.
+  3. Add a person and give them the setup code in person.
+
 ## 2026-11-30 (after CODE-M0/M1: SKUs + barcode labels)
 - [ ] Confirm the SKU format and the type / colour code lists (BARCODES.md §12 Q1–3) **before printing tags for stock**.
       Once printed, SKUs are locked.

@@ -288,6 +288,8 @@ import "./codes-contract";
 import "./labels-contract";
 // ── CODE-M4: store scanning ───────────────────────────────────────────────────────────────────────
 import "./scan-ops-contract";
+// ── POS-M1a: registers, POS staff, PIN sign-in ────────────────────────────────────────────────────
+import "./pos-auth-contract";
 
 // ── Guard: database code must never reach the browser bundle ─────────────────────────────────────
 import { existsSync as fileExists, readFileSync as readSource, readdirSync, statSync } from "node:fs";

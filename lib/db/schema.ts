@@ -458,7 +458,41 @@ export interface LabelJobsTable {
   created_at: Date;
 }
 
+/** POS-M1a: POS staff (separate from admin staff); doc = PosStaff. */
+export interface PosStaffTable {
+  id: string;
+  status: string;
+  doc: string;
+  version: number;
+  updated_at: Date;
+}
+
+/** POS-M1a: registers. credential_hash / pairing_hash UNIQUE (SHA-256; raw values never stored). */
+export interface PosDevicesTable {
+  id: string;
+  store_code: string;
+  status: string;
+  credential_hash: string | null;
+  pairing_hash: string | null;
+  doc: string;
+}
+
+/** POS-M1a: register sessions (token SHA-256 = PK). */
+export interface PosSessionsTable {
+  token_hash: string;
+  device_id: string;
+  staff_id: string;
+  store_code: string;
+  staff_version: number;
+  created_at: Date;
+  last_seen_at: Date;
+  expires_at: Date;
+}
+
 export interface Database {
+  pos_staff: PosStaffTable;
+  pos_devices: PosDevicesTable;
+  pos_sessions: PosSessionsTable;
   label_jobs: LabelJobsTable;
   product_codes: ProductCodesTable;
   stock_transfers: StockTransfersTable;

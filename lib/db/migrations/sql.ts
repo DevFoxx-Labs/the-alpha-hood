@@ -1002,6 +1002,55 @@ export function sqlMigrations(d: Driver): Record<string, Migration> {
         await db.schema.dropTable("label_jobs").ifExists().execute();
       },
     },
+
+    "2026_12_07_022_pos_auth": {
+      async up(db: AnyDb) {
+        // POS-M1a (POS-DEV-07, POS-AUTH-01…05). New tables only. Secrets are stored as SHA-256 / scrypt hashes.
+        await db.schema
+          .createTable("pos_staff")
+          .ifNotExists()
+          .addColumn("id", "varchar(40)", (col) => col.primaryKey())
+          .addColumn("status", "varchar(12)", (col) => col.notNull())
+          .addColumn("doc", "text", (col) => col.notNull())
+          .addColumn("version", "integer", (col) => col.notNull())
+          .addColumn("updated_at", c.ts, (col) => col.notNull())
+          .modifyEnd(mysqlTable(d))
+          .execute();
+        await db.schema
+          .createTable("pos_devices")
+          .ifNotExists()
+          .addColumn("id", "varchar(40)", (col) => col.primaryKey())
+          .addColumn("store_code", "varchar(8)", (col) => col.notNull())
+          .addColumn("status", "varchar(12)", (col) => col.notNull())
+          .addColumn("credential_hash", "varchar(64)")
+          .addColumn("pairing_hash", "varchar(64)")
+          .addColumn("doc", "text", (col) => col.notNull())
+          .modifyEnd(mysqlTable(d))
+          .execute();
+        await createIndex(db, d, "pos_devices_credential_uq", "pos_devices", ["credential_hash"], true);
+        await createIndex(db, d, "pos_devices_pairing_uq", "pos_devices", ["pairing_hash"], true);
+        await createIndex(db, d, "pos_devices_store_idx", "pos_devices", ["store_code"]);
+        await db.schema
+          .createTable("pos_sessions")
+          .ifNotExists()
+          .addColumn("token_hash", "varchar(64)", (col) => col.primaryKey())
+          .addColumn("device_id", "varchar(40)", (col) => col.notNull())
+          .addColumn("staff_id", "varchar(40)", (col) => col.notNull())
+          .addColumn("store_code", "varchar(8)", (col) => col.notNull())
+          .addColumn("staff_version", "integer", (col) => col.notNull())
+          .addColumn("created_at", c.ts, (col) => col.notNull())
+          .addColumn("last_seen_at", c.ts, (col) => col.notNull())
+          .addColumn("expires_at", c.ts, (col) => col.notNull())
+          .modifyEnd(mysqlTable(d))
+          .execute();
+        await createIndex(db, d, "pos_sessions_staff_idx", "pos_sessions", ["staff_id"]);
+        await createIndex(db, d, "pos_sessions_device_idx", "pos_sessions", ["device_id"]);
+        await createIndex(db, d, "pos_sessions_expires_idx", "pos_sessions", ["expires_at"]);
+      },
+      async down(db: AnyDb) {
+        for (const t of ["pos_sessions", "pos_devices", "pos_staff"]) await db.schema.dropTable(t).ifExists().execute();
+      },
+    },
   };
 }
 

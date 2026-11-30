@@ -107,6 +107,7 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
     warning: "Switch these on once every packing table and the returns desk has a scanner and every piece has a label.",
     fields: [
       { env: "PACK_SCAN_REQUIRED", label: "Scan every piece before packing", type: "bool", help: "An order can be marked packed only after each piece is scanned and matches. Staff with the pack-override permission can pack without it, with a reason (audited)." },
+      { env: "POS_ENABLED", label: "Point of sale (store registers)", type: "bool", help: "Registers can enrol and staff can sign in at /pos. Off = every register stops at once (kill switch)." },
       { env: "RETURN_SCAN_REQUIRED", label: "Scan returned pieces at quality check", type: "bool", help: "A return passes QC only after the returned pieces are scanned and match the return. A wrong item is refused and recorded." },
     ],
   },

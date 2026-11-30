@@ -29,6 +29,7 @@ import {
   DistributionIcon,
   ArrowDataTransferHorizontalIcon,
   BarCode01Icon,
+  CashierIcon,
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 import { can, type Permission, type Role, ROLES } from "@/lib/admin/permissions";
@@ -62,6 +63,7 @@ const ALL: NavItem[] = [
   { label: "Stores & locations", icon: Store04Icon, route: "/admin/stores", permission: "locations.read" },
   { label: "Stock by location", icon: DistributionIcon, route: "/admin/stock", permission: "inventory.read" },
   { label: "Transfers", icon: ArrowDataTransferHorizontalIcon, route: "/admin/transfers", permission: "inventory.read" },
+  { label: "Registers & POS staff", icon: CashierIcon, route: "/admin/pos", permission: "pos.manage" },
   { type: "section", label: "People" },
   { label: "Customers", icon: UserGroupIcon, route: "/admin/customers", permission: "customers.read" },
   { label: "Privacy requests", icon: Shield01Icon, route: "/admin/privacy", permission: "privacy.read", badgeKey: "privacy" },

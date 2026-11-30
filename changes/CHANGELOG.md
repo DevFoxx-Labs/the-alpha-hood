@@ -1,5 +1,79 @@
 # Change log
 
+## 2026-12-01 — POS-M1a: registers, POS staff, PIN sign-in (POS-DEV-07, POS-AUTH-01…05, CODE-53 route)
+
+**Asked for:** start POS-M1. It's split into four slices (M1a sign-in → M1b shifts / cash → M1c selling + bills →
+M1d UPI / void / dashboard); this is **M1a**. High tier: auth.
+
+- **Two factors on the counter** (`lib/pos/auth.ts`, the one service):
+  - An **enrolled register**: the admin creates it and gets a one-time 8-digit pairing code (10 min, SHA-256 stored,
+    single use — parallel use → one winner). The register gets a long-lived device credential in an httpOnly,
+    SameSite=Strict cookie (only its hash is stored).
+  - Plus the person's **6-digit PIN**:
+    - scrypt-hashed;
+    - repeated, sequential and date-like PINs refused;
+    - chosen by the person with a one-time setup code (24 h, 5 tries) — the admin never sees it;
+    - **5 wrong tries lock it, also under parallel guesses** (each failure re-read and counted);
+    - unknown / disabled / other-store people get the same error and the same scrypt work;
+    - expires after 90 days.
+- **Store scope:**
+  - Registers only for real stores that sell at a counter (never WH-01 or a non-selling store).
+  - A register only signs in people assigned to its store.
+  - A session works only on the register it was made on. Using it elsewhere ends it.
+  - Permissions are checked per store (`posCan`).
+- **Sessions:**
+  - Idle 15 minutes on the server, 12 hours max.
+  - The screen locks after 2 minutes without input.
+  - Every request re-checks the person's status and version: **disable, store change, PIN reset and register revoke
+    end sessions at once** (POS-AUTH-05).
+  - Kill switch `POS_ENABLED` (fail closed; Settings → Warehouse checks → "Point of sale").
+- **Data:** migration `2026_12_07_022_pos_auth` (additive): `pos_staff`, `pos_devices` (UNIQUE credential / pairing
+  hashes) and `pos_sessions` (token-hash primary key; MongoDB uses a TTL index). Memory / SQL / MongoDB stores.
+  Updates are conditional on what was read.
+- **API:**
+  - `/api/pos/enrol` (5 per 10 min per IP), `register`, `pin` (10 per 10 min per IP and per register), `session`
+    (POST 20/min per IP + 30/min per register; GET; DELETE).
+  - `/api/pos/lookup` (CODE-53, 240/min per register).
+  - All writes same-origin; unknown fields 422.
+  - Admin (`pos.manage`: owner, store manager; audited): `GET/POST /api/admin/pos/devices`,
+    `POST …/devices/[id]` (revoke / new code), `GET/POST /api/admin/pos/staff`, `POST …/staff/[id]` (disable /
+    enable / unlock / reset PIN / assign).
+  - Codes are shown once; lists never contain hashes or codes.
+  - A guard test fails if an `/api/pos` route outside the sign-in steps skips `posContext`.
+- **Screens:**
+  - **Admin → Stores → Registers & POS staff** (registers + staff tables, one-time code dialog, AlertDialogs for
+    revoke / disable / reset).
+  - **`/pos` register:** full screen, `noindex`, admin tokens. Steps: enrol, a "who's signing in" grid, a PIN pad
+    (keyboard too; 56 px keys), first-time PIN setup (code → PIN → repeat), then signed in with Lock and **tag
+    lookup** (USB scanner anywhere; price, here / other stores / online, sizes here).
+- **Threat model:**
+
+  | Abuse case | Defence | Layer |
+  |---|---|---|
+  | Stolen register | Revoke (sessions end) | recover |
+  | PIN guessed / brute force | Lock at 5, also in parallel; per-IP + per-register limits | prevent; race test |
+  | PIN read off a non-enrolled device | Device factor | prevent; test |
+  | Store A staff at store B | Assignment + per-register session | prevent; test |
+  | Fired employee keeps using a session | Version re-check | prevent; test |
+  | Admin learns a PIN | Self-set with a setup code | prevent |
+  | Pairing / setup code reuse | Single use, expiry | prevent; test |
+  | User enumeration | Same error + work | prevent |
+  | CSRF | Same-origin + SameSite=Strict | prevent; test |
+  | Abuse in an incident | `POS_ENABLED` kill switch | recover; test |
+
+- **Verified:**
+  - POS sign-in contract on memory + local MySQL (10).
+  - POS HTTP tests (4, incl. the route guard).
+  - `pnpm db:migrate` on local `alpha_hood_dev`: 22 applied.
+  - `pnpm typecheck` ✔, `pnpm lint` ✔, `pnpm test`: 63 files, 847 ✔, `pnpm build` ✔ (throwaway secrets).
+  - Build fix: two POS GET routes read the request **inside** `try`, so Next's build-time "dynamic" signal was caught
+    and logged as an error. They now read cookies / query first; the build logs 0 errors.
+  - Browser (dev server, 1024 / 360 px): `/pos` shows "switched off" while `POS_ENABLED` is off (the kill switch
+    working).
+  - **Not checked in a browser:** the enrol / PIN screens (they need `POS_ENABLED=true`; your `.env` was left as is)
+    and the admin page (sign-in needs an authenticator).
+  - **Not done:** `/security-review` (High tier) — run it before POS goes live. PostgreSQL / MongoDB not run locally.
+
 ## 2026-11-30 — CODE-M4: scanning in stores (CODE-32, 50…53)
 
 **Asked for:** start CODE-M4.

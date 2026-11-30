@@ -193,6 +193,23 @@
 - 🟡 Promotions can be limited to a channel (`channels: ["web"] | ["pos"]`) in code, but Admin → Promotions has no
   field for it yet (add with POS-M2 store-only offers).
 
+## POS — M1a registers & sign-in (2026-12-01)
+- 🟠 **POS-M1 is only partly built.** M1a (registers, POS staff, PIN sign-in, tag lookup) is done. Still to come:
+  - M1b: shifts / cash;
+  - M1c: selling, payments and GST bills;
+  - M1d: UPI QR, void, reprint, dashboard.
+
+  No sale can be made yet.
+- 🟠 **Store GSTIN / state, EDC provider, hardware, store return policy are unanswered** (POS.md §13). M1c refuses
+  to bill for a store without a GSTIN.
+- 🟡 Admins can unlock / reset PINs. "Store lead unlocks at the register" (POS-AUTH-02) comes with approvals in M2.
+- 🟡 PIN rotation every 90 days is enforced at sign-in (the person asks for a new setup code). There's no
+  advance reminder yet.
+- 🟡 Expired POS sessions are deleted on the next use (SQL) or by a TTL index (MongoDB). Add a retention sweep for
+  old SQL rows with the retention jobs.
+- 🟡 Clock-in / out (POS-AUTH-06) is not built (P1).
+- 🟡 POS PostgreSQL / MongoDB paths are covered by the contract tests but weren't run locally.
+
 ## Product codes & barcodes (planned — `docs/alpha-hood-store-kit/BARCODES.md`, 2026-11-30)
 - 🟠 **CODE-53 POS lookup has no route yet.** `lib/pos/lookup.ts` is built and tested; `GET /api/pos/lookup` comes
   with the POS sign-in (POS-M1: enrolled device + PIN, store-scoped). Exposing it earlier would need a staff login on

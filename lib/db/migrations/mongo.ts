@@ -423,4 +423,24 @@ export const MONGO_MIGRATIONS: MongoMigration[] = [
       if (await db.listCollections({ name: "label_jobs" }, { nameOnly: true }).hasNext()) await db.collection("label_jobs").drop();
     },
   },
+  {
+    name: "2026_12_07_022_pos_auth",
+    async up(db) {
+      for (const n of ["pos_staff", "pos_devices", "pos_sessions"]) await ensureCollection(db, n);
+      await db.collection("pos_devices").createIndexes([
+        { key: { credentialHash: 1 }, name: "pos_devices_credential_uq", unique: true, partialFilterExpression: { credentialHash: { $type: "string" } } },
+        { key: { pairingHash: 1 }, name: "pos_devices_pairing_uq", unique: true, partialFilterExpression: { pairingHash: { $type: "string" } } },
+        { key: { storeCode: 1 }, name: "pos_devices_store_idx" },
+      ]);
+      await db.collection("pos_sessions").createIndexes([
+        { key: { staffId: 1 }, name: "pos_sessions_staff_idx" },
+        { key: { deviceId: 1 }, name: "pos_sessions_device_idx" },
+        // Expired sessions are removed by MongoDB itself (TTL index on a Date field).
+        { key: { expiresAtDate: 1 }, name: "pos_sessions_ttl", expireAfterSeconds: 0 },
+      ]);
+    },
+    async down(db) {
+      for (const n of ["pos_sessions", "pos_devices", "pos_staff"]) if (await db.listCollections({ name: n }, { nameOnly: true }).hasNext()) await db.collection(n).drop();
+    },
+  },
 ];

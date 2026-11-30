@@ -1,0 +1,53 @@
+import type { NextResponse } from "next/server";
+import { readCookie } from "@/lib/consent/cookie";
+import { jsonError, PRIVATE_NO_STORE } from "@/lib/http/guard";
+import { commerceErrorResponse } from "@/lib/http/commerce-http";
+import { resolveLocations } from "@/lib/locations/store";
+import { BackendUnavailableError } from "@/lib/mock-guard";
+import { POS_SESSION_MAX_MS, type PosStaff } from "./auth-types";
+import { type PosAuthDeps, PosAuthError } from "./auth";
+import { resolvePosStore } from "./store";
+
+/**
+ * POS-M1a HTTP helpers. Two httpOnly, SameSite=Strict cookies:
+ * - `ah_pos_dev`: the register's device credential (180 days; set once at enrolment);
+ * - `ah_pos`: the signed-in person's session on this register (≤ 12 h; idle 15 min on the server).
+ * Neither is readable by page scripts; every POS write also passes the same-origin guard.
+ */
+export const POS_DEVICE_COOKIE = "ah_pos_dev";
+export const POS_SESSION_COOKIE = "ah_pos";
+const secure = () => process.env.NODE_ENV === "production";
+
+export const posDeps = (): PosAuthDeps => ({ store: resolvePosStore(), locations: resolveLocations() });
+export const deviceCookie = (request: Request): string | null => readCookie(request.headers.get("cookie"), POS_DEVICE_COOKIE) ?? null;
+export const sessionCookie = (request: Request): string | null => readCookie(request.headers.get("cookie"), POS_SESSION_COOKIE) ?? null;
+
+export function setDeviceCookie(res: NextResponse, credential: string) {
+  res.cookies.set(POS_DEVICE_COOKIE, credential, { httpOnly: true, secure: secure(), sameSite: "strict", path: "/", maxAge: 180 * 86_400 });
+}
+export function setSessionCookie(res: NextResponse, token: string) {
+  res.cookies.set(POS_SESSION_COOKIE, token, { httpOnly: true, secure: secure(), sameSite: "strict", path: "/", maxAge: Math.floor(POS_SESSION_MAX_MS / 1000) });
+}
+export function clearSessionCookie(res: NextResponse) {
+  res.cookies.set(POS_SESSION_COOKIE, "", { httpOnly: true, secure: secure(), sameSite: "strict", path: "/", maxAge: 0 });
+}
+export function clearDeviceCookie(res: NextResponse) {
+  res.cookies.set(POS_DEVICE_COOKIE, "", { httpOnly: true, secure: secure(), sameSite: "strict", path: "/", maxAge: 0 });
+}
+
+export function posError(error: unknown): Response {
+  if (error instanceof PosAuthError) return jsonError(error.status, error.code, error.message, PRIVATE_NO_STORE);
+  if (error instanceof BackendUnavailableError) return jsonError(503, "unavailable", "The point of sale isn't available right now.", PRIVATE_NO_STORE);
+  return commerceErrorResponse(error);
+}
+
+/** Admin view of a POS staff member: stores and PIN state, never a hash or code. */
+export const posStaffView = (s: PosStaff) => ({
+  id: s.id,
+  name: s.name,
+  status: s.status,
+  assignments: s.assignments,
+  pin: s.pinHash ? (s.lockedAt ? "locked" : "set") : s.setupHash ? "waiting_for_setup" : "none",
+  pinSetAt: s.pinSetAt,
+  updatedAt: s.updatedAt,
+});
