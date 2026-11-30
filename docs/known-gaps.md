@@ -194,6 +194,16 @@
   field for it yet (add with POS-M2 store-only offers).
 
 ## Product codes & barcodes (planned — `docs/alpha-hood-store-kit/BARCODES.md`, 2026-11-30)
+- 🟠 **CODE-M2 scan checks are off until switched on** (Settings → Warehouse checks: `PACK_SCAN_REQUIRED`,
+  `RETURN_SCAN_REQUIRED`; fail closed = off). While off, scanning is offered but optional. Switch them on once every
+  packing table and the returns desk has a scanner and stock is labelled.
+- 🟡 Camera scanning uses the browser's BarcodeDetector (Chrome on Android). iPhones / desktop Chrome have none, so
+  they need a USB scanner or typed codes (a ZXing fallback needs the owner's OK).
+- 🟡 Receiving at WH-01 posts each size line in its own transaction. Every line is idempotent on retry, so a failed
+  Post can be re-sent safely, but a crash halfway leaves the batch partly posted until it's sent again.
+- 🟡 Returns QC by scan refuses a mismatched item (422 + `return.item_mismatch` audit). There's no "held for review"
+  queue yet: staff fail QC or re-check the parcel. Sellable vs damaged routing at QC (quarantine) isn't built.
+- 🟡 Pack check: "jump to the oldest paid order containing this piece" (CODE-41 P1) isn't built.
 - 🟠 **CODE-M1: barcodes not yet scanned on real hardware.** The Code 128 table is checked by tests (107 unique
   symbols, 11 modules each, Code 128 parity rule, start / stop codes, checksum), but no physical scanner or phone was
   available here. Print 5 labels on the owner's printer and scan them with the USB scanner and a phone before printing

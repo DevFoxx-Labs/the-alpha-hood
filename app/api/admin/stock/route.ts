@@ -3,6 +3,8 @@ import { adminWrite, privateJson } from "@/lib/admin/http";
 import { commerce } from "@/lib/commerce";
 import { resolveLocations } from "@/lib/locations/store";
 import { stockError } from "@/lib/stock/http";
+import { codeIndexFor, resolveCode } from "@/lib/codes/resolve";
+import { dbStores } from "@/lib/db";
 import { resolveStockLedger } from "@/lib/stock/ledger";
 import { resolveTransfers } from "@/lib/stock/transfers";
 import { changeStoreStock, stockMatrix } from "@/lib/stock/service";
@@ -22,7 +24,14 @@ export async function GET(request: Request) {
   const p = new URL(request.url).searchParams;
   const location = p.get("location") ?? "";
   try {
-    return privateJson(await stockMatrix(deps(), { search: p.get("q") ?? "", location: /^[A-Z]{2,4}-\d{2}$/.test(location) ? location : undefined, lowOnly: p.get("low") === "1" }));
+    // CODE-44: a scanned / typed code jumps straight to its product (exact); anything else is a text search.
+    let search = (p.get("q") ?? "").slice(0, 80);
+    if (search) {
+      const db = dbStores();
+      const r = await resolveCode(codeIndexFor(process.env.COMMERCE_PROVIDER === "own" && db ? db.catalog : null, commerce), search);
+      if (r.kind === "unit" || r.kind === "colour" || r.kind === "retired") search = r.productId;
+    }
+    return privateJson(await stockMatrix(deps(), { search, location: /^[A-Z]{2,4}-\d{2}$/.test(location) ? location : undefined, lowOnly: p.get("low") === "1" }));
   } catch (error) {
     return stockError(error);
   }

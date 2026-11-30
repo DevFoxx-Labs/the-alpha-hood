@@ -1,5 +1,68 @@
 # Change log
 
+## 2026-11-30 — CODE-M2: scanning in online operations (CODE-40…44)
+
+**Asked for:** start CODE-M2. Recommended choices were used for §12 Q7–8:
+- pack check behind a fail-closed flag;
+- camera via the browser's own BarcodeDetector only, no decoder package.
+
+- **One match service** (`lib/codes/match.ts`): `matchScans(lines, rawScans)` re-resolves every scan **on the server**.
+  - It reports missing pieces and wrong scans (unknown, colour code, retired, not on the order, one too many).
+  - Lines that repeat the same unit are filled in turn. Capped at 500 scans.
+  - Used by both the pack check and returns QC.
+  - Flags `PACK_SCAN_REQUIRED` and `RETURN_SCAN_REQUIRED` are on only for exactly `"true"`. They're in the new
+    **Settings → Warehouse checks** group.
+- **CODE-41 pack check:**
+  - The order action `packed` now accepts `scanned` (and `override`).
+  - Any mismatch → 422 `pack_mismatch`, audited as `order.pack_mismatch`, and nothing changes.
+  - With the flag on, packing needs the scans, or `orders.pack_override` (new permission: owner, store manager) plus a
+    reason of 5 characters or more, which is audited.
+  - Scans on any other action → 422.
+  - Order page: a **pack panel** — each scan ticks its line, a wrong piece shows red with a sound/vibration, and
+    "Mark packed" is enabled once complete. With the flag off, "Pack without scanning" (confirmed) stays available.
+- **CODE-42 receive by scan at WH-01:**
+  - `POST /api/admin/inventory/receive` (`inventory.write`, audited).
+  - Scans are counted per unit and posted through the **checkout inventory**. `adjust` gained optional
+    `meta.ref` / `reason`: a ref makes it idempotent (SQL: checked under the level row lock; MongoDB: inside the
+    session; mock: a set).
+  - Any non-unit code refuses the whole batch before anything moves. A note (supplier / challan) is required.
+  - "Notify me" alerts are swept for restocked products.
+  - Screen: Inventory → **Receive by scan** (draft batch, remove one, post with confirm), then **Print labels for this
+    batch** (CODE-30).
+- **CODE-43 returns QC:**
+  - QC pass accepts `scanned`. The pieces must match the return's items: otherwise 422 `item_mismatch`, audited as
+    `return.item_mismatch`, nothing refunded.
+  - With the flag on, QC pass needs the scans.
+  - Returns list: a **Scan & pass** dialog next to the plain QC pass.
+- **CODE-44:** a scanned or typed code in Stock by location jumps straight to its product (the resolver runs on the
+  server).
+- **CODE-40 shared input** (`components/admin/scan/`):
+  - `useBarcodeScanner`: HID keys < 30 ms apart + Enter = one scan. It ignores other inputs; the scan box is marked
+    `data-scan-input`.
+  - `ScanBox`: input, a camera button (asks only on tap; frames stay on the device), and live status.
+  - `scanFeedback`: tones + vibration. Shared with the POS later.
+- **Threat model:**
+
+  | Abuse case | Defence | Layer |
+  |---|---|---|
+  | Wrong piece shipped | Server-side match → 422 | prevent; test |
+  | Pack check "faked" with an override | Permission + reason + audit | detect |
+  | Stock double-counted by a retried receive | Ref idempotency under lock | prevent; race test |
+  | Cheaper item swapped into a return | Match → refund refused + audit | prevent + detect |
+  | Malicious scan payload | Normaliser | prevent; test |
+  | Oversized scan list | 500 cap / 32 KB body | prevent |
+  | Camera privacy | On tap only, no upload | prevent |
+
+- **Verified:**
+  - Match unit tests (exact, wrong colour/size/extra/colour code/retired/junk, repeated unit, cap, flags).
+  - Idempotent adjust contract (3 parallel retries → once) on memory + local MySQL.
+  - API tests: pack mismatch → 422 + audit, flag on → 422 / override / scanned pack; owner override audited; receive
+    401/403/422, idempotent, audited.
+  - **Not verified:** a real USB scanner / phone camera, and the screens in a browser (admin sign-in needs an
+    authenticator). The returns QC route has no API test against a real return; its match logic is the tested
+    `matchScans`.
+  - `pnpm typecheck` ✔, `pnpm lint` ✔, `pnpm test`: 61 files, 815 ✔, `pnpm build` ✔ (throwaway secrets).
+
 ## 2026-11-30 — CODE-M1: barcode labels (CODE-20, 21, 30, 31 bag tag)
 
 **Asked for:** start CODE-M1. Unanswered §12 choices took the recommended options: in-house Code 128 (no package),

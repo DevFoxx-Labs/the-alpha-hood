@@ -208,9 +208,10 @@ export interface CommerceAdapter {
     restock(reference: string, items: { productId: string; size: string; quantity: number }[]): Promise<void>;
     /**
      * ADM-02 manual stock correction (warehouse count); result never below zero. Returns the new on-hand.
-     * `meta` (staff id + note) goes into the stock ledger (INV-01) on the own backend.
+     * `meta` (staff id + note) goes into the stock ledger (INV-01) on the own backend. With `meta.ref` the change is
+     * idempotent: a second call with the same ref changes nothing and returns the current on-hand (CODE-42 receiving).
      */
-    adjust(productId: string, size: string, delta: number, meta?: { actor?: string; note?: string }): Promise<number>;
+    adjust(productId: string, size: string, delta: number, meta?: { actor?: string; note?: string; ref?: string; reason?: "adjust" | "receive" }): Promise<number>;
     /** ADM-02 per-SKU view: on hand (stock − sold), held by checkouts/exchanges, available. */
     snapshot(now?: Date): Promise<{ productId: string; size: string; onHand: number; held: number; available: number }[]>;
   };

@@ -19,6 +19,8 @@ import { ROLE_META, type Role, ROLES } from "@/lib/admin/permissions";
 import { formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { adminApi, notify, useAdmin } from "./admin-shell";
+import { PackCheck } from "./scan/pack-check";
+import { ReturnQcScan } from "./scan/return-qc";
 import {
   AButton,
   AIcon,
@@ -223,7 +225,7 @@ export function OrdersScreen() {
 }
 
 interface OrderDetail extends OrderRow {
-  lines: { lineId: string; title: string; size: string; quantity: number; net: number; image: { art: string; colour: string } }[];
+  lines: { lineId: string; productId: string; title: string; size: string; quantity: number; net: number; image: { art: string; colour: string } }[];
   address: { name: string; phone: string; line1: string; line2: string; landmark: string; city: string; state: string; pincode: string };
   tracking: { courier: string; awb: string } | null;
   invoice: { number: string } | null;
@@ -249,7 +251,7 @@ const NEXT_STEP: Record<string, { action: string; label: string }[]> = {
 export function OrderScreen() {
   const { number } = useParams<{ number: string }>();
   const { can } = useAdmin();
-  const { data, error, reload } = useAdminData<{ order: OrderDetail }>(`/api/admin/orders/${number}`);
+  const { data, error, reload } = useAdminData<{ order: OrderDetail; packScanRequired?: boolean }>(`/api/admin/orders/${number}`);
   const [reason, setReason] = useState("");
   const o = data?.order;
   const run = (action: string, label: string, extra: Record<string, unknown> = {}) => act(`/api/admin/orders/${number}/action`, { action, ...extra }, label, reload);
@@ -314,8 +316,12 @@ export function OrderScreen() {
               </p>
             ) : null}
             <div className="flex flex-col gap-2">
+              {/* CODE-41: packing goes through the scan check (each piece scanned; the server checks again). */}
+              {live && can("orders.ship") && !o.holdInfo && o.fulfilment === "confirmed" ? (
+                <PackCheck orderNumber={o.number} lines={o.lines.map((l) => ({ lineId: l.lineId, productId: l.productId, title: l.title, size: l.size, quantity: l.quantity }))} scanRequired={data?.packScanRequired === true} onPacked={reload} />
+              ) : null}
               {live && can("orders.ship") && !o.holdInfo
-                ? (NEXT_STEP[o.fulfilment] ?? []).map((s) => (
+                ? (NEXT_STEP[o.fulfilment] ?? []).filter((s) => s.action !== "packed").map((s) => (
                     <AButton key={s.action} onClick={() => run(s.action, `Order ${s.label.toLowerCase()}`)}>
                       {s.label}
                     </AButton>
@@ -532,7 +538,8 @@ export function ReturnsScreen() {
                     <AButton size="sm" variant="ghost" onClick={() => step(r.number, "picked_up", "Marked picked up")}>Picked up</AButton>
                   ) : r.status === "picked_up" ? (
                     <span className="flex justify-end gap-1">
-                      <Confirm trigger={<AButton size="sm">QC pass</AButton>} title="Pass quality check?" description={r.resolution === "exchange" ? "The new size ships to the customer." : `This settles ${formatINR(r.payable)} to the customer.`} confirmLabel="Pass" onConfirm={() => step(r.number, "qc_passed", "QC passed — settled")} />
+                      <ReturnQcScan number={r.number} onDone={reload} />
+                      <Confirm trigger={<AButton size="sm" variant="outline">QC pass</AButton>} title="Pass quality check?" description={r.resolution === "exchange" ? "The new size ships to the customer." : `This settles ${formatINR(r.payable)} to the customer.`} confirmLabel="Pass" onConfirm={() => step(r.number, "qc_passed", "QC passed — settled")} />
                       <Confirm trigger={<AButton size="sm" variant="ghost">Fail</AButton>} title="Fail quality check?" description="Nothing is refunded; the item goes back to the customer." confirmLabel="Fail QC" destructive onConfirm={() => step(r.number, "qc_failed", "QC failed")} />
                     </span>
                   ) : null
@@ -602,7 +609,17 @@ export function InventoryScreen() {
   const [reason, setReason] = useState("");
   return (
     <div className="space-y-5">
-      <PageHeader title="Inventory" description="On hand, held by checkouts / exchanges (15 min), and available to sell." />
+      <PageHeader
+        title="Inventory"
+        description="On hand, held by checkouts / exchanges (15 min), and available to sell."
+        action={
+          can("inventory.write") ? (
+            <AButton asChild variant="outline">
+              <Link href="/admin/inventory/receive">Receive by scan</Link>
+            </AButton>
+          ) : null
+        }
+      />
       <div className="flex flex-wrap gap-3">
         <SearchBox value={params.get("q") ?? ""} onChange={(v) => set({ q: v || null })} placeholder="Product or SKU" />
         <ASelect label="Stock" className="w-36" value={params.get("low") === "1" ? "low" : "all"} onValueChange={(v) => set({ low: v === "low" ? "1" : null })} options={[{ value: "all", label: "All SKUs" }, { value: "low", label: "Low (≤ 3)" }]} />

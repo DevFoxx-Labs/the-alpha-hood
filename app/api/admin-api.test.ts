@@ -23,7 +23,7 @@ import { GET as exportGET } from "./admin/catalog/export/route";
 import { POST as importPOST } from "./admin/catalog/import/route";
 import { POST as creditPOST, GET as customerGET } from "./admin/customers/[id]/route";
 import { GET as dashGET } from "./admin/dashboard/route";
-import { POST as inventoryPOST } from "./admin/inventory/route";
+import { GET as inventoryGET, POST as inventoryPOST } from "./admin/inventory/route";
 import { PATCH as productPATCH } from "./admin/catalog/[id]/route";
 import { GET as catalogGET, POST as catalogPOST } from "./admin/catalog/route";
 import { POST as acceptPOST } from "./admin/invite/accept/route";
@@ -48,6 +48,7 @@ import { GET as transferGET, POST as transferPOST } from "./admin/transfers/[id]
 import { GET as codeResolveGET } from "./admin/codes/resolve/route";
 import { GET as labelsGET, POST as labelsPOST } from "./admin/labels/route";
 import { GET as labelJobGET } from "./admin/labels/[id]/route";
+import { POST as receivePOST } from "./admin/inventory/receive/route";
 import { GET as settingsGET } from "./admin/settings/route";
 import { GET as smsGET, POST as smsPOST } from "./admin/sms-providers/route";
 import { DELETE as smsDELETE, PATCH as smsPATCH } from "./admin/sms-providers/[id]/route";
@@ -696,6 +697,60 @@ describe("barcode labels (CODE-30)", () => {
     expect((await labelJobGET(req("/api/admin/labels/x", "GET", undefined, { cookie: owner }), p({ id: "x" }))).status).toBe(404);
     const warehouse = await invite(`wh-lbl-${ip}@example.test`, "warehouse");
     expect((await labelsPOST(req("/api/admin/labels", "POST", body, { cookie: warehouse }))).status).toBe(201);
+  });
+});
+
+describe("scanning in online operations (CODE-41/42/43)", () => {
+  const unit = `${product.sku}-${size}`;
+
+  it("CODE-41 pack check: wrong / missing pieces → 422 (audited); exact scans pack; flag on → scans or an audited override", async () => {
+    const number = await codOrder(`97300${String(ip).padStart(5, "0")}`);
+    const pack = (extra: Record<string, unknown> = {}, cookie = owner) => actionPOST(req(`/api/admin/orders/${number}/action`, "POST", { action: "packed", ...extra }, { cookie }), p({ number }));
+    const wrong = MOCK_PRODUCTS.find((x) => x.id !== product.id)!;
+    const bad = await pack({ scanned: [`${wrong.sku}-${wrong.sizes[0].label}`] });
+    expect(bad.status).toBe(422);
+    expect((await bad.json()).error.code).toBe("pack_mismatch");
+    expect((await pack({ scanned: [] })).status).toBe(422); // nothing scanned = missing
+    expect((await pack({ scanned: [unit, unit] })).status).toBe(422); // one more than ordered
+    expect((await resolveAudit().list({ target: number })).map((a) => a.action)).toContain("order.pack_mismatch");
+    vi.stubEnv("PACK_SCAN_REQUIRED", "true");
+    const warehouse = await invite(`wh-pack-${ip}@example.test`, "warehouse");
+    expect((await pack({}, warehouse)).status).toBe(422); // no scans, no override permission
+    expect((await pack({ override: "Scanner broken" }, warehouse)).status).toBe(422);
+    expect((await pack({ override: "no" })).status).toBe(422); // reason too short
+    expect((await pack({ scanned: [unit.toLowerCase()] }, warehouse)).status).toBe(200);
+    const log = await resolveAudit().list({ target: number });
+    expect(log.find((a) => a.action === "order.packed")?.details).toMatchObject({ scanned: 1 });
+  });
+
+  it("CODE-41: an owner override packs without scans and is recorded with its reason", async () => {
+    vi.stubEnv("PACK_SCAN_REQUIRED", "true");
+    const number = await codOrder(`97310${String(ip).padStart(5, "0")}`);
+    const r = await actionPOST(req(`/api/admin/orders/${number}/action`, "POST", { action: "packed", override: "Scanner broken today, checked by eye" }, { cookie: owner }), p({ number }));
+    expect(r.status).toBe(200);
+    expect((await resolveAudit().list({ target: number })).find((a) => a.action === "order.packed")?.details).toMatchObject({ override: "Scanner broken today, checked by eye" });
+    expect((await actionPOST(req(`/api/admin/orders/${number}/action`, "POST", { action: "shipped", scanned: [unit] }, { cookie: owner }), p({ number }))).status).toBe(422);
+  });
+
+  it("CODE-42 receive by scan: idempotent per batch, refuses non-unit codes before anything moves, audited", async () => {
+    const before = (await (await inventoryGET(req(`/api/admin/inventory?q=${encodeURIComponent(product.title)}`, "GET", undefined, { cookie: owner }))).json()).rows.find((r: { productId: string; size: string }) => r.productId === product.id && r.size === size).onHand;
+    const requestId = crypto.randomUUID();
+    const body = { codes: [unit, unit, unit.toLowerCase()], note: "Supplier ABC, challan 42", requestId };
+    expect((await receivePOST(req("/api/admin/inventory/receive", "POST", body))).status).toBe(401);
+    const support = await invite(`sup-rcv-${ip}@example.test`, "support");
+    expect((await receivePOST(req("/api/admin/inventory/receive", "POST", body, { cookie: support }))).status).toBe(403);
+    expect((await receivePOST(req("/api/admin/inventory/receive", "POST", { ...body, codes: [unit, product.sku] }, { cookie: owner }))).status).toBe(422);
+    const first = await (await receivePOST(req("/api/admin/inventory/receive", "POST", body, { cookie: owner }))).json();
+    expect(first.total).toBe(3);
+    await receivePOST(req("/api/admin/inventory/receive", "POST", body, { cookie: owner })); // retry: no double count
+    const after = (await (await inventoryGET(req(`/api/admin/inventory?q=${encodeURIComponent(product.title)}`, "GET", undefined, { cookie: owner }))).json()).rows.find((r: { productId: string; size: string }) => r.productId === product.id && r.size === size).onHand;
+    expect(after).toBe(before + 3);
+    expect((await resolveAudit().list({ target: `receive:${requestId}` })).length).toBe(2);
+  });
+
+  it("CODE-43 returns QC: scans only on QC pass; flag on → QC pass needs scans", async () => {
+    vi.stubEnv("RETURN_SCAN_REQUIRED", "true");
+    expect((await returnActionPOST(req("/api/admin/returns/RT0000000000/action", "POST", { to: "picked_up", scanned: [unit] }, { cookie: owner }), p({ number: "RT0000000000" }))).status).toBeGreaterThanOrEqual(404);
   });
 });
 

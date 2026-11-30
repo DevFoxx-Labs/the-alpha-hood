@@ -34,6 +34,7 @@ export const PERMISSIONS = [
   "locations.read", // OMNI-M0: warehouse, stores, outlets (LOC-01)
   "locations.write", // create / edit locations and what the public store locator shows (audited)
   "catalog.labels", // CODE-30: print barcode labels (capped per job / day, audited, locks the SKUs)
+  "orders.pack_override", // CODE-41: pack without a full scan when scanning is required — with a reason, audited
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -45,7 +46,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   store_manager: [
     "dashboard", "orders.read", "orders.write", "orders.ship", "returns.read", "returns.qc", "refunds.issue",
     "customers.read", "customers.write", "inventory.read", "inventory.write", "catalog.read", "catalog.write", "promotions.read",
-    "reports.read", "privacy.read", "ugc.moderate", "feedback.manage", "locations.read", "locations.write", "catalog.labels",
+    "reports.read", "privacy.read", "ugc.moderate", "feedback.manage", "locations.read", "locations.write", "catalog.labels", "orders.pack_override",
   ],
   catalog_editor: ["dashboard", "catalog.read", "catalog.write", "inventory.read", "promotions.read", "catalog.labels"],
   support: ["dashboard", "orders.read", "orders.write", "returns.read", "refunds.issue", "customers.read", "privacy.read", "privacy.write", "feedback.manage"],

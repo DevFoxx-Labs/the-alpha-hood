@@ -7,6 +7,9 @@ Items only the owner can do. Never ticked off without the owner's confirmation.
       Once printed, SKUs are locked.
 - [ ] Tell me the label printer model and its dpi (203 or 300), and the label size (BARCODES.md §12 Q4). On 203 dpi a
       50 × 25 mm label gets very thin bars (see known gaps).
+- [ ] When every packing table has a scanner and stock is labelled, switch on Settings → Warehouse checks
+      ("Scan every piece before packing", "Scan returned pieces at quality check"). Decide who may override packing
+      (today: owner and store manager).
 - [ ] Test print: Admin → Catalogue → Labels → a product → 5 labels → print at 100 % / "Actual size". Scan them with the
       USB scanner (into Notepad) and a phone camera app, then tell me the result.
 

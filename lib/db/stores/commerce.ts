@@ -181,8 +181,10 @@ export function createSqlInventory(db: SqlDb, p: Primitives, catalog: CommerceAd
       if (!(await ensureSku(db, productId, size))) throw new CommerceError("not_found", "SKU not found");
       return sqlTx(db, async (trx) => {
         const onHand = (await onHandLocked(trx, productId, size))!;
+        // Idempotent with a ref (the level row is locked, so two retries can't both pass this check).
+        if (meta?.ref && (await trx.selectFrom("stock_movements").select("ref").where("ref", "=", meta.ref).executeTakeFirst())) return onHand;
         if (onHand + delta < 0) throw new CommerceError("invalid_input", "Stock can't go below zero");
-        await write(trx, productId, size, onHand, onHand + delta, `adjust:${crypto.randomUUID()}`, "adjust", meta?.actor ?? null, noteOf(meta));
+        await write(trx, productId, size, onHand, onHand + delta, meta?.ref ?? `adjust:${crypto.randomUUID()}`, meta?.reason ?? "adjust", meta?.actor ?? null, noteOf(meta));
         return onHand + delta;
       });
     },
@@ -356,8 +358,9 @@ export function createMongoInventory(conn: Promise<MongoConn>, p: Primitives, ca
       return mongoTx(c, async (session) => {
         const k = skuKey(productId, size);
         const cur = await c.db.collection<LevelDoc>("stock_levels").findOne({ _id: whId(k) }, { session });
+        if (cur && meta?.ref && (await c.db.collection<MoveDoc>("stock_movements").findOne({ _id: meta.ref }, { session }))) return cur.on_hand;
         if (!cur || cur.on_hand + delta < 0) throw new CommerceError("invalid_input", "Stock can't go below zero");
-        return write(c, session, k, productId, size, delta, `adjust:${crypto.randomUUID()}`, "adjust", meta?.actor ?? null, () => noteOf(meta));
+        return write(c, session, k, productId, size, delta, meta?.ref ?? `adjust:${crypto.randomUUID()}`, meta?.reason ?? "adjust", meta?.actor ?? null, () => noteOf(meta));
       });
     },
 

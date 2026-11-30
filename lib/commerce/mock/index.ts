@@ -25,6 +25,8 @@ interface Reservation {
 
 export function createMockAdapter(): CommerceAdapter {
   const sold = new Map<string, number>();
+  /** CODE-42: refs of idempotent adjustments already applied. */
+  const appliedRefs = new Set<string>();
   const reservations = new Map<string, Reservation>();
   const restocked = new Set<string>();
   const skuKey = (productId: string, size: string) => `${productId}::${size}`;
@@ -109,12 +111,16 @@ export function createMockAdapter(): CommerceAdapter {
         }
       },
 
-      async adjust(productId, size, delta) {
+      async adjust(productId, size, delta, meta) {
         if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 10_000) throw new CommerceError("invalid_input", "Invalid adjustment");
         const product = MOCK_PRODUCTS.find((p) => p.id === productId);
         if (!product || !product.sizes.some((s) => s.label === size)) throw new CommerceError("not_found", "SKU not found");
         const key = skuKey(productId, size);
         const onHand = stockOf(productId, size) - (sold.get(key) ?? 0);
+        if (meta?.ref) {
+          if (appliedRefs.has(meta.ref)) return onHand; // idempotent (CODE-42)
+          appliedRefs.add(meta.ref);
+        }
         if (onHand + delta < 0) throw new CommerceError("invalid_input", "Stock can't go below zero");
         sold.set(key, (sold.get(key) ?? 0) - delta);
         return onHand + delta;

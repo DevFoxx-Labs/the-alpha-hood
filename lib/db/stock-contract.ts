@@ -91,6 +91,19 @@ for (const target of testTargets()) {
       await s.commerce.inventory.release(ref);
     });
 
+    it("CODE-42: an adjust with a ref applies once, even when retried in parallel", async () => {
+      const inv = s.commerce.inventory;
+      const before = await inv.available(product.id, s1);
+      const ref = `receive:${uuid()}:${product.id}:${s1}`;
+      const results = await Promise.all([1, 2, 3].map(() => inv.adjust(product.id, s1, 4, { ref, reason: "receive", actor: "stf_r", note: "Challan 9" })));
+      expect(await inv.available(product.id, s1)).toBe(before + 4);
+      expect(Math.max(...results)).toBe(before + 4);
+      if (target.cfg) {
+        const m = (await createDbStores(target.cfg!).stock.history("WH-01", product.id, s1, 500)).filter((x) => x.ref === ref);
+        expect(m).toEqual([expect.objectContaining({ reason: "receive", delta: 4, actor: "stf_r", note: "Challan 9" })]);
+      }
+    }, 30_000);
+
     if (target.cfg) {
       it("INV-01: every WH-01 change writes a movement — the ledger sums to the level", async () => {
         const inv = s.commerce.inventory;
