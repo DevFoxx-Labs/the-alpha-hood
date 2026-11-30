@@ -423,7 +423,21 @@ export interface StockMovementsTable {
   created_at: Date;
 }
 
+/** INV-05: stock transfers; lines + events in `doc`. */
+export interface StockTransfersTable {
+  id: string;
+  number: string;
+  from_code: string;
+  to_code: string;
+  status: string;
+  doc: string;
+  version: number;
+  created_at: Date;
+  updated_at: Date;
+}
+
 export interface Database {
+  stock_transfers: StockTransfersTable;
   stock_levels: StockLevelsTable;
   stock_movements: StockMovementsTable;
   locations: LocationsTable;

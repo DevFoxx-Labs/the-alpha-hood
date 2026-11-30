@@ -2,6 +2,7 @@ import type { CommerceAdapter, Product } from "@/lib/commerce/types";
 import type { LocationStore } from "@/lib/locations/store";
 import { DEFAULT_WAREHOUSE_CODE, type Location } from "@/lib/locations/types";
 import { MANUAL_REASONS, type ManualReason, type StockLedger, type StockMove, StockError } from "./ledger";
+import { inTransitByLocation, type TransferStore } from "./transfers";
 
 /**
  * Stock across locations (INV-01/02, HQ-12 "Where is it?"). ONE place that answers "how many, where":
@@ -15,6 +16,8 @@ export interface StockDeps {
   commerce: CommerceAdapter;
   locations: LocationStore;
   ledger: StockLedger;
+  /** Optional: adds "in transit to here" (dispatched, not yet received). */
+  transfers?: TransferStore;
 }
 
 export interface MatrixLocation {
@@ -35,6 +38,8 @@ export interface MatrixRow {
   held: Record<string, number>;
   /** What the website can sell now, per size (WH-01 on hand − held). */
   onlineAvailable: Record<string, number>;
+  /** inTransit[locationCode][size] = units dispatched to that location, not yet received. */
+  inTransit: Record<string, Record<string, number>>;
   total: number;
 }
 
@@ -50,7 +55,13 @@ async function allProducts(commerce: CommerceAdapter): Promise<Product[]> {
 
 /** Locations shown as columns: the warehouse first, then the rest by code; closed ones only if they still hold stock. */
 export async function stockMatrix(deps: StockDeps, q: { search?: string; location?: string; lowOnly?: boolean } = {}): Promise<{ locations: MatrixLocation[]; rows: MatrixRow[]; total: number }> {
-  const [locs, products, snap, levels] = await Promise.all([deps.locations.list(), allProducts(deps.commerce), deps.commerce.inventory.snapshot(), deps.ledger.levels()]);
+  const [locs, products, snap, levels, transit] = await Promise.all([
+    deps.locations.list(),
+    allProducts(deps.commerce),
+    deps.commerce.inventory.snapshot(),
+    deps.ledger.levels(),
+    deps.transfers ? inTransitByLocation(deps.transfers) : Promise.resolve({} as Record<string, Record<string, number>>),
+  ]);
   const others = levels.filter((l) => l.locationCode !== DEFAULT_WAREHOUSE_CODE);
   const holding = new Set(others.filter((l) => l.onHand > 0).map((l) => l.locationCode));
   const columns = locs
@@ -76,9 +87,15 @@ export async function stockMatrix(deps: StockDeps, q: { search?: string; locatio
       onlineAvailable[s] = w?.available ?? 0;
     }
     for (const l of others) if (l.productId === p.id && codes.has(l.locationCode) && l.locationCode in cells && l.size in cells[l.locationCode]) cells[l.locationCode][l.size] = l.onHand;
+    const inTransit: MatrixRow["inTransit"] = {};
+    for (const c of columns) {
+      const t = transit[c.code];
+      if (!t) continue;
+      for (const s of sizes) if (t[`${p.id}::${s}`]) (inTransit[c.code] ??= {})[s] = t[`${p.id}::${s}`];
+    }
     const total = Object.values(cells).reduce((n, bySize) => n + Object.values(bySize).reduce((a, b) => a + b, 0), 0);
     if (q.lowOnly && !sizes.some((s) => onlineAvailable[s] <= 3)) continue;
-    rows.push({ productId: p.id, title: p.title, sku: p.sku, sizes, cells, held, onlineAvailable, total });
+    rows.push({ productId: p.id, title: p.title, sku: p.sku, sizes, cells, held, onlineAvailable, inTransit, total });
   }
   return { locations: columns, rows: rows.slice(0, 200), total: rows.length };
 }

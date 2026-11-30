@@ -2,6 +2,16 @@
 
 Items only the owner can do. Never ticked off without the owner's confirmation.
 
+## 2026-11-30 (product codes & barcodes plan — `docs/alpha-hood-store-kit/BARCODES.md` §12)
+- [ ] Confirm the SKU format `AH-{TYPE}-{STYLE}-{COLOUR}-{SIZE}` and approve the product-type and colour code lists.
+- [ ] Decide: keep current product SKUs (recommended) or re-code before anything is printed.
+- [ ] Choose and buy a thermal label printer (203 dpi, 50×25 mm gap labels) and a USB/Bluetooth scanner per packing table.
+- [ ] Decide GS1 India registration now or later; tell us if suppliers already put barcodes on goods.
+- [ ] Give the Legal Metrology tag details (manufacturer/packer name + address, customer-care contact) and get the
+      tag text checked by the CA / lawyer.
+- [ ] Decide whether the pack check is compulsory from launch and who may override it.
+- [ ] Approve: in-house Code 128 encoder (no package) or `bwip-js`; camera fallback library or USB scanners only.
+
 ## 2026-11-29 (after OMNI-M0/M1: locations + store locator)
 - [ ] Create a MapTiler account (MFA on), make a key restricted to your domain(s), and save it in
       Admin → Settings → Maps.

@@ -39,6 +39,8 @@ import type { LocationStore } from "@/lib/locations/store";
 import { createMongoLocationStore, createSqlLocationStore } from "./stores/locations";
 import type { StockLedger } from "@/lib/stock/ledger";
 import { createMongoStockLedger, createSqlStockLedger } from "./stores/stock";
+import type { TransferStore } from "@/lib/stock/transfers";
+import { createMongoTransferStore, createSqlTransferStore } from "./stores/transfers";
 import { createMongoAudit, createMongoRateCounters, createMongoStaffStore, createSqlAudit, createSqlRateCounters, createSqlStaffStore } from "./stores/admin";
 import {
   createMongoAlertStore,
@@ -134,6 +136,8 @@ export interface DbStores {
   locations: LocationStore;
   /** INV-01: stock per store / outlet (WH-01 changes only through commerce.inventory). */
   stock: StockLedger;
+  /** INV-05: stock transfers between locations. */
+  transfers: TransferStore;
   maintenance: Maintenance;
   /** COMMERCE_PROVIDER=own: catalogue, bag and stock all on this database (built once, cached). */
   own(): OwnCommerce;
@@ -212,6 +216,7 @@ export function createDbStores(cfg: DbConfig): DbStores {
       submissions: createMongoSubmissionStore(conn),
       locations: createMongoLocationStore(conn),
       stock: createMongoStockLedger(conn),
+      transfers: createMongoTransferStore(conn, p),
       maintenance: createMongoMaintenance(conn),
       ...catalogParts(createMongoCatalogStore(conn), createMongoReviewStore(conn), (catalog) => ({ repo: createMongoCartRepo(conn), inventory: createMongoInventory(conn, p, catalog) })),
     };
@@ -250,6 +255,7 @@ export function createDbStores(cfg: DbConfig): DbStores {
     submissions: createSqlSubmissionStore(db),
     locations: createSqlLocationStore(db),
     stock: createSqlStockLedger(db),
+    transfers: createSqlTransferStore(db, p),
     maintenance: createSqlMaintenance(db),
     ...catalogParts(createSqlCatalogStore(db), createSqlReviewStore(db), (catalog) => ({ repo: createSqlCartRepo(db), inventory: createSqlInventory(db, p, catalog) })),
   };

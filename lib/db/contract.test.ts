@@ -280,6 +280,8 @@ import "./switchover-contract";
 import "./locations-contract";
 // ── INV-01: stock by location ─────────────────────────────────────────────────────────────────────
 import "./stock-contract";
+// ── INV-05: stock transfers ───────────────────────────────────────────────────────────────────────
+import "./transfers-contract";
 
 // ── Guard: database code must never reach the browser bundle ─────────────────────────────────────
 import { existsSync as fileExists, readFileSync as readSource, readdirSync, statSync } from "node:fs";

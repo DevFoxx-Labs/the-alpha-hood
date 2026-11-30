@@ -41,3 +41,47 @@ export interface StockMovement extends StockMove {
   note: string;
   createdAt: string;
 }
+
+// ── Transfers (INV-05) ────────────────────────────────────────────────────────────────────────────
+
+/** requested → dispatched (stock left the source: in transit) → received; cancelled only before dispatch. */
+export const TRANSFER_STATUSES = ["requested", "dispatched", "received", "cancelled"] as const;
+export type TransferStatus = (typeof TRANSFER_STATUSES)[number];
+export const TRANSFER_STATUS_LABEL: Record<TransferStatus, string> = {
+  requested: "Requested",
+  dispatched: "In transit",
+  received: "Received",
+  cancelled: "Cancelled",
+};
+
+export interface TransferLine {
+  productId: string;
+  size: string;
+  /** Units sent. */
+  qty: number;
+  /** Units that arrived (set on receive). qty − received = written off as lost in transit. */
+  received: number | null;
+}
+
+export interface TransferEvent {
+  at: string;
+  actor: string | null;
+  action: "requested" | "dispatched" | "received" | "cancelled";
+  note: string;
+}
+
+export interface Transfer {
+  id: string;
+  /** TRF-000123 — on the delivery challan / packing slip. */
+  number: string;
+  fromCode: string;
+  toCode: string;
+  status: TransferStatus;
+  lines: TransferLine[];
+  /** Source and destination are in different states (different GSTIN): tax invoice + e-way bill, not a challan. */
+  interState: boolean;
+  events: TransferEvent[];
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}

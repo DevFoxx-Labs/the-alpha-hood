@@ -23,11 +23,14 @@
 - 🟡 Hindi only for the Privacy Notice; Terms/Refund/Cookie and the banner are English.
 
 ## Stores & locator — OMNI-M0/M1 (2026-11-29)
-- 🟠 **Store stock can't move to or from the warehouse yet (INV-05 transfers).**
-  - Today a store gets stock only by "Received" and loses it by "Damaged / count".
-  - A unit sent from WH-01 to a store must be removed in Admin → Inventory and received at the store by hand —
-    two steps, no in-transit state.
-  - Transfers will make this one audited, atomic movement.
+- 🟠 **Transfers: no transport documents yet** (INV-05).
+  - No delivery challan / packing slip PDF is generated; the transfer number goes on a handwritten challan.
+  - Inter-state transfers are only flagged; the tax invoice + e-way bill must be made outside the app (CA to confirm).
+- 🟡 Transfers have no second-person approval: anyone with `inventory.write` can dispatch and receive, and every
+  step is audited. Add a store-lead approval for shortfalls when the POS roles exist (POS.md §1).
+- 🟡 A shortfall on receive is written off (the units leave the system). There's no "lost in transit" report or
+  courier claim yet — find them in the transfer history and audit log (`transfer.receive`, `short`).
+- 🟡 Barcode scan-out / scan-in is not built; quantities are typed (CODE-* / POS-STK-04 later).
 - 🟠 **"Ships online orders" on a store is a stored setting only.**
   - The website sells WH-01 only (owner decision).
   - Ship-from-store / click & collect (INV-03/07) need safety stock + an accuracy gate first.
@@ -185,6 +188,14 @@
   (18 characters); CGST Rule 46(b) allows a consecutive serial of at most 16. Fix: a shorter format such as
   `INV/2627/000001` (15), shared with the POS document series (POS.md BILL-02), update `lib/returns/returns.test.ts`.
   CA to confirm before the first real invoice.
+
+## Product codes & barcodes (planned — `docs/alpha-hood-store-kit/BARCODES.md`, 2026-11-30)
+- 🟠 Size SKUs are optional and mostly empty; code uniqueness is checked only in app code (`assertUniqueCodes`), not
+  by a DB constraint → two editors / a CSV race can save the same code. Fix: CODE-M0 (`product_codes` PK + backfill).
+- 🟠 Orders can be marked packed without checking the items → wrong size/colour shipped. Fix: CODE-41 pack check.
+- 🟡 Admin code search scans every product document; no exact lookup. Fix: CODE-10/12 `resolveCode`.
+- 🟡 Merchant feed MPN is `${sku}-${label}`, not the size SKU. Fix: CODE-70.
+- 🟡 No barcode labels or scanning anywhere (receiving, returns, transfers, stock take). Fix: CODE-M1/M2/M4.
 
 ## POS (proposed — `docs/alpha-hood-store-kit/POS.md`)
 - 🟡 POS is not in the PRD scope (PRD §2 non-goal) — waiting for the owner's approval and answers to POS.md §13.

@@ -924,5 +924,34 @@ export function sqlMigrations(d: Driver): Record<string, Migration> {
         await db.schema.dropTable("stock_levels").ifExists().execute();
       },
     },
+
+    "2026_12_04_019_stock_transfers": {
+      async up(db: AnyDb) {
+        // OMNI-M2 INV-05. New table only. Never deleted (the movements point at it); status changes are conditional
+        // on (status, version). Lines + events live in `doc`.
+        await db.schema
+          .createTable("stock_transfers")
+          .ifNotExists()
+          .addColumn("id", "varchar(40)", (col) => col.primaryKey())
+          .addColumn("number", "varchar(16)", (col) => col.notNull())
+          .addColumn("from_code", "varchar(8)", (col) => col.notNull())
+          .addColumn("to_code", "varchar(8)", (col) => col.notNull())
+          .addColumn("status", "varchar(16)", (col) => col.notNull())
+          .addColumn("doc", "text", (col) => col.notNull())
+          .addColumn("version", "integer", (col) => col.notNull())
+          .addColumn("created_at", c.ts, (col) => col.notNull())
+          .addColumn("updated_at", c.ts, (col) => col.notNull())
+          .addCheckConstraint("stock_transfers_route_ck", sql`from_code <> to_code`)
+          .modifyEnd(mysqlTable(d))
+          .execute();
+        await createIndex(db, d, "stock_transfers_number_uq", "stock_transfers", ["number"], true);
+        await createIndex(db, d, "stock_transfers_status_idx", "stock_transfers", ["status", "created_at"]);
+        await createIndex(db, d, "stock_transfers_from_idx", "stock_transfers", ["from_code", "created_at"]);
+        await createIndex(db, d, "stock_transfers_to_idx", "stock_transfers", ["to_code", "created_at"]);
+      },
+      async down(db: AnyDb) {
+        await db.schema.dropTable("stock_transfers").ifExists().execute();
+      },
+    },
   };
 }

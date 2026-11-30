@@ -4,6 +4,7 @@ import { commerce } from "@/lib/commerce";
 import { resolveLocations } from "@/lib/locations/store";
 import { stockError } from "@/lib/stock/http";
 import { resolveStockLedger } from "@/lib/stock/ledger";
+import { resolveTransfers } from "@/lib/stock/transfers";
 import { changeStoreStock, stockMatrix } from "@/lib/stock/service";
 import { asObject, rejectUnknownFields } from "@/lib/validation";
 
@@ -13,7 +14,7 @@ import { asObject, rejectUnknownFields } from "@/lib/validation";
  * POST (`inventory.write`, audited) `{ locationId, productId, reason, quantities, note, requestId }`: receive /
  * count / damage / found at a store or outlet. WH-01 is refused here (Admin → Inventory, through checkout's rules).
  */
-const deps = () => ({ commerce, locations: resolveLocations(), ledger: resolveStockLedger() });
+const deps = () => ({ commerce, locations: resolveLocations(), ledger: resolveStockLedger(), transfers: resolveTransfers(process.env, commerce.inventory) });
 
 export async function GET(request: Request) {
   const auth = await requireStaff(request, "inventory.read");

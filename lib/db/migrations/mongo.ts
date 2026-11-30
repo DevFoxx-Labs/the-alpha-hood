@@ -362,4 +362,20 @@ export const MONGO_MIGRATIONS: MongoMigration[] = [
       for (const name of ["stock_movements", "stock_levels"]) if (await db.listCollections({ name }, { nameOnly: true }).hasNext()) await db.collection(name).drop();
     },
   },
+  {
+    name: "2026_12_04_019_stock_transfers",
+    async up(db) {
+      // OMNI-M2 INV-05: same UNIQUE number and filters as SQL.
+      await ensureCollection(db, "stock_transfers");
+      await db.collection("stock_transfers").createIndexes([
+        { key: { number: 1 }, name: "stock_transfers_number_uq", unique: true },
+        { key: { status: 1, createdAt: -1 }, name: "stock_transfers_status_idx" },
+        { key: { fromCode: 1, createdAt: -1 }, name: "stock_transfers_from_idx" },
+        { key: { toCode: 1, createdAt: -1 }, name: "stock_transfers_to_idx" },
+      ]);
+    },
+    async down(db) {
+      if (await db.listCollections({ name: "stock_transfers" }, { nameOnly: true }).hasNext()) await db.collection("stock_transfers").drop();
+    },
+  },
 ];

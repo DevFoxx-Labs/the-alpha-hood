@@ -1,5 +1,75 @@
 # Change log
 
+## 2026-11-30 — INV-05: stock transfers between locations
+
+**Asked for:** start transfers (INV-05).
+
+- **Flow:** request → **dispatch** (stock leaves the source, shows as in transit) → **receive** (what arrived goes in;
+  any shortfall is written off with a required note) — or **cancel** before dispatch (nothing moved). Routes:
+  - WH-01 → store;
+  - store → store;
+  - store → WH-01. On receive into WH-01, "notify me" alerts are swept.
+- **Rules** (`lib/stock/transfers.ts`, the one service):
+  - Source and destination must be different (also `CHECK` in SQL) and not closed.
+  - 1–200 lines, no duplicates, known product/size, 1–10,000 units.
+  - Receiving more than was sent is refused (use "Found").
+  - **From WH-01 only units no checkout is holding** can leave, so a transfer never oversells the website.
+  - Inter-state routes are flagged (tax invoice + e-way bill; CA to confirm).
+- **Data:**
+  - Migration `2026_12_04_019_stock_transfers` (additive): `stock_transfers` table / collection, UNIQUE number
+    (`TRF-000001`, from the existing counter).
+  - Every step is ONE transaction, in `lib/db/stores/transfers.ts` (SQL + MongoDB):
+    1. lock the transfer and check (status, version);
+    2. lock the levels in a fixed order;
+    3. check stock;
+    4. update the levels and append `transfer_out` / `transfer_in` movements (unique refs);
+    5. write the new status and event.
+  - Memory store for development and tests.
+- **Admin → Stores:**
+  - **Transfers** list (status / location filters in the URL).
+  - **New transfer**: route, per-size quantities showing what the source can send now, lines, note.
+  - Detail page: lines, sent vs received, history. Dispatch / receive / cancel go through `AlertDialog`
+    confirmations.
+  - The "Stock by location" grid shows units in transit as blue `+n`.
+  - API: `GET/POST /api/admin/transfers` and `GET/POST /api/admin/transfers/[id]`, with
+    `action: dispatch | receive | cancel` and the version on screen (409 if stale). All audited (`transfer.*`).
+- **Threat model:**
+
+  | Abuse case | Defence | Layer |
+  |---|---|---|
+  | Unauthorised move | `inventory.write` | prevent; test |
+  | CSRF | Same-origin guard | prevent; test |
+  | Double dispatch / receive (double click, two staff) | Conditional status + version, unique movement refs | prevent; race test |
+  | Website oversold by a transfer | Held units excluded | prevent; test |
+  | Units "lost" between stores to hide theft | Shortfall needs a note, is in the transfer + audit log, never silently returned | detect |
+  | Inflated receive | Received ≤ sent | prevent; test |
+  | Field injection | Unknown fields 422 | prevent; test |
+
+- **Verified:**
+  - `pnpm db:migrate` on local `alpha_hood_dev`: 19 applied.
+  - Typecheck ✔.
+  - Transfer contract ✔ on memory + local MySQL `alpha_hood_test` (8): exactly-once dispatch/receive under parallel
+    calls, WH-01 holds respected, failed dispatch moves nothing, cross-state shortfall, store → WH-01.
+  - Transfer API negative tests ✔.
+  - `pnpm lint` ✔, `pnpm test`: 56 files, 760 ✔, `pnpm build` ✔ (throwaway `SECRET_BOX_KEY` / `OTP_PEPPER`).
+  - Not run: PostgreSQL / MongoDB locally.
+  - Not seen in a browser: `/admin/transfers` (admin sign-in needs an authenticator).
+  - **High tier:** run `/security-review` before production.
+
+## 2026-11-30 — Plan: product codes, barcode labels, scanning & customer QR (`BARCODES.md`, CODE-*)
+
+**Asked for:** an implementation plan for SKUs, barcodes and QR codes that works for the website and the stores.
+
+- **Docs only, no code change.** New `docs/alpha-hood-store-kit/BARCODES.md`:
+  - SKU format `AH-{TYPE}-{STYLE}-{COLOUR}-{SIZE}`, generated on the server, locked after first use, existing SKUs kept.
+  - Barcode = Code 128 of the size SKU (in-house encoder proposed, no new package); GS1 GTIN optional later.
+  - `product_codes` table (DB-level uniqueness) + one `resolveCode` used by every scan surface.
+  - Labels (50×25 mm bag tag, retail hang tag with Legal Metrology fields), pack check, receive-by-scan, returns QC,
+    transfer scan out/in, stock take, POS lookup, `/q/<sku>` customer QR.
+  - Threat model (§10), milestones CODE-M0…M4 (§11), owner questions (§12).
+- Pointers added in `POS.md` (POS-STK-02) and `OMNICHANNEL.md` (companion docs).
+- **Verified:** docs only — `pnpm verify` not needed for this change and not run.
+
 ## 2026-11-29 — INV-01/02: stock by location (ledger, WH-01 migration, admin grid, store stock changes)
 
 **Asked for:** start store-wise stock (INV-01).

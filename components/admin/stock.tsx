@@ -59,7 +59,7 @@ export function StockScreen() {
     <div className="space-y-5">
       <PageHeader
         title="Stock by location"
-        description="Where every size is: the online warehouse and each store. The website sells only from WH-01 for now."
+        description="Where every size is: the online warehouse and each store. Blue +n = in transit to that location. The website sells only from WH-01 for now."
         action={
           writable ? (
             <AButton onClick={() => setChange({ productId: null })}>
@@ -153,15 +153,17 @@ function ProductGrid({ row, locations, onCell, onChange }: { row: MatrixRow; loc
                 </th>
                 {row.sizes.map((s) => {
                   const n = row.cells[l.code]?.[s] ?? 0;
+                  const coming = row.inTransit[l.code]?.[s] ?? 0;
                   return (
                     <td key={s} className="px-1 py-1 text-center">
                       <button
                         type="button"
                         onClick={() => onCell(l.code, s)}
-                        aria-label={`${l.code} ${s}: ${n} on hand — show history`}
-                        className={cn("tabular h-8 min-w-10 rounded-md px-2 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", n === 0 ? "text-red-600 dark:text-red-400" : "text-foreground")}
+                        aria-label={`${l.code} ${s}: ${n} on hand${coming ? `, ${coming} in transit` : ""} — show history`}
+                        className={cn("tabular h-8 min-w-10 rounded-md px-2 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", n === 0 && !coming ? "text-red-600 dark:text-red-400" : "text-foreground")}
                       >
                         {n}
+                        {coming ? <span className="ml-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400">+{coming}</span> : null}
                       </button>
                     </td>
                   );

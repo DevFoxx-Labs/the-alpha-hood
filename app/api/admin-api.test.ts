@@ -43,6 +43,8 @@ import { GET as locationGET, PUT as locationPUT } from "./admin/locations/[id]/r
 import { GET as locationGeoGET } from "./admin/locations/geo/route";
 import { GET as stockGET, POST as stockPOST } from "./admin/stock/route";
 import { GET as stockHistoryGET } from "./admin/stock/history/route";
+import { GET as transfersGET, POST as transfersPOST } from "./admin/transfers/route";
+import { GET as transferGET, POST as transferPOST } from "./admin/transfers/[id]/route";
 import { GET as settingsGET } from "./admin/settings/route";
 import { GET as smsGET, POST as smsPOST } from "./admin/sms-providers/route";
 import { DELETE as smsDELETE, PATCH as smsPATCH } from "./admin/sms-providers/[id]/route";
@@ -613,6 +615,48 @@ describe("stock by location (INV-01/02)", () => {
     const h = await stockHistoryGET(req(`/api/admin/stock/history?location=${code}&productId=${product.id}&size=${encodeURIComponent(size)}`, "GET", undefined, { cookie: owner }));
     expect((await h.json()).movements).toHaveLength(1);
     expect((await stockHistoryGET(req("/api/admin/stock/history?location=../x&productId=a&size=M", "GET", undefined, { cookie: owner }))).status).toBe(422);
+  });
+});
+
+describe("stock transfers (INV-05)", () => {
+  it("401 / 403 / CSRF; request → dispatch → receive; stale step 409; audited; bad input 422", async () => {
+    expect((await transfersGET(req("/api/admin/transfers", "GET"))).status).toBe(401);
+    expect((await transfersPOST(req("/api/admin/transfers", "POST", {}))).status).toBe(401);
+    const support = await invite(`sup-trf-${ip}@example.test`, "support");
+    expect((await transfersGET(req("/api/admin/transfers", "GET", undefined, { cookie: support }))).status).toBe(403);
+    const catalog = await invite(`cat-trf-${ip}@example.test`, "catalog_editor");
+    expect((await transfersGET(req("/api/admin/transfers", "GET", undefined, { cookie: catalog }))).status).toBe(200);
+    expect((await transfersPOST(req("/api/admin/transfers", "POST", {}, { cookie: catalog }))).status).toBe(403);
+
+    const locs = (await (await locationsGET(req("/api/admin/locations", "GET", undefined, { cookie: owner }))).json()).locations as { id: string; code: string }[];
+    const wh = locs.find((l) => l.code === "WH-01")!;
+    const code = `TA${"ABCDEFGHIJ"[ip % 10]}-${String(ip % 100).padStart(2, "0")}`;
+    const draft = {
+      name: `Transfer API ${ip}`, type: "store", status: "active", region: "",
+      address: { line1: "Shop 3, Test Road", line2: "", landmark: "", city: "Pune", state: "Maharashtra", pincode: "411045" },
+      geo: null, phone: "", whatsapp: "", email: "", gstin: "", hours: Array.from({ length: 7 }, () => null), specialDays: [],
+      capabilities: { sellsInStore: true, fulfilsOnline: false, clickAndCollect: false, acceptsReturns: true },
+      safetyStock: 1, showOnLocator: false, description: "", amenities: [], reopensOn: "",
+    };
+    const store = (await (await locationsPOST(req("/api/admin/locations", "POST", { code, draft }, { cookie: owner }))).json()).location as { id: string };
+    const body = { fromId: wh.id, toId: store.id, lines: [{ productId: product.id, size, qty: 1 }], note: "API test" };
+    expect((await transfersPOST(req("/api/admin/transfers", "POST", body, { cookie: owner, headers: { origin: "https://evil.example" } }))).status).toBe(403);
+    expect((await transfersPOST(req("/api/admin/transfers", "POST", { ...body, toId: wh.id }, { cookie: owner }))).status).toBe(422);
+    expect((await transfersPOST(req("/api/admin/transfers", "POST", { ...body, status: "received" }, { cookie: owner }))).status).toBe(422);
+
+    const made = await transfersPOST(req("/api/admin/transfers", "POST", body, { cookie: owner }));
+    expect(made.status).toBe(201);
+    const t = (await made.json()).transfer as { id: string; version: number };
+    const sp = p({ id: t.id });
+    expect((await transferGET(req(`/api/admin/transfers/${t.id}`, "GET", undefined, { cookie: owner }), sp)).status).toBe(200);
+    expect((await transferGET(req("/api/admin/transfers/x", "GET", undefined, { cookie: owner }), p({ id: "x" }))).status).toBe(404);
+    expect((await transferPOST(req(`/api/admin/transfers/${t.id}`, "POST", { action: "teleport", version: 1 }, { cookie: owner }), sp)).status).toBe(422);
+    expect((await transferPOST(req(`/api/admin/transfers/${t.id}`, "POST", { action: "dispatch", version: 1, note: "" }, { cookie: catalog }), sp)).status).toBe(403);
+    expect((await transferPOST(req(`/api/admin/transfers/${t.id}`, "POST", { action: "dispatch", version: 1, note: "" }, { cookie: owner }), sp)).status).toBe(200);
+    expect((await transferPOST(req(`/api/admin/transfers/${t.id}`, "POST", { action: "dispatch", version: 1, note: "" }, { cookie: owner }), sp)).status).toBe(409);
+    expect((await transferPOST(req(`/api/admin/transfers/${t.id}`, "POST", { action: "receive", version: 2, received: [1], note: "" }, { cookie: owner }), sp)).status).toBe(200);
+    const actions = (await resolveAudit().list({ target: `transfer:${t.id}` })).map((a) => a.action);
+    expect(actions).toEqual(expect.arrayContaining(["transfer.request", "transfer.dispatch", "transfer.receive"]));
   });
 });
 

@@ -30,6 +30,7 @@ import { createMemoryCredentialStore } from "@/lib/auth/passwords";
 import { createMemorySubmissionStore } from "@/lib/submissions/store";
 import { createMemoryLocationStore } from "@/lib/locations/store";
 import { createMemoryStockLedger } from "@/lib/stock/ledger";
+import { createMemoryTransferStore } from "@/lib/stock/transfers";
 import { noMaintenance } from "./stores/maintenance";
 import { createMemoryCreditLedger } from "@/lib/wallet/store-credit";
 import { assertDestructiveAllowed, type DbConfig } from "./config";
@@ -71,6 +72,8 @@ export function testTargets(): Target[] {
       name: "memory",
       cfg: null,
       async setup() {
+        const commerce = createMockAdapter();
+        const stock = createMemoryStockLedger();
         return {
           locks: createKeyedLock(),
           ledger: createMemoryLedger(),
@@ -81,7 +84,7 @@ export function testTargets(): Target[] {
           credit: createMemoryCreditLedger(),
           loyalty: createMemoryLoyaltyStore(),
           giftCards: createMemoryGiftCardStore(),
-          commerce: createMockAdapter(),
+          commerce,
           returns: createMemoryReturnStore(),
           photos: createMemoryPhotoStore(),
           inbox: createMemoryInbox(),
@@ -102,7 +105,8 @@ export function testTargets(): Target[] {
           credentials: createMemoryCredentialStore(),
           submissions: createMemorySubmissionStore(),
           locations: createMemoryLocationStore(),
-          stock: createMemoryStockLedger(),
+          stock,
+          transfers: createMemoryTransferStore(stock, commerce.inventory),
           maintenance: noMaintenance,
         };
       },
@@ -152,6 +156,7 @@ export function testTargets(): Target[] {
           submissions: s.submissions,
           locations: s.locations,
           stock: s.stock,
+          transfers: s.transfers,
           maintenance: s.maintenance,
         };
       },
