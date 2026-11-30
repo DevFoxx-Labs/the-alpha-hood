@@ -43,7 +43,7 @@ The Alpha Hood is a mobile-first D2C store for men's streetwear and everyday wea
 | Repeat | 90-day repeat purchase | ≥ 25% |
 | CX | Ticket first response | < 2 h (business hours) |
 
-**Non-goals for v1:** marketplace sellers, international shipping, offline POS integration, native apps (phase 3), custom tailoring.
+**Non-goals for v1:** marketplace sellers, international shipping, offline POS integration (superseded 2026-11-30: the owner approved an in-app POS + stores — see `POS.md` and `OMNICHANNEL.md`; offline mode itself stays out of scope, POS-NFR-02), native apps (phase 3), custom tailoring.
 
 ## 3. Users & roles
 - **Shoppers:** Gen-Z/millennial men aged 18–35 in metros and tier-2/3 cities, mostly on Android over 4G, price-conscious and trend-driven, shopping from Instagram ads.

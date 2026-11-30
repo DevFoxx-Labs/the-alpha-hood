@@ -1,4 +1,5 @@
 import { resolveGiftCards } from "@/lib/giftcards/store";
+import { DEFAULT_WAREHOUSE_CODE } from "@/lib/locations/types";
 import { resolveCredit } from "@/lib/wallet/store-credit";
 import { holdTenders, NO_TENDERS, planTenders, releaseTenders, type TenderChoice, type TenderDeps } from "@/lib/wallet/tenders";
 import type { Attribution } from "@/lib/analytics/attribution";
@@ -246,6 +247,10 @@ export async function placeOrder(deps: CheckoutDeps, input: PlaceInput): Promise
     const byId = new Map(q.view.purchasable.map((l) => [l.id, l]));
     const now = input.now ?? new Date();
     const order = await deps.orders.create({
+      // HQ-01: a website order, sold online, shipped from the online warehouse.
+      channel: "web",
+      soldAt: null,
+      fulfilledFrom: DEFAULT_WAREHOUSE_CODE,
       customerId: customer.id,
       cartId: q.view.id,
       status: input.payment === "cod" || paidInFull ? "confirmed" : "pending_payment",

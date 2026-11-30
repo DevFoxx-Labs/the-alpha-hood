@@ -1,3 +1,4 @@
+import type { SalesChannel } from "@/lib/pricing/channel";
 import type { FigureLook } from "@/lib/cms/types";
 import type { Paise } from "@/lib/format";
 
@@ -9,6 +10,8 @@ import type { Paise } from "@/lib/format";
  */
 export interface Look {
   id: string;
+  /** Channels this offer runs on (POS.md SALE-03/04); absent = web and store. */
+  channels?: readonly SalesChannel[];
   title: string;
   percent: number;
   productIds: string[];

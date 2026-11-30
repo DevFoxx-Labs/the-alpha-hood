@@ -1,3 +1,4 @@
+import type { SalesChannel } from "@/lib/pricing/channel";
 import type { Paise } from "@/lib/format";
 import { rupees } from "@/lib/format";
 
@@ -8,6 +9,8 @@ import { rupees } from "@/lib/format";
  */
 export interface Coupon {
   code: string;
+  /** Channels this offer runs on (POS.md SALE-03/04); absent = web and store. */
+  channels?: readonly SalesChannel[];
   kind: "percent" | "flat";
   /** Percent (1–90) or flat amount in paise. */
   value: number;

@@ -1,4 +1,5 @@
 import { onDelivered } from "@/lib/loyalty/service";
+import { ONLINE_INVOICE_SERIES } from "./document-series";
 import { resolveLoyalty } from "@/lib/loyalty/store";
 import { queueRefund } from "@/lib/analytics/server";
 import { randomBytes } from "node:crypto";
@@ -82,7 +83,7 @@ export async function advanceFulfilment(deps: CheckoutDeps, orderNumber: string,
     if (to === "shipped") {
       tracking = await deps.shipping.createShipment(order.number);
       // GST invoice is issued at dispatch with a consecutive number in the financial year (CHK-10).
-      invoice ??= { number: await deps.orders.nextInvoiceNumber(financialYear(now)), issuedAt: at };
+      invoice ??= { number: await deps.orders.nextDocumentNumber(ONLINE_INVOICE_SERIES, financialYear(now)), issuedAt: at };
     }
     if (to === "rto") {
       await deps.customers.recordRto(order.customerId);

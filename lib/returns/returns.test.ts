@@ -9,6 +9,7 @@ import { MOCK_PRODUCTS } from "@/lib/commerce/mock/data";
 import { createKeyedLock } from "@/lib/concurrency/lock";
 import { createMemoryCustomerStore } from "@/lib/customers/store";
 import { advanceFulfilment, cancelOrder, financialYear, TRANSITIONS } from "@/lib/orders/lifecycle";
+import { fyCode } from "@/lib/orders/document-series";
 import { createMemoryOrderStore, orderPayable } from "@/lib/orders/store";
 import { createDemoGateway } from "@/lib/payments/gateway";
 import { createMockShipping } from "@/lib/shipping";
@@ -93,8 +94,8 @@ describe("ORD-01 fulfilment state machine", () => {
     const { deps, gateway } = setup();
     const a = await deliveredOrder(deps, gateway, "cod", undefined, "+919800000001");
     const b = await deliveredOrder(deps, gateway, "cod", undefined, "+919800000002");
-    expect(a.order.invoice!.number).toBe(`INV/${financialYear(T0)}/000001`);
-    expect(b.order.invoice!.number).toBe(`INV/${financialYear(T0)}/000002`);
+    expect(a.order.invoice!.number).toBe(`INV/${fyCode(financialYear(T0))}/000001`);
+    expect(b.order.invoice!.number).toBe(`INV/${fyCode(financialYear(T0))}/000002`);
     expect(a.order.timeline.map((t) => t.status)).toEqual(["placed", "confirmed", "packed", "shipped", "delivered"]);
     expect(a.order.tracking?.awb).toMatch(/^\d{12}$/);
     await expect(advanceFulfilment(deps, a.order.number, "packed", T0)).rejects.toMatchObject({ code: "invalid_transition" });

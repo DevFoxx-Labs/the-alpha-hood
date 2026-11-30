@@ -96,10 +96,11 @@ for (const target of testTargets()) {
     it("orders: webhook events processed once; invoice numbers gap-free and unique under concurrency", async () => {
       expect(await s.orders.markEvent("evt_contract_1")).toBe(true);
       expect(await s.orders.markEvent("evt_contract_1")).toBe(false);
-      const numbers = await Promise.all(Array.from({ length: 10 }, () => s.orders.nextInvoiceNumber("2099-00")));
+      const numbers = await Promise.all(Array.from({ length: 10 }, () => s.orders.nextDocumentNumber("INV", "2099-00")));
       expect(new Set(numbers).size).toBe(10);
       expect(numbers.map((n) => Number(n.split("/")[2])).sort((x, y) => x - y)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-      expect(numbers[0]).toMatch(/^INV\/2099-00\/\d{6}$/);
+      expect(numbers[0]).toMatch(/^INV\/9900\/\d{6}$/);
+      expect(numbers.every((n) => n.length <= 16)).toBe(true); // BILL-02 (CGST Rule 46(b))
     });
 
     it("inventory: the last unit can be held by exactly one checkout; commit, release, restock are idempotent", async () => {

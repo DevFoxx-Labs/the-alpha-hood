@@ -184,10 +184,14 @@
 - 🟠 Real gateway redirect will be an external URL — extend `safeRedirect` with the gateway host allow-list.
 - 🟡 Sentry reporting is built (server errors); it starts once the owner saves a DSN in Admin → Settings.
 
-- 🔴 **GST invoice number too long:** `lib/orders/store.ts` `nextInvoiceNumber` issues `INV/2026-27/000001`
-  (18 characters); CGST Rule 46(b) allows a consecutive serial of at most 16. Fix: a shorter format such as
-  `INV/2627/000001` (15), shared with the POS document series (POS.md BILL-02), update `lib/returns/returns.test.ts`.
-  CA to confirm before the first real invoice.
+- 🟠 **GST document numbers: CA to confirm the format** before the first real invoice. Fixed 2026-11-30 (BILL-02):
+  every series is `{PREFIX}/{FY}/{SEQ}` within 16 characters (`INV/2627/000001`, `CN/…`, later `MUM1/…` per store),
+  `lib/orders/document-series.ts`. Invoices already issued in a dev / test database keep their old 18-character
+  numbers (no production invoices exist yet).
+- 🟡 POS store roles (`lib/pos/permissions.ts`) exist as a model only: no `store_staff` table, PIN sign-in or
+  `/api/pos/*` yet (POS-M1). Discount limits are proposals (owner to set, POS.md §13 Q7).
+- 🟡 Promotions can be limited to a channel (`channels: ["web"] | ["pos"]`) in code, but Admin → Promotions has no
+  field for it yet (add with POS-M2 store-only offers).
 
 ## Product codes & barcodes (planned — `docs/alpha-hood-store-kit/BARCODES.md`, 2026-11-30)
 - 🟠 Size SKUs are optional and mostly empty; code uniqueness is checked only in app code (`assertUniqueCodes`), not

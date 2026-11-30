@@ -4,6 +4,7 @@ import { automaticUnitDiscount, PREPAID_OFFER, type AutomaticDiscount, AUTOMATIC
 import { applyCombos, COMBOS, type Combo, type ComboApplication, type ComboResult } from "@/lib/promotions/combos";
 import { evaluateCoupon, type Coupon } from "@/lib/promotions/coupons";
 import { applyLooks, type Look, type LookApplication, LOOKS } from "@/lib/promotions/looks";
+import { forChannel, type SalesChannel } from "./channel";
 import { type GstClass, gstClassFor, hsnFor, inclusiveTax, isIntraState, rateFor, splitTax } from "./gst";
 
 /**
@@ -11,7 +12,8 @@ import { type GstClass, gstClassFor, hsnFor, inclusiveTax, isIntraState, rateFor
  * placement and the payment amount all call this on the server with catalogue prices — never client values.
  *
  * Order of operations: catalogue price → automatic discount → combos → Shop-the-Look → coupon → prepaid offer → shipping,
- * express and COD fees. Free shipping is judged on the goods value after combos and coupon (before the
+ * express and COD fees. Channel "pos" (a store counter, POS.md SALE-03): only offers that run on "pos", no prepaid
+ * offer / shipping / express / COD fee, and GST in the store's state (storeState). Free shipping is judged on the goods value after combos and coupon (before the
  * prepaid offer, so choosing UPI never adds a shipping fee).
  */
 export const SHIPPING_FEE: Paise = STORE_CONFIG.shippingFee;
@@ -35,6 +37,10 @@ export interface PricingLineInput {
 }
 
 export interface PricingInput {
+  /** Absent = "web" (every existing caller). */
+  channel?: SalesChannel;
+  /** Channel "pos": the store's state = place of supply (over-the-counter sale). Required for pos. */
+  storeState?: string | null;
   lines: PricingLineInput[];
   coupon?: Coupon | null;
   payment?: PaymentMethod | null;
@@ -100,24 +106,31 @@ function assertLine(l: PricingLineInput) {
 export function priceCart(input: PricingInput): PriceBreakdown {
   const now = input.now ?? new Date();
   input.lines.forEach(assertLine);
+  const channel: SalesChannel = input.channel ?? "web";
+  const pos = channel === "pos";
+  if (pos && !input.storeState) throw new Error("A store sale needs the store's state");
+  const automatic = forChannel(input.rules?.automatic ?? AUTOMATIC_DISCOUNTS, channel);
+  const combos = forChannel(input.rules?.combos ?? COMBOS, channel);
+  const looks = forChannel(input.rules?.looks ?? LOOKS, channel);
+  const coupon = input.coupon && forChannel([input.coupon], channel).length ? input.coupon : null;
 
   // 1. Automatic discounts per unit.
   const base = input.lines.map((l) => {
-    const auto = automaticUnitDiscount(l.unitPrice, l.category, now, input.rules?.automatic ?? AUTOMATIC_DISCOUNTS);
+    const auto = automaticUnitDiscount(l.unitPrice, l.category, now, automatic);
     return { ...l, effectiveUnit: l.unitPrice - auto.discount, autoTotal: auto.discount * l.quantity };
   });
 
   // 2. Combos on the post-automatic unit price.
   const combo = applyCombos(
     base.map((l) => ({ lineId: l.lineId, unitPrice: l.effectiveUnit, quantity: l.quantity, category: l.category, subcategory: l.subcategory })),
-    input.rules?.combos ?? COMBOS,
+    combos,
     now,
   );
   // 2b. Shop the Look (PROMO-05): one unit of each item of a complete look, on units not used by a combo.
   const look = applyLooks(
     base.map((l) => ({ lineId: l.lineId, productId: l.productId, unitPrice: l.effectiveUnit, quantity: l.quantity, bundledUnits: combo.lineBundledUnits.get(l.lineId) ?? 0 })),
     now,
-    input.rules?.looks ?? LOOKS,
+    looks,
   );
   const afterCombo = base.map((l) => ({
     ...l,
@@ -125,11 +138,13 @@ export function priceCart(input: PricingInput): PriceBreakdown {
   }));
 
   // 3. Coupon.
-  const payment = input.payment ?? null;
-  let couponInfo: PriceBreakdown["coupon"] = null;
+  // A store sale has no online payment step: coupons judge it as prepaid; COD and the prepaid offer don't exist.
+  const payment = pos ? null : (input.payment ?? null);
+  let couponInfo: PriceBreakdown["coupon"] =
+    input.coupon && !coupon ? { code: input.coupon.code, ok: false, discount: 0, reason: pos ? "This coupon is for online orders only." : "This coupon is for in-store purchases only." } : null;
   let couponAlloc = new Map<string, Paise>();
-  if (input.coupon) {
-    const ev = evaluateCoupon(input.coupon, {
+  if (coupon) {
+    const ev = evaluateCoupon(coupon, {
       lines: afterCombo.map((l) => ({
         lineId: l.lineId,
         category: l.category,
@@ -137,17 +152,17 @@ export function priceCart(input: PricingInput): PriceBreakdown {
         // Combo and look units are already discounted: "no stacking" coupons skip them.
         nonComboValue: Math.max(0, l.quantity - (combo.lineBundledUnits.get(l.lineId) ?? 0) - (look.lookUnits.get(l.lineId) ?? 0)) * l.effectiveUnit,
       })),
-      payment: payment === null ? null : payment === "cod" ? "cod" : "prepaid",
+      payment: pos ? "prepaid" : payment === null ? null : payment === "cod" ? "cod" : "prepaid",
       customer: input.customer
-        ? { orderCount: input.customer.orderCount, uses: input.customer.couponUses[input.coupon.code] ?? 0 }
+        ? { orderCount: input.customer.orderCount, uses: input.customer.couponUses[coupon.code] ?? 0 }
         : null,
       now,
     });
     if (ev.ok) {
       couponAlloc = ev.allocations;
-      couponInfo = { code: input.coupon.code, ok: true, discount: ev.discount, provisional: ev.provisional };
+      couponInfo = { code: coupon.code, ok: true, discount: ev.discount, provisional: ev.provisional };
     } else {
-      couponInfo = { code: input.coupon.code, ok: false, discount: 0, reason: ev.reason };
+      couponInfo = { code: coupon.code, ok: false, discount: 0, reason: ev.reason };
     }
   }
 
@@ -168,7 +183,7 @@ export function priceCart(input: PricingInput): PriceBreakdown {
   }
 
   // 5. Lines with GST.
-  const intra = isIntraState(input.shipState);
+  const intra = pos ? true : isIntraState(input.shipState);
   const gst = { cgst: 0, sgst: 0, igst: 0, total: 0 };
   const lines: PricedLine[] = afterCoupon.map((l) => {
     const net = l.value - (prepaidAlloc.get(l.lineId) ?? 0);
@@ -201,9 +216,9 @@ export function priceCart(input: PricingInput): PriceBreakdown {
   const sellingTotal = input.lines.reduce((n, l) => n + l.unitPrice * l.quantity, 0);
   const goodsTotal = lines.reduce((n, l) => n + l.net, 0);
   const hasItems = lines.length > 0;
-  const shipping = !hasItems || goodsBeforePrepaid >= STORE_CONFIG.freeShippingThreshold ? 0 : SHIPPING_FEE;
-  const expressFee = hasItems && input.speed === "express" && input.expressFee ? input.expressFee : 0;
-  const codFee = hasItems && payment === "cod" ? COD_FEE : 0;
+  const shipping = pos || !hasItems || goodsBeforePrepaid >= STORE_CONFIG.freeShippingThreshold ? 0 : SHIPPING_FEE;
+  const expressFee = !pos && hasItems && input.speed === "express" && input.expressFee ? input.expressFee : 0;
+  const codFee = !pos && hasItems && payment === "cod" ? COD_FEE : 0;
   const sum = (k: keyof Pick<PricedLine, "automaticDiscount" | "comboDiscount" | "lookDiscount" | "couponDiscount">) => lines.reduce((n, l) => n + l[k], 0);
 
   const breakdown: PriceBreakdown = {
@@ -228,7 +243,7 @@ export function priceCart(input: PricingInput): PriceBreakdown {
     looks: look.applications,
     comboProgress: combo.progress,
     coupon: couponInfo,
-    freeShippingRemaining: hasItems ? Math.max(0, STORE_CONFIG.freeShippingThreshold - goodsBeforePrepaid) : STORE_CONFIG.freeShippingThreshold,
+    freeShippingRemaining: pos ? 0 : hasItems ? Math.max(0, STORE_CONFIG.freeShippingThreshold - goodsBeforePrepaid) : STORE_CONFIG.freeShippingThreshold,
   };
   breakdown.savings =
     breakdown.saleDiscount + breakdown.automaticDiscount + breakdown.comboDiscount + breakdown.lookDiscount + breakdown.couponDiscount + breakdown.prepaidDiscount;

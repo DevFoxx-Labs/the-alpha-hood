@@ -53,6 +53,7 @@ export function splitTax(tax: Paise, intraState: boolean) {
   return { cgst, sgst: tax - cgst, igst: 0 };
 }
 
-export function isIntraState(shipState: string | null | undefined): boolean {
-  return !!shipState && shipState.toLowerCase() === GST_CONFIG.warehouseState.toLowerCase();
+/** Same state as the seller (the warehouse for online orders; the store for a counter sale) → CGST + SGST. */
+export function isIntraState(shipState: string | null | undefined, sellerState: string = GST_CONFIG.warehouseState): boolean {
+  return !!shipState && shipState.toLowerCase() === sellerState.toLowerCase();
 }

@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { formatDocumentNumber, seriesCounter } from "@/lib/orders/document-series";
 import { type Order, orderNumber, type OrderStatus, type OrderStore } from "@/lib/orders/store";
 import { isMongoDuplicate, type MongoConn } from "../mongo";
 import type { Primitives } from "../primitives";
@@ -80,9 +81,10 @@ export function createSqlOrderStore(db: SqlDb, p: Primitives): OrderStore {
     listByStatus: (status) => list((b) => b.where("status", "=", status).orderBy("created_at")),
     listByCustomer: (customerId) => list((b) => b.where("customer_id", "=", customerId).orderBy("created_at", "desc")),
     listRecent: (limit) => list((b) => b.orderBy("created_at", "desc").limit(Math.max(1, Math.min(limit, 5000)))),
-    async nextInvoiceNumber(fy) {
-      const n = await p.next(`invoice:${fy}`);
-      return `INV/${fy}/${String(n).padStart(6, "0")}`;
+    async nextDocumentNumber(prefix, fy) {
+      // Validates prefix + year before taking a number, so a bad call never burns one.
+      const counter = seriesCounter(prefix, fy);
+      return formatDocumentNumber(prefix, fy, await p.next(counter));
     },
     transition: (number, from, to, patch) => mutate(number, from, to, patch),
     update: (number, patch) => mutate(number, null, null, patch),
@@ -159,9 +161,10 @@ export function createMongoOrderStore(conn: Promise<MongoConn>, p: Primitives): 
     async listRecent(limit) {
       return (await (await col()).find().sort({ createdAt: -1 }).limit(Math.max(1, Math.min(limit, 5000))).toArray()).map((d) => strip(d)!);
     },
-    async nextInvoiceNumber(fy) {
-      const n = await p.next(`invoice:${fy}`);
-      return `INV/${fy}/${String(n).padStart(6, "0")}`;
+    async nextDocumentNumber(prefix, fy) {
+      // Validates prefix + year before taking a number, so a bad call never burns one.
+      const counter = seriesCounter(prefix, fy);
+      return formatDocumentNumber(prefix, fy, await p.next(counter));
     },
     transition: (number, from, to, patch) => mutate(number, from, to, patch),
     update: (number, patch) => mutate(number, null, null, patch),

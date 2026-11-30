@@ -1,5 +1,57 @@
 # Change log
 
+## 2026-11-30 — POS-M0 foundations: GST document series, sales channel, POS roles (BILL-02, SALE-03/04, HQ-01, POS §1)
+
+**Asked for:** start POS-M0.
+
+- **BILL-02 GST document series** (`lib/orders/document-series.ts`; fixes the 🔴 known gap):
+  - One format for every series, `{PREFIX}/{FY}/{SEQ}`, at most 16 characters (CGST Rule 46(b)). Examples:
+    `INV/2627/000001` (online invoices), `CN/…` (credit notes), and later a store prefix like `MUM1/…`.
+  - `OrderStore.nextInvoiceNumber(fy)` is replaced by `nextDocumentNumber(prefix, fy)` in memory, MySQL / PostgreSQL
+    and MongoDB.
+  - Counters are named `doc:{PREFIX}:{FY}`, using the existing atomic, gap-free counter.
+  - Prefix and year are validated before a number is taken, so a bad call never uses up a number.
+  - Dispatch now issues `INV/2627/…`. Old dev/test numbers keep their format. CA to confirm.
+- **Sales channel in the ONE price engine** (`lib/pricing/channel.ts`, `price-cart.ts`):
+  - `channel: "web" | "pos"`. When it's absent the channel is web, so every current caller and result is unchanged
+    (tested).
+  - `pos` (store sale):
+    - no shipping, COD fee, express or prepaid offer;
+    - place of supply = `storeState`, which is required, so always CGST + SGST;
+    - coupons are judged as prepaid.
+  - Coupons, automatic discounts, combos and looks take an optional `channels` field; absent = both channels. A coupon
+    used on the wrong channel says so ("for online orders only" / "for in-store purchases only").
+  - `isIntraState` takes the seller's state, defaulting to the warehouse state.
+- **HQ-01 order fields:**
+  - Optional `channel`, `soldAt` and `fulfilledFrom` on `Order`. They live in the JSON doc, so no migration is needed.
+  - New web orders store `web` / null / `WH-01`.
+  - `orderChannel()` is the one reader; older orders read as web from WH-01.
+- **POS roles** (`lib/pos/permissions.ts`, POS.md §1):
+  - Roles: `pos_associate`, `pos_cashier`, `store_lead`, with `pos.*` permissions.
+  - **Store-scoped:** `posCan(assignments, storeCode, permission)`.
+  - Discount limits in basis points (proposal: cashier 0 %, lead 10 %).
+  - `discountNeedsApproval` fails closed on bad input.
+  - `canApprove` refuses self-approval.
+  - Kept apart from the admin roles; the PIN sign-in and `store_staff` table come in POS-M1.
+- **Docs:**
+  - PRD §2 non-goal amended (the in-app POS is approved; offline mode stays out).
+  - POS.md status set to approved, with the §13 answers, assumptions and open questions.
+  - Known gaps updated.
+- **Barcodes (STK-02)** are not in this step: they follow `BARCODES.md` CODE-M0, which needs the owner's answers to its
+  §12 Q1–3.
+- **Threat model:**
+
+  | Abuse case | Defence | Layer |
+  |---|---|---|
+  | Store A staff acting at store B | `posCan` store scope | prevent; test |
+  | Discount above the limit without approval | Bad input → approval | prevent; test |
+  | Self-approval | `canApprove` | prevent; test |
+  | Web-only coupon used in store (and the reverse) | Channel filter | prevent; test |
+  | Client-chosen tax split | `pos` is always intra-state from the store's state, never a client value | prevent; test |
+  | Invoice number over 16 characters or with gaps | One formatter + atomic counter | prevent; test |
+
+- **Verified:** see the next lines.
+
 ## 2026-11-30 — INV-05: stock transfers between locations
 
 **Asked for:** start transfers (INV-05).

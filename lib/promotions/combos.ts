@@ -1,3 +1,4 @@
+import type { SalesChannel } from "@/lib/pricing/channel";
 import { rupees, type Paise } from "@/lib/format";
 
 /**
@@ -7,6 +8,8 @@ import { rupees, type Paise } from "@/lib/format";
  */
 export interface Combo {
   id: string;
+  /** Channels this offer runs on (POS.md SALE-03/04); absent = web and store. */
+  channels?: readonly SalesChannel[];
   title: string;
   /** Units per bundle. */
   size: number;

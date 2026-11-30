@@ -5,6 +5,9 @@ import type { Paise } from "@/lib/format";
 import { dbStores } from "@/lib/db";
 import { BackendUnavailableError, devSingleton, type Env, mockDataAllowed } from "@/lib/mock-guard";
 import type { PaymentMethod, PriceBreakdown } from "@/lib/pricing/price-cart";
+import { formatDocumentNumber, seriesCounter } from "./document-series";
+import type { SalesChannel } from "@/lib/pricing/channel";
+import { DEFAULT_WAREHOUSE_CODE } from "@/lib/locations/types";
 
 /**
  * Orders (CHK-09, ORD-01 statuses start here). In-memory for dev/preview; the platform / database replaces it.
@@ -111,6 +114,21 @@ export interface Order {
   payable?: Paise;
   /** Tender hold state: debited at placement, released if the payment fails / expires or the order is cancelled. */
   tenderHold?: { seq: number; held: boolean } | null;
+  /**
+   * HQ-01 (OMNICHANNEL.md): where the sale happened and where it ships from. Absent on orders placed before
+   * 2026-11-30 = a web order shipped from WH-01 (read through `orderChannel()`, never directly).
+   * - `channel`: "web" (website) | "pos" (store counter; POS-M1).
+   * - `soldAt`: location code of the store that sold it (null for web; set for POS and endless-aisle sales).
+   * - `fulfilledFrom`: location code whose stock it uses (WH-01 today).
+   */
+  channel?: SalesChannel;
+  soldAt?: string | null;
+  fulfilledFrom?: string | null;
+}
+
+/** HQ-01: the channel fields with the defaults for older orders — the one reader for reports and the POS. */
+export function orderChannel(o: Pick<Order, "channel" | "soldAt" | "fulfilledFrom">): { channel: SalesChannel; soldAt: string | null; fulfilledFrom: string } {
+  return { channel: o.channel ?? "web", soldAt: o.soldAt ?? null, fulfilledFrom: o.fulfilledFrom ?? DEFAULT_WAREHOUSE_CODE };
 }
 
 export interface OrderTenders {
@@ -136,8 +154,12 @@ export interface OrderStore {
   listByCustomer(customerId: string): Promise<Order[]>;
   /** Recent orders for dev tools. */
   listRecent(limit: number): Promise<Order[]>;
-  /** Next invoice number in the financial year's gap-free series (GST: unique and consecutive). */
-  nextInvoiceNumber(financialYear: string): Promise<string>;
+  /**
+   * Next number in a gap-free GST document series (BILL-02, `lib/orders/document-series.ts`): online invoices
+   * (`INV`), credit notes (`CN`), later each store's POS bills. Unique and consecutive per prefix + financial year,
+   * at most 16 characters.
+   */
+  nextDocumentNumber(prefix: string, financialYear: string): Promise<string>;
   /** Conditional update: applies only if the current status is in `from`. Returns the order or null. */
   transition(number: string, from: OrderStatus[], to: OrderStatus, patch?: (o: Order) => void): Promise<Order | null>;
   update(number: string, patch: (o: Order) => void): Promise<Order | null>;
@@ -156,7 +178,7 @@ export function createMemoryOrderStore(): OrderStore {
   const idem = new Map<string, string>();
   const payments = new Map<string, string>();
   const events = new Set<string>();
-  const invoiceSeq = new Map<string, number>();
+  const docSeq = new Map<string, number>();
   const clone = (o: Order): Order => structuredClone(o);
 
   return {
@@ -195,10 +217,11 @@ export function createMemoryOrderStore(): OrderStore {
     async listRecent(limit) {
       return [...orders.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit).map(clone);
     },
-    async nextInvoiceNumber(fy) {
-      const n = (invoiceSeq.get(fy) ?? 0) + 1;
-      invoiceSeq.set(fy, n);
-      return `INV/${fy}/${String(n).padStart(6, "0")}`;
+    async nextDocumentNumber(prefix, fy) {
+      const key = seriesCounter(prefix, fy);
+      const n = (docSeq.get(key) ?? 0) + 1;
+      docSeq.set(key, n);
+      return formatDocumentNumber(prefix, fy, n);
     },
     async transition(number, from, to, patch) {
       const o = orders.get(number);
@@ -242,7 +265,7 @@ export function resolveOrders(env: Env = process.env): OrderStore {
     listByStatus: fail,
     listByCustomer: fail,
     listRecent: fail,
-    nextInvoiceNumber: fail,
+    nextDocumentNumber: fail,
     transition: fail,
     update: fail,
     markEvent: fail,
