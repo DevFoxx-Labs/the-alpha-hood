@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { assignCodes, type AssignInput, SkuLockedError, SkuTakenError } from "@/lib/codes/assign";
 import { ATTRIBUTE_VALUES, COLOUR_FAMILIES, SIZE_ORDER } from "@/lib/catalog/attributes";
 import type { GarmentKind, Product, ProductAttributes, SizeChartKind } from "@/lib/commerce/types";
 import { GST_CONFIG, type GstClass } from "@/lib/pricing/gst";
@@ -41,7 +42,7 @@ export const MAX_PRICE = 10_000_000; // ₹1,00,000 in paise
 
 export class CatalogAdminError extends Error {
   constructor(
-    public readonly code: "catalog_readonly" | "not_found" | "version_conflict" | "conflict",
+    public readonly code: "catalog_readonly" | "not_found" | "version_conflict" | "conflict" | "sku_locked",
     message: string,
     public readonly status: number,
   ) {
@@ -136,8 +137,9 @@ export function parseProductInput(body: unknown, docs: CatalogDocs | null): Prod
 
   const handle = b.handle === undefined || b.handle === "" ? slugify(title) : typeof b.handle === "string" ? b.handle : "";
   if (!HANDLE_RE.test(handle)) throw new ValidationError("URL handle: lower-case letters, digits and dashes only.");
+  // CODE-02: blank = the server generates it (lib/codes/assign.ts); a typed SKU must match the format.
   const sku = typeof b.sku === "string" ? b.sku.trim().toUpperCase() : "";
-  if (!SKU_RE.test(sku)) throw new ValidationError("SKU: 3–40 capital letters, digits and dashes.");
+  if (sku !== "" && !SKU_RE.test(sku)) throw new ValidationError("SKU: 3–40 capital letters, digits and dashes (or leave it blank to generate one).");
 
   const tree = docs?.tree ?? [];
   const cat = tree.find((c) => c.handle === b.category);
@@ -309,6 +311,17 @@ export function assertUniqueCodes(records: Pick<ProductRecord, "id" | "sku" | "s
   }
 }
 
+/** CODE-02/03 through the one service; maps its errors to admin errors (422 locked, 409 taken). */
+export async function withCodes(deps: Pick<CatalogAdminDeps, "store">, items: AssignInput[], catalogue: ProductRecord[]): Promise<ProductRecord[]> {
+  try {
+    return await assignCodes(deps.store, items, catalogue);
+  } catch (e) {
+    if (e instanceof SkuLockedError) throw new CatalogAdminError("sku_locked", e.message, 422);
+    if (e instanceof SkuTakenError) throw new CatalogAdminError("conflict", e.message, 409);
+    throw e;
+  }
+}
+
 export interface CatalogAdminDeps {
   store: CatalogStore;
   /** Product photos; when absent, products can't reference uploaded photos. */
@@ -402,8 +415,9 @@ export async function createProduct(deps: CatalogAdminDeps, body: unknown, now =
     if (!exists) throw new ValidationError("That style doesn't exist.");
     styleId = input.styleId;
   }
-  const record = apply(input, { id: `prd_${randomBytes(10).toString("hex")}`, styleId, createdAt: now.toISOString(), popularity: 0, version: 1, sizes: [] }, now);
-  assertUniqueCodes([...(await deps.store.listRecords()), record]);
+  const all = await deps.store.listRecords();
+  const [record] = await withCodes(deps, [{ record: apply(input, { id: `prd_${randomBytes(10).toString("hex")}`, styleId, createdAt: now.toISOString(), popularity: 0, version: 1, sizes: [] }, now), previous: null }], all);
+  assertUniqueCodes([...all, record]);
   await deps.store.insert(record).catch(conflict);
   deps.invalidate();
   return record;
@@ -418,8 +432,9 @@ export async function updateProduct(deps: CatalogAdminDeps, id: string, body: un
   const input = parseProductInput(b, await deps.store.getDocs());
   await checkPhotos(deps, input);
   // The style can't be moved on edit (it would silently change another product's colour swatches).
-  const next = apply(input, { ...current, version: version + 1 }, now);
-  assertUniqueCodes([...(await deps.store.listRecords()).filter((r) => r.id !== id), next]);
+  const all = await deps.store.listRecords();
+  const [next] = await withCodes(deps, [{ record: apply(input, { ...current, version: version + 1 }, now), previous: current }], all);
+  assertUniqueCodes([...all.filter((r) => r.id !== id), next]);
   const ok = await deps.store.replace(next, version).catch(conflict);
   if (!ok) throw new CatalogAdminError("version_conflict", "Someone else changed this product. Reload to see their changes.", 409);
   deps.invalidate();

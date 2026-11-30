@@ -436,7 +436,20 @@ export interface StockTransfersTable {
   updated_at: Date;
 }
 
+/** CODE-11: every colour SKU / size SKU / GTIN → its product. PK = code (never reused: rows are retired, not deleted). */
+export interface ProductCodesTable {
+  code: string;
+  kind: string;
+  product_id: string;
+  size: string | null;
+  status: string;
+  locked_at: Date | null;
+  created_at: Date;
+  updated_at: Date;
+}
+
 export interface Database {
+  product_codes: ProductCodesTable;
   stock_transfers: StockTransfersTable;
   stock_levels: StockLevelsTable;
   stock_movements: StockMovementsTable;

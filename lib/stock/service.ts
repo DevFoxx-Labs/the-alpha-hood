@@ -1,5 +1,5 @@
 import type { CommerceAdapter, Product } from "@/lib/commerce/types";
-import type { LocationStore } from "@/lib/locations/store";
+import { listLocations, type LocationStore } from "@/lib/locations/store";
 import { DEFAULT_WAREHOUSE_CODE, type Location } from "@/lib/locations/types";
 import { MANUAL_REASONS, type ManualReason, type StockLedger, type StockMove, StockError } from "./ledger";
 import { inTransitByLocation, type TransferStore } from "./transfers";
@@ -56,7 +56,8 @@ async function allProducts(commerce: CommerceAdapter): Promise<Product[]> {
 /** Locations shown as columns: the warehouse first, then the rest by code; closed ones only if they still hold stock. */
 export async function stockMatrix(deps: StockDeps, q: { search?: string; location?: string; lowOnly?: boolean } = {}): Promise<{ locations: MatrixLocation[]; rows: MatrixRow[]; total: number }> {
   const [locs, products, snap, levels, transit] = await Promise.all([
-    deps.locations.list(),
+    // The online warehouse always exists here (a fresh install may not have opened Stores & locations yet).
+    listLocations(deps.locations),
     allProducts(deps.commerce),
     deps.commerce.inventory.snapshot(),
     deps.ledger.levels(),

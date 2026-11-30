@@ -1,5 +1,8 @@
 import { type CatalogDocs, CatalogConflictError, type CatalogStore, type ProductRecord, skuKey } from "@/lib/catalog/store";
 import { DEFAULT_WAREHOUSE_CODE } from "@/lib/locations/types";
+import { planCodeSync, type ProductCode, recordCodes } from "@/lib/codes/format";
+import type { ClientSession } from "mongodb";
+import type { Primitives } from "../primitives";
 import { type ReviewStore, roundAverage } from "@/lib/reviews/store";
 import type { Review } from "@/lib/reviews/types";
 import { isMongoDuplicate, type MongoConn, mongoTx } from "../mongo";
@@ -20,8 +23,25 @@ class StaleWrite extends Error {}
 
 // ── SQL ──────────────────────────────────────────────────────────────────────────────────────────
 
-export function createSqlCatalogStore(db: SqlDb): CatalogStore {
+export function createSqlCatalogStore(db: SqlDb, p: Primitives): CatalogStore {
   const read = (doc: unknown) => fromJson<ProductRecord>(doc, null as unknown as ProductRecord);
+  type CodeRow = { code: string; kind: string; product_id: string; size: string | null; status: string };
+  const codeView = (c: CodeRow): ProductCode => ({ code: c.code, kind: c.kind as ProductCode["kind"], productId: c.product_id, size: c.size, status: c.status as ProductCode["status"] });
+
+  /** CODE-11: brings the code index in line with a written record — inside the caller's transaction. */
+  async function syncCodes(trx: SqlDb, r: ProductRecord) {
+    const wanted = recordCodes(r);
+    const existing = (await trx.selectFrom("product_codes").selectAll().where("product_id", "=", r.id).forUpdate().execute()).map(codeView);
+    const others = wanted.length
+      ? (await trx.selectFrom("product_codes").selectAll().where("code", "in", wanted.map((w) => w.code)).where("product_id", "!=", r.id).execute()).map(codeView)
+      : [];
+    const plan = planCodeSync(wanted, existing, others);
+    if (plan.conflict) throw new CatalogConflictError("sku");
+    const now = new Date();
+    for (const c of plan.insert) await trx.insertInto("product_codes").values({ code: c.code, kind: c.kind, product_id: c.productId, size: c.size, status: c.status, locked_at: null, created_at: now, updated_at: now }).execute();
+    for (const c of plan.update) await trx.updateTable("product_codes").set({ kind: c.kind, size: c.size, status: c.status, updated_at: now }).where("code", "=", c.code).where("product_id", "=", r.id).execute();
+    if (plan.retire.length) await trx.updateTable("product_codes").set({ status: "retired", updated_at: now }).where("code", "in", plan.retire).where("product_id", "=", r.id).execute();
+  }
   const row = (r: ProductRecord) => ({
     id: r.id,
     handle: r.handle,
@@ -38,7 +58,11 @@ export function createSqlCatalogStore(db: SqlDb): CatalogStore {
     const h = await db.selectFrom("products").select("id").where("handle", "=", r.handle).where("id", "!=", r.id).executeTakeFirst();
     if (h) return new CatalogConflictError("handle");
     const s = await db.selectFrom("products").select("id").where("sku", "=", r.sku).where("id", "!=", r.id).executeTakeFirst();
-    return new CatalogConflictError(s ? "sku" : "id");
+    if (s) return new CatalogConflictError("sku");
+    // A code race: another product took one of this record's codes first (PRIMARY KEY on product_codes.code).
+    const codes = recordCodes(r).map((c) => c.code);
+    const c = codes.length ? await db.selectFrom("product_codes").select("code").where("code", "in", codes).where("product_id", "!=", r.id).executeTakeFirst() : undefined;
+    return new CatalogConflictError(c ? "sku" : "id");
   }
   return {
     async listRecords() {
@@ -50,17 +74,26 @@ export function createSqlCatalogStore(db: SqlDb): CatalogStore {
     },
     async insert(r) {
       try {
-        await db.insertInto("products").values(row(r)).execute();
+        await sqlTx(db, async (trx) => {
+          await trx.insertInto("products").values(row(r)).execute();
+          await syncCodes(trx, r);
+        });
       } catch (e) {
+        if (e instanceof CatalogConflictError) throw e;
         if (isUniqueViolation(e)) throw await conflictField(r);
         throw e;
       }
     },
     async replace(r, expectedVersion) {
       try {
-        const res = await db.updateTable("products").set(row(r)).where("id", "=", r.id).where("version", "=", expectedVersion).executeTakeFirst();
-        return Number(res.numUpdatedRows) === 1;
+        return await sqlTx(db, async (trx) => {
+          const res = await trx.updateTable("products").set(row(r)).where("id", "=", r.id).where("version", "=", expectedVersion).executeTakeFirst();
+          if (Number(res.numUpdatedRows) !== 1) return false;
+          await syncCodes(trx, r);
+          return true;
+        });
       } catch (e) {
+        if (e instanceof CatalogConflictError) throw e;
         if (isUniqueViolation(e)) throw await conflictField(r);
         throw e;
       }
@@ -105,10 +138,12 @@ export function createSqlCatalogStore(db: SqlDb): CatalogStore {
             if (Number(res.numUpdatedRows) !== 1) throw new StaleWrite();
           }
           for (const r of inserts) await trx.insertInto("products").values(row(r)).execute();
+          for (const r of [...replaces.map((x) => x.record), ...inserts]) await syncCodes(trx, r);
         });
         return true;
       } catch (e) {
         if (e instanceof StaleWrite) return false;
+        if (e instanceof CatalogConflictError) throw e;
         if (isUniqueViolation(e)) {
           for (const r of [...inserts, ...replaces.map((x) => x.record)]) {
             const c = await conflictField(r);
@@ -118,6 +153,13 @@ export function createSqlCatalogStore(db: SqlDb): CatalogStore {
         }
         throw e;
       }
+    },
+    async findCode(code) {
+      const c = await db.selectFrom("product_codes").selectAll().where("code", "=", code.trim().toUpperCase()).executeTakeFirst();
+      return c ? codeView(c) : null;
+    },
+    async nextStyleNumber() {
+      return p.next("code:style");
     },
   };
 }
@@ -195,8 +237,24 @@ export function createSqlReviewStore(db: SqlDb): ReviewStore {
 
 type ProductDoc = ProductRecord & { _id: string };
 
-export function createMongoCatalogStore(conn: Promise<MongoConn>): CatalogStore {
+export function createMongoCatalogStore(conn: Promise<MongoConn>, p: Primitives): CatalogStore {
   const col = async () => (await conn).db.collection<ProductDoc>("products");
+  type CodeDoc = { _id: string; kind: ProductCode["kind"]; productId: string; size: string | null; status: ProductCode["status"]; lockedAt: Date | null; createdAt: Date; updatedAt: Date };
+  const codeView = (d: CodeDoc): ProductCode => ({ code: d._id, kind: d.kind, productId: d.productId, size: d.size, status: d.status });
+
+  /** CODE-11: brings the code index in line with a written record — inside the caller's session transaction. */
+  async function syncCodes(c: MongoConn, session: ClientSession, r: ProductRecord) {
+    const codes = c.db.collection<CodeDoc>("product_codes");
+    const wanted = recordCodes(r);
+    const existing = (await codes.find({ productId: r.id }, { session }).toArray()).map(codeView);
+    const others = (await codes.find({ _id: { $in: wanted.map((w) => w.code) }, productId: { $ne: r.id } }, { session }).toArray()).map(codeView);
+    const plan = planCodeSync(wanted, existing, others);
+    if (plan.conflict) throw new CatalogConflictError("sku");
+    const now = new Date();
+    for (const x of plan.insert) await codes.insertOne({ _id: x.code, kind: x.kind, productId: x.productId, size: x.size, status: x.status, lockedAt: null, createdAt: now, updatedAt: now }, { session });
+    for (const x of plan.update) await codes.updateOne({ _id: x.code, productId: r.id }, { $set: { kind: x.kind, size: x.size, status: x.status, updatedAt: now } }, { session });
+    if (plan.retire.length) await codes.updateMany({ _id: { $in: plan.retire }, productId: r.id }, { $set: { status: "retired", updatedAt: now } }, { session });
+  }
   const docs = async () => (await conn).db.collection<{ _id: string; doc: CatalogDocs; updated_at: Date }>("catalog_documents");
   const strip = (d: ProductDoc): ProductRecord => {
     const r = structuredClone(d) as Partial<ProductDoc>;
@@ -207,6 +265,8 @@ export function createMongoCatalogStore(conn: Promise<MongoConn>): CatalogStore 
     const c = await col();
     if (await c.findOne({ handle: r.handle, _id: { $ne: r.id } }, { projection: { _id: 1 } })) return new CatalogConflictError("handle");
     if (await c.findOne({ sku: r.sku, _id: { $ne: r.id } }, { projection: { _id: 1 } })) return new CatalogConflictError("sku");
+    const codes = recordCodes(r).map((x) => x.code);
+    if (await (await conn).db.collection<{ _id: string; productId: string }>("product_codes").findOne({ _id: { $in: codes }, productId: { $ne: r.id } })) return new CatalogConflictError("sku");
     return new CatalogConflictError("id");
   }
   return {
@@ -219,17 +279,28 @@ export function createMongoCatalogStore(conn: Promise<MongoConn>): CatalogStore 
     },
     async insert(r) {
       try {
-        await (await col()).insertOne({ ...structuredClone(r), _id: r.id }, { ignoreUndefined: true });
+        const c = await conn;
+        await mongoTx(c, async (session) => {
+          await c.db.collection<ProductDoc>("products").insertOne({ ...structuredClone(r), _id: r.id }, { session, ignoreUndefined: true });
+          await syncCodes(c, session, r);
+        });
       } catch (e) {
+        if (e instanceof CatalogConflictError) throw e;
         if (isMongoDuplicate(e)) throw await conflictField(r);
         throw e;
       }
     },
     async replace(r, expectedVersion) {
       try {
-        const res = await (await col()).replaceOne({ _id: r.id, version: expectedVersion }, structuredClone(r), { ignoreUndefined: true });
-        return res.matchedCount === 1;
+        const c = await conn;
+        return await mongoTx(c, async (session) => {
+          const res = await c.db.collection<ProductDoc>("products").replaceOne({ _id: r.id, version: expectedVersion }, structuredClone(r), { session, ignoreUndefined: true });
+          if (res.matchedCount !== 1) return false;
+          await syncCodes(c, session, r);
+          return true;
+        });
       } catch (e) {
+        if (e instanceof CatalogConflictError) throw e;
         if (isMongoDuplicate(e)) throw await conflictField(r);
         throw e;
       }
@@ -269,10 +340,12 @@ export function createMongoCatalogStore(conn: Promise<MongoConn>): CatalogStore 
             if (res.matchedCount !== 1) throw new StaleWrite();
           }
           for (const r of inserts) await products.insertOne({ ...structuredClone(r), _id: r.id }, { session, ignoreUndefined: true });
+          for (const r of [...replaces.map((x) => x.record), ...inserts]) await syncCodes(c, session, r);
         });
         return true;
       } catch (e) {
         if (e instanceof StaleWrite) return false;
+        if (e instanceof CatalogConflictError) throw e;
         if (isMongoDuplicate(e)) {
           for (const r of [...inserts, ...replaces.map((x) => x.record)]) {
             const err = await conflictField(r);
@@ -282,6 +355,13 @@ export function createMongoCatalogStore(conn: Promise<MongoConn>): CatalogStore 
         }
         throw e;
       }
+    },
+    async findCode(code) {
+      const d = await (await conn).db.collection<CodeDoc>("product_codes").findOne({ _id: code.trim().toUpperCase() });
+      return d ? codeView(d) : null;
+    },
+    async nextStyleNumber() {
+      return p.next("code:style");
     },
   };
 }

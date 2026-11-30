@@ -137,7 +137,7 @@ describe("CSV import", () => {
     const tan = s.variants.find((v) => v.colour.name === "Tan")!;
     expect(tan.price).toBe(199_900);
     expect(tan.costPrice).toBe(90_000); // column not in the file → kept
-    expect(tan.sizes.map((x) => [x.label, x.stock, x.sku ?? null])).toEqual([["M", 5, "AH-CHR-TAN-M"], ["L", 5, "AH-CHR-TAN-L"], ["XL", 3, null]]);
+    expect(tan.sizes.map((x) => [x.label, x.stock, x.sku ?? null])).toEqual([["M", 5, "AH-CHR-TAN-M"], ["L", 5, "AH-CHR-TAN-L"], ["XL", 3, "AH-CHR-TAN-XL"]]); // CODE-71: a blank size SKU is generated
     expect(s.variants.find((v) => v.colour.name === "Black")!.price).toBe(249_950);
     expect(s.shared.description).toBe(base.description);
   });

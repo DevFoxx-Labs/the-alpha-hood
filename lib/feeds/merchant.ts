@@ -1,4 +1,5 @@
 import type { Product } from "@/lib/commerce/types";
+import { normaliseSize } from "@/lib/codes/format";
 import { siteUrl } from "@/lib/seo/site";
 
 /**
@@ -58,6 +59,8 @@ export interface FeedItem {
   googleCategory: string;
   productType: string;
   mpn: string;
+  /** GTIN (GS1) when the size has one; then identifier_exists = yes. */
+  gtin: string | null;
 }
 
 export function feedItems(products: Product[], brand: string): FeedItem[] {
@@ -79,7 +82,10 @@ export function feedItems(products: Product[], brand: string): FeedItem[] {
       size: s.label,
       googleCategory: GOOGLE_CATEGORY[p.category] ?? CLOTHING,
       productType: ["Men", p.category, p.subcategory].filter(Boolean).join(" > "),
-      mpn: `${p.sku}-${s.label}`.slice(0, 70),
+      // CODE-70: the MPN is the size SKU rule `{colour SKU}-{SIZE}` (size codes stay admin-only in the storefront
+      // data, so the feed derives it; equal to every generated / backfilled size SKU). GTIN: none registered yet.
+      mpn: `${p.sku}-${normaliseSize(s.label)}`.slice(0, 70),
+      gtin: null,
     }));
   });
 }
@@ -107,7 +113,8 @@ function itemXml(i: FeedItem): string {
     tag("g:google_product_category", i.googleCategory),
     tag("g:product_type", i.productType),
     tag("g:mpn", i.mpn),
-    tag("g:identifier_exists", "no"),
+    tag("g:gtin", i.gtin),
+    tag("g:identifier_exists", i.gtin ? "yes" : "no"),
     "</item>",
   ].join("");
 }

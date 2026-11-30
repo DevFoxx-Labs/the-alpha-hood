@@ -163,7 +163,8 @@ describe("orders, tracking, cancellation, invoice, returns", () => {
     expect((await invoiceGET(req(`/api/orders/${number}/invoice`, "GET", undefined, { cookie: session }), p({ number }))).status).toBe(409);
     for (const to of ["packed", "shipped", "delivered"] as const) expect((await advance(number, to)).status).toBe(200);
     const inv = await (await invoiceGET(req(`/api/orders/${number}/invoice`, "GET", undefined, { cookie: session }), p({ number }))).json();
-    expect(inv.invoice.number).toMatch(/^INV\/\d{4}-\d{2}\/\d{6}$/);
+    expect(inv.invoice.number).toMatch(/^INV\/\d{4}\/\d{6}$/); // BILL-02: INV/2627/000001
+    expect(inv.invoice.number.length).toBeLessThanOrEqual(16);
     expect(inv.invoice.lines[0].cgst + inv.invoice.lines[0].sgst + inv.invoice.lines[0].igst).toBeGreaterThan(0);
 
     const detail = (await (await orderGET(req(`/api/orders/${number}`, "GET", undefined, { cookie: session }), p({ number }))).json()).order;

@@ -194,6 +194,19 @@
   field for it yet (add with POS-M2 store-only offers).
 
 ## Product codes & barcodes (planned — `docs/alpha-hood-store-kit/BARCODES.md`, 2026-11-30)
+- 🟠 **CODE-M0 assumptions need the owner's OK** (BARCODES.md §12 Q1–3): SKU format, the type / colour code lists
+  (`lib/codes/format.ts` constants — not yet editable in Admin → Categories), keeping today's SKUs. Change them
+  before any tag is printed (CODE-M1); after that SKUs are locked.
+- 🟡 Size SKUs stay admin-only in storefront data (deliberate, existing rule), so the Merchant feed derives the MPN as
+  `{colour SKU}-{SIZE}`. A size SKU an admin typed by hand (e.g. a supplier code) isn't sent as the MPN, and `g:gtin`
+  isn't sent yet (no GTINs registered). Fix when GS1 / supplier codes arrive: give the feed a server-side reader of
+  record codes.
+- 🟡 A size SKU locks as soon as it is saved (stricter than BARCODES.md CODE-03, which locks on first use). A typo
+  in a hand-typed size SKU means removing the size (code retired) and adding it again. The colour SKU stays editable
+  (the old one is retired and still resolves).
+- 🟡 `catalog.codes` (override permission), aliases (CODE-06) and CSV `code_status` / `aliases` columns aren't built.
+- 🟡 `product_codes` PostgreSQL / MongoDB paths are covered by the contract tests but weren't run locally.
+
 - 🟠 Size SKUs are optional and mostly empty; code uniqueness is checked only in app code (`assertUniqueCodes`), not
   by a DB constraint → two editors / a CSV race can save the same code. Fix: CODE-M0 (`product_codes` PK + backfill).
 - 🟠 Orders can be marked packed without checking the items → wrong size/colour shipped. Fix: CODE-41 pack check.

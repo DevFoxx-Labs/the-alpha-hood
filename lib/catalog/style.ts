@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { ValidationError } from "@/lib/http/guard";
 import { asObject, cleanText, rejectUnknownFields } from "@/lib/validation";
-import { apply, assertUniqueCodes, type CatalogAdminDeps, CatalogAdminError, parseProductInput, photosFromImages, type ProductInput, type ProductPhotoInput, slugify } from "./admin";
+import { apply, assertUniqueCodes, type CatalogAdminDeps, CatalogAdminError, parseProductInput, photosFromImages, type ProductInput, type ProductPhotoInput, slugify, withCodes } from "./admin";
 import { CatalogConflictError, type ProductRecord, type ProductStatus, skuKey } from "./store";
 
 /**
@@ -135,12 +135,17 @@ export function styleRows(records: ProductRecord[], onHand: Map<string, number>,
   const groups = new Map<string, ProductRecord[]>();
   for (const r of records) groups.set(r.styleId, [...(groups.get(r.styleId) ?? []), r]);
   const needle = q.toLowerCase();
+  // CODE-72: a scanned / typed code that matches a SKU or barcode exactly shows only that style (no fuzzy hits).
+  const exact = q.trim().toUpperCase();
+  const codeOf = (r: ProductRecord) => [r.sku, ...r.sizes.flatMap((s) => [s.sku ?? "", s.barcode ?? ""])].filter(Boolean).map((c) => c.toUpperCase());
+  const exactStyle = exact ? records.find((r) => codeOf(r).includes(exact))?.styleId : undefined;
   const rows: StyleRow[] = [];
   for (const [styleId, all] of groups) {
     const rs = [...all].sort(byAge);
     if (status && !rs.some((r) => r.status === status)) continue;
+    if (exactStyle !== undefined && styleId !== exactStyle) continue;
     const text = rs.flatMap((r) => [r.title, r.sku, ...r.sizes.flatMap((s) => [s.sku ?? "", s.barcode ?? ""])]).join(" ").toLowerCase();
-    if (needle && !text.includes(needle)) continue;
+    if (needle && exactStyle === undefined && !text.includes(needle)) continue;
     const prices = rs.map((r) => r.price);
     rows.push({
       styleId,
@@ -286,15 +291,19 @@ export async function saveStyle(deps: CatalogAdminDeps, styleId: string | null, 
     if (photoIds.some((id) => !found.has(id))) throw new ValidationError("A photo wasn't found — upload it again.");
   }
 
+  // Build every colour, then let the one code service fill / check the SKUs for the whole style (CODE-02/03).
+  const built = planned.map((p, i) =>
+    p.existing
+      ? { record: apply(p.input, { ...p.existing, version: p.expectedVersion + 1 }, now), previous: p.existing, expectedVersion: p.expectedVersion }
+      : // +i ms keeps colours created together in the order the editor listed them (the editor sorts by createdAt).
+        { record: apply(p.input, { id: `prd_${randomBytes(10).toString("hex")}`, styleId: sid, createdAt: new Date(now.getTime() + i).toISOString(), popularity: 0, version: 1, sizes: [] }, now), previous: null, expectedVersion: 0 },
+  );
+  const coded = await withCodes(deps, built.map((b) => ({ record: b.record, previous: b.previous })), records);
   const inserts: ProductRecord[] = [];
   const replaces: { record: ProductRecord; expectedVersion: number }[] = [];
-  for (const [i, p] of planned.entries()) {
-    if (p.existing) {
-      replaces.push({ record: apply(p.input, { ...p.existing, version: p.expectedVersion + 1 }, now), expectedVersion: p.expectedVersion });
-    } else {
-      inserts.push(apply(p.input, { id: `prd_${randomBytes(10).toString("hex")}`, styleId: sid, createdAt: new Date(now.getTime() + i).toISOString(), popularity: 0, version: 1, sizes: [] }, now));
-      // +i ms keeps colours created together in the order the editor listed them (the editor sorts by createdAt).
-    }
+  for (const [i, b] of built.entries()) {
+    if (b.previous) replaces.push({ record: coded[i], expectedVersion: b.expectedVersion });
+    else inserts.push(coded[i]);
   }
   const written = [...replaces.map((x) => x.record), ...inserts];
   assertUniqueCodes([...records.filter((r) => !currentById.has(r.id)), ...written]);

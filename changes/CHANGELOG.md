@@ -1,5 +1,65 @@
 # Change log
 
+## 2026-11-30 — CODE-M0: size SKUs, product code index, one resolver (CODE-01…04, 10…12, 70…72)
+
+**Asked for:** start CODE-M0. BARCODES.md §12 Q1–3 are not answered yet, so the recommended choices were used and
+logged as assumptions:
+- format `AH-{TYPE}-{STYLE}-{COLOUR}-{SIZE}`;
+- existing SKUs kept;
+- draft type / colour lists.
+
+- **Formats** (`lib/codes/format.ts`, pure):
+  - Colour SKU `AH-HD-0042-BLK`.
+  - Size SKU `{colour SKU}-{SIZE}`, with size codes M, UK9, FS (free size), 32.
+  - Type codes come from the top-level category, colour codes from the colour family. A second shade of the same
+    family in one style gets a numbered code, e.g. `BL2`.
+- **CODE-02/03 one service** (`lib/codes/assign.ts`), used by create, update, the multi-colour style editor and CSV
+  import:
+  - A blank colour SKU is generated. Every colour of a style shares one style number, taken from a sibling or from
+    the atomic `code:style` counter.
+  - A blank size SKU is generated.
+  - **Saved size SKUs are locked:** blank keeps the stored one, a different value → 422 `sku_locked`.
+  - A removed size retires its code.
+  - A code held by another product → 409.
+- **CODE-11 index:**
+  - New `product_codes` table (migration `2026_12_05_020_product_codes`, additive) with `code` as the primary key.
+  - Written in the **same transaction** as the product (insert / replace / writeMany) on memory, MySQL / PostgreSQL
+    and MongoDB.
+  - Codes are never deleted or reused: they're retired, and a retired code still resolves.
+  - Racing saves end in one winner (`CatalogConflictError`).
+  - New `CatalogStore.findCode` and `nextStyleNumber`.
+- **CODE-04 backfill:**
+  - Missing size SKUs are filled as `{colour SKU}-{SIZE}`, one product per transaction, with a single version bump.
+    Typed SKUs are kept.
+  - A clash stops the run with a report.
+  - Re-run = no-op. Seeds and demo data use the same rule (`recordFromProduct`).
+- **CODE-10 resolver** (`lib/codes/resolve.ts`):
+  - Cleans the input (control characters, scanner prefix `]C0`, case, 64-character cap, allow-list).
+  - Accepts our own `/q/<code>` link only. Any other URL is refused and never fetched.
+  - Returns unit / colour / retired / unknown.
+  - On the mock catalogue an index is derived for development.
+- **CODE-12:** `GET /api/admin/codes/resolve?code=` (`catalog.read` or `inventory.read`, 120 per minute per staff
+  member). Returns the product, plus stock per location and in transit when the staff member can read inventory.
+- **CODE-70:** feed `g:mpn` = `{colour SKU}-{SIZE}`; `g:gtin` + `identifier_exists` are ready for GTINs. Size codes
+  stay admin-only in storefront data (an existing deliberate rule, kept; see known gaps).
+- **CODE-71:** a blank `size_sku` in a CSV import is generated (the test was updated to match).
+- **CODE-72:** an exact SKU / barcode in admin search shows only that style.
+- **Fix:** the stock grid (`stockMatrix`) now creates WH-01 itself. Before, a fresh install showed no warehouse
+  column until Stores & locations had been opened.
+- **Threat model** (BARCODES.md §10 rows touched):
+
+  | Abuse case | Defence | Layer |
+  |---|---|---|
+  | Client-chosen SKU | Server generates / validates | prevent; test |
+  | Duplicate code (editors racing) | PK + same transaction | prevent; race test |
+  | SKU changed after tags exist | Lock → 422; retire instead | prevent; test |
+  | Malicious scan payload / foreign URL | Allow-list, cap, own host only, never fetched | prevent; test |
+  | Lookup scraping | Staff only, permission, rate limit | prevent |
+
+- **Data change on local `alpha_hood_dev`:** `pnpm db:migrate` → 20 applied. 74 products: 74 colour codes and 476 size
+  codes written, 0 sizes left without a SKU.
+- **Verified:** see the next lines.
+
 ## 2026-11-30 — POS-M0 foundations: GST document series, sales channel, POS roles (BILL-02, SALE-03/04, HQ-01, POS §1)
 
 **Asked for:** start POS-M0.
@@ -50,7 +110,7 @@
   | Client-chosen tax split | `pos` is always intra-state from the store's state, never a client value | prevent; test |
   | Invoice number over 16 characters or with gaps | One formatter + atomic counter | prevent; test |
 
-- **Verified:** see the next lines.
+- **Verified:** typecheck ✔, lint ✔, `pnpm build` ✔ (throwaway secrets). `pnpm test`: 770 tests; one old assertion expected the 18-character invoice format (`app/api/account-api.test.ts`) — updated to `INV/2627/000001` + length ≤ 16, file re-run ✔ (10/10).
 
 ## 2026-11-30 — INV-05: stock transfers between locations
 

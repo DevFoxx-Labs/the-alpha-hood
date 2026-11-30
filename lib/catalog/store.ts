@@ -3,6 +3,7 @@ import type { Paise } from "@/lib/format";
 import type { CatalogSnapshot } from "./reader";
 import type { CollectionRule } from "./collection-rules";
 import type { HomepageContent } from "@/lib/cms/homepage";
+import { normaliseSize, planCodeSync, type ProductCode, recordCodes, SKU_RE } from "@/lib/codes/format";
 
 /**
  * Own-backend catalogue (phase 4). Products are stored as records with a status and a version; the storefront
@@ -90,6 +91,14 @@ export interface CatalogStore {
    * Throws CatalogConflictError when an id, handle or SKU is taken.
    */
   writeMany(inserts: ProductRecord[], replaces: { record: ProductRecord; expectedVersion: number }[]): Promise<boolean>;
+  /**
+   * CODE-11 code index: every colour SKU, size SKU and GTIN → its product, kept in the SAME transaction as the
+   * product write (insert / replace / writeMany). A code that leaves a product is `retired`, never deleted or reused;
+   * a code held by another product (any status) makes the write fail with CatalogConflictError("sku").
+   */
+  findCode(code: string): Promise<ProductCode | null>;
+  /** CODE-02: next style number (atomic, never reused). */
+  nextStyleNumber(): Promise<number>;
 }
 
 export const skuKey = (productId: string, size: string) => `${productId}::${size}`;
@@ -98,7 +107,13 @@ export function recordFromProduct(p: Product, now: Date, status: ProductStatus =
   const { colours: _c, rating: _r, ...rest } = structuredClone(p);
   void _c;
   void _r;
-  return { ...rest, status, version: 1, updatedAt: now.toISOString() };
+  // CODE-04: a missing size SKU becomes `{colour SKU}-{SIZE}` (the same rule as migration 020).
+  const sizes: RecordSize[] = (rest.sizes as RecordSize[]).map((s) => {
+    if (s.sku) return s;
+    const sku = `${rest.sku}-${normaliseSize(s.label)}`;
+    return sku.length <= 40 && SKU_RE.test(sku) ? { ...s, sku } : s;
+  });
+  return { ...rest, sizes, status, version: 1, updatedAt: now.toISOString() };
 }
 
 /**
@@ -148,13 +163,33 @@ export function buildSnapshot(
 /** In-memory store (tests and the memory contract target). */
 export function createMemoryCatalogStore(): CatalogStore {
   const records = new Map<string, ProductRecord>();
+  const codes = new Map<string, ProductCode>();
+  let styleSeq = 0;
   let docs: CatalogDocs | null = null;
-  const clash = (r: ProductRecord) => {
-    for (const x of records.values()) {
+  const clash = (r: ProductRecord, all: Iterable<ProductRecord> = records.values()) => {
+    for (const x of all) {
       if (x.id === r.id) continue;
       if (x.handle === r.handle) throw new CatalogConflictError("handle");
       if (x.sku === r.sku) throw new CatalogConflictError("sku");
     }
+  };
+  /** Plans the code changes for a set of records against an index (throws on a code held by another product). */
+  const plan = (rs: ProductRecord[], index: Map<string, ProductCode>) => {
+    const next = new Map(index);
+    for (const r of rs) {
+      const wanted = recordCodes(r);
+      const existing = [...next.values()].filter((c) => c.productId === r.id);
+      const taken = wanted.map((w) => next.get(w.code)).filter((c): c is ProductCode => !!c && c.productId !== r.id);
+      const p = planCodeSync(wanted, existing, taken);
+      if (p.conflict) throw new CatalogConflictError("sku");
+      for (const c of [...p.insert, ...p.update]) next.set(c.code, c);
+      for (const code of p.retire) next.set(code, { ...next.get(code)!, status: "retired" });
+    }
+    return next;
+  };
+  const commitCodes = (next: Map<string, ProductCode>) => {
+    codes.clear();
+    for (const [k, v] of next) codes.set(k, v);
   };
   return {
     async listRecords() {
@@ -167,13 +202,17 @@ export function createMemoryCatalogStore(): CatalogStore {
     async insert(r) {
       if (records.has(r.id)) throw new CatalogConflictError("id");
       clash(r);
+      const next = plan([r], codes);
       records.set(r.id, structuredClone(r));
+      commitCodes(next);
     },
     async replace(r, expectedVersion) {
       const cur = records.get(r.id);
       if (!cur || cur.version !== expectedVersion) return false;
       clash(r);
+      const next = plan([r], codes);
       records.set(r.id, structuredClone(r));
+      commitCodes(next);
       return true;
     },
     async getDocs() {
@@ -203,8 +242,17 @@ export function createMemoryCatalogStore(): CatalogStore {
           seen.set(k, r.id);
         }
       }
+      const nextCodes = plan([...inserts, ...replaces.map((x) => x.record)], codes);
       for (const r of [...inserts, ...replaces.map((x) => x.record)]) records.set(r.id, structuredClone(r));
+      commitCodes(nextCodes);
       return true;
+    },
+    async findCode(code) {
+      const c = codes.get(code.trim().toUpperCase());
+      return c ? { ...c } : null;
+    },
+    async nextStyleNumber() {
+      return ++styleSeq;
     },
   };
 }

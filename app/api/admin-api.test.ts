@@ -45,6 +45,7 @@ import { GET as stockGET, POST as stockPOST } from "./admin/stock/route";
 import { GET as stockHistoryGET } from "./admin/stock/history/route";
 import { GET as transfersGET, POST as transfersPOST } from "./admin/transfers/route";
 import { GET as transferGET, POST as transferPOST } from "./admin/transfers/[id]/route";
+import { GET as codeResolveGET } from "./admin/codes/resolve/route";
 import { GET as settingsGET } from "./admin/settings/route";
 import { GET as smsGET, POST as smsPOST } from "./admin/sms-providers/route";
 import { DELETE as smsDELETE, PATCH as smsPATCH } from "./admin/sms-providers/[id]/route";
@@ -657,6 +658,21 @@ describe("stock transfers (INV-05)", () => {
     expect((await transferPOST(req(`/api/admin/transfers/${t.id}`, "POST", { action: "receive", version: 2, received: [1], note: "" }, { cookie: owner }), sp)).status).toBe(200);
     const actions = (await resolveAudit().list({ target: `transfer:${t.id}` })).map((a) => a.action);
     expect(actions).toEqual(expect.arrayContaining(["transfer.request", "transfer.dispatch", "transfer.receive"]));
+  });
+});
+
+describe("code resolver (CODE-10/12)", () => {
+  it("401 without a session; 403 without catalog or inventory access; resolves a mock size SKU; junk is unknown", async () => {
+    expect((await codeResolveGET(req("/api/admin/codes/resolve?code=X", "GET"))).status).toBe(401);
+    const support = await invite(`sup-code-${ip}@example.test`, "support");
+    expect((await codeResolveGET(req("/api/admin/codes/resolve?code=X", "GET", undefined, { cookie: support }))).status).toBe(403);
+    const code = `${product.sku}-${size}`;
+    const hit = await (await codeResolveGET(req(`/api/admin/codes/resolve?code=${encodeURIComponent(code.toLowerCase())}`, "GET", undefined, { cookie: owner }))).json();
+    expect(hit.result).toMatchObject({ kind: "unit", productId: product.id, size });
+    expect(hit.product).toMatchObject({ id: product.id });
+    expect(hit.stock.locations[0].code).toBe("WH-01");
+    const junk = await (await codeResolveGET(req(`/api/admin/codes/resolve?code=${encodeURIComponent("<script>x</script>")}`, "GET", undefined, { cookie: owner }))).json();
+    expect(junk.result).toEqual({ kind: "unknown", code: null });
   });
 });
 

@@ -1,6 +1,7 @@
 import { type Kysely, sql } from "kysely";
 import type { Migration } from "kysely/migration";
 import type { Driver } from "../config.ts";
+import { normaliseSize, recordCodes, SKU_RE } from "../../codes/format.ts";
 
 /**
  * SQL migrations, shared by MySQL 8 and PostgreSQL. Rules (database-safety): additive only, `IF NOT EXISTS`
@@ -953,5 +954,81 @@ export function sqlMigrations(d: Driver): Record<string, Migration> {
         await db.schema.dropTable("stock_transfers").ifExists().execute();
       },
     },
+
+    "2026_12_05_020_product_codes": {
+      async up(db: AnyDb) {
+        // CODE-M0 (BARCODES.md CODE-04/11). Additive: one new table, then a batched, resumable backfill.
+        await db.schema
+          .createTable("product_codes")
+          .ifNotExists()
+          .addColumn("code", "varchar(64)", (col) => col.primaryKey())
+          .addColumn("kind", "varchar(12)", (col) => col.notNull())
+          .addColumn("product_id", "varchar(64)", (col) => col.notNull())
+          .addColumn("size", "varchar(16)")
+          .addColumn("status", "varchar(10)", (col) => col.notNull())
+          .addColumn("locked_at", c.ts)
+          .addColumn("created_at", c.ts, (col) => col.notNull())
+          .addColumn("updated_at", c.ts, (col) => col.notNull())
+          .modifyEnd(mysqlTable(d))
+          .execute();
+        await createIndex(db, d, "product_codes_product_idx", "product_codes", ["product_id"]);
+        await backfillProductCodes(db);
+      },
+      async down(db: AnyDb) {
+        // Size SKUs written into product docs stay (the field existed before and old code ignores it).
+        await db.schema.dropTable("product_codes").ifExists().execute();
+      },
+    },
   };
+}
+
+type BackfillDb = Kysely<{
+  products: { id: string; sku: string; doc: unknown; version: number; updated_at: Date };
+  product_codes: { code: string; kind: string; product_id: string; size: string | null; status: string; locked_at: Date | null; created_at: Date; updated_at: Date };
+}>;
+
+/**
+ * CODE-04 backfill, one product per transaction, keyset by id (resumable; a re-run only fills what is missing):
+ * fill each missing size SKU as `{colour SKU}-{SIZE}` in the product doc (version + 1) and write the code rows.
+ * Nothing already set is rewritten. A code held by another product STOPS the run with a report (no silent rename).
+ */
+export async function backfillProductCodes(anyDb: AnyDb): Promise<{ products: number; filled: number }> {
+  const db = anyDb as unknown as BackfillDb;
+  let after = "";
+  let products = 0;
+  let filled = 0;
+  for (;;) {
+    const rows = await db.selectFrom("products").select(["id", "doc"]).where("id", ">", after).orderBy("id").limit(200).execute();
+    if (rows.length === 0) break;
+    for (const row of rows) {
+      after = row.id;
+      await db.transaction().execute(async (trx) => {
+        const cur = await trx.selectFrom("products").select(["doc", "version"]).where("id", "=", row.id).forUpdate().executeTakeFirst();
+        if (!cur) return;
+        const rec = (typeof cur.doc === "string" ? JSON.parse(cur.doc) : cur.doc) as { id: string; sku: string; version: number; updatedAt: string; sizes: { label: string; sku?: string; barcode?: string }[] };
+        let changed = 0;
+        for (const s of rec.sizes) {
+          if (s.sku) continue;
+          const sku = `${rec.sku}-${normaliseSize(s.label)}`;
+          if (sku.length > 40 || !SKU_RE.test(sku)) continue; // left blank; the editor will generate one
+          s.sku = sku;
+          changed++;
+        }
+        if (changed) {
+          rec.version = Number(cur.version) + 1;
+          rec.updatedAt = new Date().toISOString();
+          await trx.updateTable("products").set({ doc: JSON.stringify(rec), version: rec.version, updated_at: new Date(rec.updatedAt) }).where("id", "=", rec.id).execute();
+          filled += changed;
+        }
+        const now = new Date();
+        for (const c of recordCodes(rec)) {
+          const owner = await trx.selectFrom("product_codes").select("product_id").where("code", "=", c.code).executeTakeFirst();
+          if (owner && owner.product_id !== rec.id) throw new Error(`product_codes backfill stopped: code ${c.code} is on ${owner.product_id} and ${rec.id}. Fix one of them, then run the migration again.`);
+          if (!owner) await trx.insertInto("product_codes").values({ code: c.code, kind: c.kind, product_id: rec.id, size: c.size, status: "active", locked_at: null, created_at: now, updated_at: now }).execute();
+        }
+      });
+      products++;
+    }
+  }
+  return { products, filled };
 }

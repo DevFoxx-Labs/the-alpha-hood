@@ -1,4 +1,5 @@
 import type { Db } from "mongodb";
+import { normaliseSize, recordCodes, SKU_RE } from "../../codes/format.ts";
 
 /**
  * MongoDB "migrations": collections + indexes (the constraints MongoDB enforces), versioned in `_migrations`.
@@ -376,6 +377,37 @@ export const MONGO_MIGRATIONS: MongoMigration[] = [
     },
     async down(db) {
       if (await db.listCollections({ name: "stock_transfers" }, { nameOnly: true }).hasNext()) await db.collection("stock_transfers").drop();
+    },
+  },
+  {
+    name: "2026_12_05_020_product_codes",
+    async up(db) {
+      // CODE-M0: `_id` = the code (unique by construction); the same backfill rules as SQL.
+      await ensureCollection(db, "product_codes");
+      await db.collection("product_codes").createIndexes([{ key: { productId: 1 }, name: "product_codes_product_idx" }]);
+      type Rec = { _id: string; id: string; sku: string; version: number; updatedAt: string; sizes: { label: string; sku?: string; barcode?: string }[] };
+      const products = db.collection<Rec>("products");
+      const codes = db.collection<{ _id: string; productId: string; [k: string]: unknown }>("product_codes");
+      for await (const rec of products.find().sort({ _id: 1 })) {
+        let changed = 0;
+        for (const s of rec.sizes) {
+          if (s.sku) continue;
+          const sku = `${rec.sku}-${normaliseSize(s.label)}`;
+          if (sku.length > 40 || !SKU_RE.test(sku)) continue;
+          s.sku = sku;
+          changed++;
+        }
+        if (changed) await products.updateOne({ _id: rec._id, version: rec.version }, { $set: { sizes: rec.sizes, version: rec.version + 1, updatedAt: new Date().toISOString() } });
+        const now = new Date();
+        for (const c of recordCodes({ id: rec._id, sku: rec.sku, sizes: rec.sizes })) {
+          const owner = await codes.findOne({ _id: c.code });
+          if (owner && owner.productId !== rec._id) throw new Error(`product_codes backfill stopped: code ${c.code} is on ${owner.productId} and ${rec._id}.`);
+          if (!owner) await codes.insertOne({ _id: c.code, kind: c.kind, productId: rec._id, size: c.size, status: "active", lockedAt: null, createdAt: now, updatedAt: now });
+        }
+      }
+    },
+    async down(db) {
+      if (await db.listCollections({ name: "product_codes" }, { nameOnly: true }).hasNext()) await db.collection("product_codes").drop();
     },
   },
 ];

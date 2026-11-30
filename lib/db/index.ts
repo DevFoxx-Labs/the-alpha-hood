@@ -218,7 +218,7 @@ export function createDbStores(cfg: DbConfig): DbStores {
       stock: createMongoStockLedger(conn),
       transfers: createMongoTransferStore(conn, p),
       maintenance: createMongoMaintenance(conn),
-      ...catalogParts(createMongoCatalogStore(conn), createMongoReviewStore(conn), (catalog) => ({ repo: createMongoCartRepo(conn), inventory: createMongoInventory(conn, p, catalog) })),
+      ...catalogParts(createMongoCatalogStore(conn, p), createMongoReviewStore(conn), (catalog) => ({ repo: createMongoCartRepo(conn), inventory: createMongoInventory(conn, p, catalog) })),
     };
   }
   const db = getSqlDb(cfg);
@@ -257,7 +257,7 @@ export function createDbStores(cfg: DbConfig): DbStores {
     stock: createSqlStockLedger(db),
     transfers: createSqlTransferStore(db, p),
     maintenance: createSqlMaintenance(db),
-    ...catalogParts(createSqlCatalogStore(db), createSqlReviewStore(db), (catalog) => ({ repo: createSqlCartRepo(db), inventory: createSqlInventory(db, p, catalog) })),
+    ...catalogParts(createSqlCatalogStore(db, p), createSqlReviewStore(db), (catalog) => ({ repo: createSqlCartRepo(db), inventory: createSqlInventory(db, p, catalog) })),
   };
 }
 
