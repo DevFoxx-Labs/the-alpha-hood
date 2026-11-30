@@ -979,6 +979,29 @@ export function sqlMigrations(d: Driver): Record<string, Migration> {
         await db.schema.dropTable("product_codes").ifExists().execute();
       },
     },
+
+    "2026_12_06_021_label_jobs": {
+      async up(db: AnyDb) {
+        // CODE-M1 (CODE-30): one row per print job. Kept as the record of which tags exist (never deleted by the app).
+        await db.schema
+          .createTable("label_jobs")
+          .ifNotExists()
+          .addColumn("id", "varchar(40)", (col) => col.primaryKey())
+          .addColumn("actor", "varchar(64)", (col) => col.notNull())
+          .addColumn("template", "varchar(16)", (col) => col.notNull())
+          .addColumn("total", "integer", (col) => col.notNull())
+          .addColumn("doc", "text", (col) => col.notNull())
+          .addColumn("created_at", c.ts, (col) => col.notNull())
+          .addCheckConstraint("label_jobs_total_ck", sql`total > 0 AND total <= 500`)
+          .modifyEnd(mysqlTable(d))
+          .execute();
+        await createIndex(db, d, "label_jobs_actor_idx", "label_jobs", ["actor", "created_at"]);
+        await createIndex(db, d, "label_jobs_created_idx", "label_jobs", ["created_at"]);
+      },
+      async down(db: AnyDb) {
+        await db.schema.dropTable("label_jobs").ifExists().execute();
+      },
+    },
   };
 }
 

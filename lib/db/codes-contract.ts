@@ -85,6 +85,14 @@ for (const target of testTargets()) {
       expect(race.filter((r) => r.status === "rejected").every((r) => (r as PromiseRejectedResult).reason instanceof CatalogConflictError)).toBe(true);
     }, 30_000);
 
+    it("CODE-03/30: printing locks codes once (first print time kept)", async () => {
+      const t1 = new Date("2026-12-01T10:00:00.000Z");
+      expect(await store.lockCodes(["ah-hd-0101-blk-m", "AH-NOPE"], t1)).toBe(1);
+      expect(await store.lockCodes(["AH-HD-0101-BLK-M"], new Date("2026-12-02T10:00:00.000Z"))).toBe(0);
+      expect((await store.findCode("AH-HD-0101-BLK-M"))!.lockedAt).toBe(t1.toISOString());
+      expect((await store.findCode("AH-HD-0101-BLK-L"))!.lockedAt ?? null).toBeNull();
+    });
+
     it("CODE-02: style numbers are unique under parallel calls", async () => {
       const ns = await Promise.all(Array.from({ length: 8 }, () => store.nextStyleNumber()));
       expect(new Set(ns).size).toBe(8);

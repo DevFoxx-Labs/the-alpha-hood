@@ -31,6 +31,7 @@ import { createMemorySubmissionStore } from "@/lib/submissions/store";
 import { createMemoryLocationStore } from "@/lib/locations/store";
 import { createMemoryStockLedger } from "@/lib/stock/ledger";
 import { createMemoryTransferStore } from "@/lib/stock/transfers";
+import { createMemoryLabelJobStore } from "@/lib/codes/labels";
 import { noMaintenance } from "./stores/maintenance";
 import { createMemoryCreditLedger } from "@/lib/wallet/store-credit";
 import { assertDestructiveAllowed, type DbConfig } from "./config";
@@ -107,6 +108,7 @@ export function testTargets(): Target[] {
           locations: createMemoryLocationStore(),
           stock,
           transfers: createMemoryTransferStore(stock, commerce.inventory),
+          labelJobs: createMemoryLabelJobStore(),
           maintenance: noMaintenance,
         };
       },
@@ -157,6 +159,7 @@ export function testTargets(): Target[] {
           locations: s.locations,
           stock: s.stock,
           transfers: s.transfers,
+          labelJobs: s.labelJobs,
           maintenance: s.maintenance,
         };
       },

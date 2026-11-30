@@ -410,4 +410,17 @@ export const MONGO_MIGRATIONS: MongoMigration[] = [
       if (await db.listCollections({ name: "product_codes" }, { nameOnly: true }).hasNext()) await db.collection("product_codes").drop();
     },
   },
+  {
+    name: "2026_12_06_021_label_jobs",
+    async up(db) {
+      await ensureCollection(db, "label_jobs");
+      await db.collection("label_jobs").createIndexes([
+        { key: { actor: 1, createdAt: -1 }, name: "label_jobs_actor_idx" },
+        { key: { createdAt: -1 }, name: "label_jobs_created_idx" },
+      ]);
+    },
+    async down(db) {
+      if (await db.listCollections({ name: "label_jobs" }, { nameOnly: true }).hasNext()) await db.collection("label_jobs").drop();
+    },
+  },
 ];

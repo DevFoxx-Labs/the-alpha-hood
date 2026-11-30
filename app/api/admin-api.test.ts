@@ -46,6 +46,8 @@ import { GET as stockHistoryGET } from "./admin/stock/history/route";
 import { GET as transfersGET, POST as transfersPOST } from "./admin/transfers/route";
 import { GET as transferGET, POST as transferPOST } from "./admin/transfers/[id]/route";
 import { GET as codeResolveGET } from "./admin/codes/resolve/route";
+import { GET as labelsGET, POST as labelsPOST } from "./admin/labels/route";
+import { GET as labelJobGET } from "./admin/labels/[id]/route";
 import { GET as settingsGET } from "./admin/settings/route";
 import { GET as smsGET, POST as smsPOST } from "./admin/sms-providers/route";
 import { DELETE as smsDELETE, PATCH as smsPATCH } from "./admin/sms-providers/[id]/route";
@@ -673,6 +675,27 @@ describe("code resolver (CODE-10/12)", () => {
     expect(hit.stock.locations[0].code).toBe("WH-01");
     const junk = await (await codeResolveGET(req(`/api/admin/codes/resolve?code=${encodeURIComponent("<script>x</script>")}`, "GET", undefined, { cookie: owner }))).json();
     expect(junk.result).toEqual({ kind: "unknown", code: null });
+  });
+});
+
+describe("barcode labels (CODE-30)", () => {
+  it("401 / 403 / CSRF; a job is built on the server, audited and readable for printing; client SKUs are ignored", async () => {
+    const body = { template: "bag-203", source: { type: "product", productId: product.id, quantities: { [size]: 2 } } };
+    expect((await labelsPOST(req("/api/admin/labels", "POST", body))).status).toBe(401);
+    const support = await invite(`sup-lbl-${ip}@example.test`, "support");
+    expect((await labelsPOST(req("/api/admin/labels", "POST", body, { cookie: support }))).status).toBe(403);
+    expect((await labelsGET(req("/api/admin/labels", "GET", undefined, { cookie: support }))).status).toBe(403);
+    expect((await labelsPOST(req("/api/admin/labels", "POST", body, { cookie: owner, headers: { origin: "https://evil.example" } }))).status).toBe(403);
+    expect((await labelsPOST(req("/api/admin/labels", "POST", { ...body, sku: "FAKE-1" }, { cookie: owner }))).status).toBe(422);
+    const made = await labelsPOST(req("/api/admin/labels", "POST", body, { cookie: owner }));
+    expect(made.status).toBe(201);
+    const job = (await made.json()).job as { id: string; lines: { sku: string; title: string }[] };
+    expect(job.lines[0].sku.startsWith(product.sku)).toBe(true);
+    expect((await resolveAudit().list({ target: `labels:${job.id}` })).map((a) => a.action)).toEqual(["labels.print"]);
+    expect((await labelJobGET(req(`/api/admin/labels/${job.id}`, "GET", undefined, { cookie: owner }), p({ id: job.id }))).status).toBe(200);
+    expect((await labelJobGET(req("/api/admin/labels/x", "GET", undefined, { cookie: owner }), p({ id: "x" }))).status).toBe(404);
+    const warehouse = await invite(`wh-lbl-${ip}@example.test`, "warehouse");
+    expect((await labelsPOST(req("/api/admin/labels", "POST", body, { cookie: warehouse }))).status).toBe(201);
   });
 });
 

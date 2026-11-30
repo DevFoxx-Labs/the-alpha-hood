@@ -99,6 +99,8 @@ export interface CatalogStore {
   findCode(code: string): Promise<ProductCode | null>;
   /** CODE-02: next style number (atomic, never reused). */
   nextStyleNumber(): Promise<number>;
+  /** CODE-03/30: marks codes as used on printed tags (`locked_at`, first time only). Returns how many were newly locked. */
+  lockCodes(codes: string[], at: Date): Promise<number>;
 }
 
 export const skuKey = (productId: string, size: string) => `${productId}::${size}`;
@@ -253,6 +255,17 @@ export function createMemoryCatalogStore(): CatalogStore {
     },
     async nextStyleNumber() {
       return ++styleSeq;
+    },
+    async lockCodes(list, at) {
+      let n = 0;
+      for (const raw of list) {
+        const c = codes.get(raw.trim().toUpperCase());
+        if (c && !c.lockedAt) {
+          codes.set(c.code, { ...c, lockedAt: at.toISOString() });
+          n++;
+        }
+      }
+      return n;
     },
   };
 }

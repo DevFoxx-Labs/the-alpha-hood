@@ -33,6 +33,7 @@ export const PERMISSIONS = [
   "feedback.manage", // read and answer customers' help & feedback messages
   "locations.read", // OMNI-M0: warehouse, stores, outlets (LOC-01)
   "locations.write", // create / edit locations and what the public store locator shows (audited)
+  "catalog.labels", // CODE-30: print barcode labels (capped per job / day, audited, locks the SKUs)
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -44,11 +45,11 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   store_manager: [
     "dashboard", "orders.read", "orders.write", "orders.ship", "returns.read", "returns.qc", "refunds.issue",
     "customers.read", "customers.write", "inventory.read", "inventory.write", "catalog.read", "catalog.write", "promotions.read",
-    "reports.read", "privacy.read", "ugc.moderate", "feedback.manage", "locations.read", "locations.write",
+    "reports.read", "privacy.read", "ugc.moderate", "feedback.manage", "locations.read", "locations.write", "catalog.labels",
   ],
-  catalog_editor: ["dashboard", "catalog.read", "catalog.write", "inventory.read", "promotions.read"],
+  catalog_editor: ["dashboard", "catalog.read", "catalog.write", "inventory.read", "promotions.read", "catalog.labels"],
   support: ["dashboard", "orders.read", "orders.write", "returns.read", "refunds.issue", "customers.read", "privacy.read", "privacy.write", "feedback.manage"],
-  warehouse: ["dashboard", "orders.read", "orders.ship", "returns.read", "returns.qc", "inventory.read", "inventory.write", "locations.read"],
+  warehouse: ["dashboard", "orders.read", "orders.ship", "returns.read", "returns.qc", "inventory.read", "inventory.write", "locations.read", "catalog.labels"],
   marketing: ["dashboard", "catalog.read", "promotions.read", "reports.read", "ugc.moderate", "subscribers.read", "feedback.manage"],
   finance: ["dashboard", "orders.read", "returns.read", "refunds.issue", "customers.read", "reports.read", "giftcards.issue", "locations.read"],
 };

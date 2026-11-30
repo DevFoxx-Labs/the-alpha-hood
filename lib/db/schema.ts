@@ -448,7 +448,18 @@ export interface ProductCodesTable {
   updated_at: Date;
 }
 
+/** CODE-30: printed label jobs (who, when, source, lines); lines + source in `doc`. */
+export interface LabelJobsTable {
+  id: string;
+  actor: string;
+  template: string;
+  total: number;
+  doc: string;
+  created_at: Date;
+}
+
 export interface Database {
+  label_jobs: LabelJobsTable;
   product_codes: ProductCodesTable;
   stock_transfers: StockTransfersTable;
   stock_levels: StockLevelsTable;

@@ -194,6 +194,19 @@
   field for it yet (add with POS-M2 store-only offers).
 
 ## Product codes & barcodes (planned — `docs/alpha-hood-store-kit/BARCODES.md`, 2026-11-30)
+- 🟠 **CODE-M1: barcodes not yet scanned on real hardware.** The Code 128 table is checked by tests (107 unique
+  symbols, 11 modules each, Code 128 parity rule, start / stop codes, checksum), but no physical scanner or phone was
+  available here. Print 5 labels on the owner's printer and scan them with the USB scanner and a phone before printing
+  for stock (owner TODO).
+- 🟠 **Thin bars at 203 dpi:** a 17-character size SKU gets 1-dot bars (0.125 mm) on a 50 mm label at 203 dpi, and the
+  A4 65-up sheet also comes out thin. That's below what many scanners read reliably. The 300 dpi template is fine
+  (0.169 mm). The UI warns about this. If the owner's printer is 203 dpi: test-scan first, or use wider labels
+  (e.g. 75 × 25 mm), or shorter SKUs.
+- 🟡 Label sources "receiving batch" and "stock-take variance" (CODE-30) aren't built (store stock changes have no
+  printable batch view yet). Use "Scanned / typed codes" or the product source meanwhile.
+- 🟡 Retail hang tag (50 × 75 mm with MRP, Legal Metrology fields, QR — CODE-22/31) waits for the first store
+  (CODE-M4) and the CA / lawyer's sign-off on the declarations. Bag tags carry no price.
+- 🟡 Label jobs aren't retained / pruned by any job yet (a row per print; small). Add to the retention schedule.
 - 🟠 **CODE-M0 assumptions need the owner's OK** (BARCODES.md §12 Q1–3): SKU format, the type / colour code lists
   (`lib/codes/format.ts` constants — not yet editable in Admin → Categories), keeping today's SKUs. Change them
   before any tag is printed (CODE-M1); after that SKUs are locked.

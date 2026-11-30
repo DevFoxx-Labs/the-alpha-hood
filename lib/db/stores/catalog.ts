@@ -25,8 +25,8 @@ class StaleWrite extends Error {}
 
 export function createSqlCatalogStore(db: SqlDb, p: Primitives): CatalogStore {
   const read = (doc: unknown) => fromJson<ProductRecord>(doc, null as unknown as ProductRecord);
-  type CodeRow = { code: string; kind: string; product_id: string; size: string | null; status: string };
-  const codeView = (c: CodeRow): ProductCode => ({ code: c.code, kind: c.kind as ProductCode["kind"], productId: c.product_id, size: c.size, status: c.status as ProductCode["status"] });
+  type CodeRow = { code: string; kind: string; product_id: string; size: string | null; status: string; locked_at?: Date | string | null };
+  const codeView = (c: CodeRow): ProductCode => ({ code: c.code, kind: c.kind as ProductCode["kind"], productId: c.product_id, size: c.size, status: c.status as ProductCode["status"], lockedAt: c.locked_at ? new Date(c.locked_at).toISOString() : null });
 
   /** CODE-11: brings the code index in line with a written record — inside the caller's transaction. */
   async function syncCodes(trx: SqlDb, r: ProductRecord) {
@@ -161,6 +161,12 @@ export function createSqlCatalogStore(db: SqlDb, p: Primitives): CatalogStore {
     async nextStyleNumber() {
       return p.next("code:style");
     },
+    async lockCodes(list, at) {
+      const codes = [...new Set(list.map((c) => c.trim().toUpperCase()))].filter(Boolean);
+      if (!codes.length) return 0;
+      const r = await db.updateTable("product_codes").set({ locked_at: at, updated_at: at }).where("code", "in", codes).where("locked_at", "is", null).executeTakeFirst();
+      return Number(r.numUpdatedRows);
+    },
   };
 }
 
@@ -240,7 +246,7 @@ type ProductDoc = ProductRecord & { _id: string };
 export function createMongoCatalogStore(conn: Promise<MongoConn>, p: Primitives): CatalogStore {
   const col = async () => (await conn).db.collection<ProductDoc>("products");
   type CodeDoc = { _id: string; kind: ProductCode["kind"]; productId: string; size: string | null; status: ProductCode["status"]; lockedAt: Date | null; createdAt: Date; updatedAt: Date };
-  const codeView = (d: CodeDoc): ProductCode => ({ code: d._id, kind: d.kind, productId: d.productId, size: d.size, status: d.status });
+  const codeView = (d: CodeDoc): ProductCode => ({ code: d._id, kind: d.kind, productId: d.productId, size: d.size, status: d.status, lockedAt: d.lockedAt ? d.lockedAt.toISOString() : null });
 
   /** CODE-11: brings the code index in line with a written record — inside the caller's session transaction. */
   async function syncCodes(c: MongoConn, session: ClientSession, r: ProductRecord) {
@@ -362,6 +368,12 @@ export function createMongoCatalogStore(conn: Promise<MongoConn>, p: Primitives)
     },
     async nextStyleNumber() {
       return p.next("code:style");
+    },
+    async lockCodes(list, at) {
+      const codes = [...new Set(list.map((c) => c.trim().toUpperCase()))].filter(Boolean);
+      if (!codes.length) return 0;
+      const r = await (await conn).db.collection<CodeDoc>("product_codes").updateMany({ _id: { $in: codes }, lockedAt: null }, { $set: { lockedAt: at, updatedAt: at } });
+      return r.modifiedCount;
     },
   };
 }

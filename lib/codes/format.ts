@@ -100,6 +100,8 @@ export interface ProductCode {
   /** null for a colour SKU. */
   size: string | null;
   status: CodeStatus;
+  /** CODE-03: when a printed tag first carried this code (null = never printed). */
+  lockedAt?: string | null;
 }
 
 /** Every code a stored product claims (colour SKU, each size SKU, each GTIN). Upper-case, de-duplicated. */

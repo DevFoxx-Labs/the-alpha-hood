@@ -2,6 +2,14 @@
 
 Items only the owner can do. Never ticked off without the owner's confirmation.
 
+## 2026-11-30 (after CODE-M0/M1: SKUs + barcode labels)
+- [ ] Confirm the SKU format and the type / colour code lists (BARCODES.md §12 Q1–3) **before printing tags for stock**.
+      Once printed, SKUs are locked.
+- [ ] Tell me the label printer model and its dpi (203 or 300), and the label size (BARCODES.md §12 Q4). On 203 dpi a
+      50 × 25 mm label gets very thin bars (see known gaps).
+- [ ] Test print: Admin → Catalogue → Labels → a product → 5 labels → print at 100 % / "Actual size". Scan them with the
+      USB scanner (into Notepad) and a phone camera app, then tell me the result.
+
 ## 2026-11-30 (product codes & barcodes plan — `docs/alpha-hood-store-kit/BARCODES.md` §12)
 - [ ] Confirm the SKU format `AH-{TYPE}-{STYLE}-{COLOUR}-{SIZE}` and approve the product-type and colour code lists.
 - [ ] Decide: keep current product SKUs (recommended) or re-code before anything is printed.

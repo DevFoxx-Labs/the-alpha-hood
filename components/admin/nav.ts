@@ -28,6 +28,7 @@ import {
   Store04Icon,
   DistributionIcon,
   ArrowDataTransferHorizontalIcon,
+  BarCode01Icon,
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 import { can, type Permission, type Role, ROLES } from "@/lib/admin/permissions";
@@ -51,6 +52,7 @@ const ALL: NavItem[] = [
   { type: "section", label: "Catalogue" },
   { label: "Inventory", icon: WarehouseIcon, route: "/admin/inventory", permission: "inventory.read" },
   { label: "Products", icon: PackageIcon, route: "/admin/catalog", permission: "catalog.read" },
+  { label: "Labels", icon: BarCode01Icon, route: "/admin/labels", permission: "catalog.labels" },
   { label: "Homepage", icon: Home01Icon, route: "/admin/homepage", permission: "catalog.read" },
   { label: "Categories", icon: HierarchySquare02Icon, route: "/admin/categories", permission: "catalog.read" },
   { label: "Collections", icon: Layers01Icon, route: "/admin/collections", permission: "catalog.read" },

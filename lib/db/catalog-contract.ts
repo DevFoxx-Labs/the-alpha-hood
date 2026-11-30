@@ -170,7 +170,8 @@ for (const target of testTargets()) {
 
     it("writeMany: all colours or none — a stale version or a taken handle rolls back the inserts too", async () => {
       const [a, b] = (await s.catalog.listRecords()).filter((r) => r.status === "active").slice(0, 2);
-      const fresh = (sku: string, handle: string) => ({ ...structuredClone(a), id: `prd_wm_${sku.toLowerCase()}`, sku, handle, styleId: "style_wm", version: 1 });
+      // A new colour has its own size SKUs (CODE-11: a size SKU belongs to exactly one product).
+      const fresh = (sku: string, handle: string) => ({ ...structuredClone(a), id: `prd_wm_${sku.toLowerCase()}`, sku, handle, styleId: "style_wm", version: 1, sizes: a.sizes.map((x) => ({ ...x, sku: `${sku}-${x.label.replace(/\s/g, "")}` })) });
       // Stale: b's version is wrong → nothing written, not even the insert or a's update.
       const ok = await s.catalog.writeMany([fresh("AH-WM-1", "wm-one")], [
         { record: { ...a, price: 100, version: a.version + 1 }, expectedVersion: a.version },

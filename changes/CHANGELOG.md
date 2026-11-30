@@ -1,5 +1,61 @@
 # Change log
 
+## 2026-11-30 — CODE-M1: barcode labels (CODE-20, 21, 30, 31 bag tag)
+
+**Asked for:** start CODE-M1. Unanswered §12 choices took the recommended options: in-house Code 128 (no package),
+50 × 25 mm bag tags.
+
+- **CODE-20/21 encoders** (`lib/codes/barcode.ts`, pure, no package):
+  - Code 128 set B with the modulo-103 checksum.
+  - EAN-13 (only when a GTIN exists), with the check digit verified.
+  - Output is bars in modules. `moduleMm` sizes each module as a **whole number of printer dots**, so bars print
+    crisp.
+- **CODE-31 template** (`components/labels/barcode-label.tsx`):
+  - Layout: THE ALPHA HOOD, title, colour on its own line (never cut), the **size biggest**, the barcode (SVG rects;
+    text rendered by React, no HTML strings) and the readable SKU.
+  - Black on white, square corners, no price.
+  - Templates: `bag-203`, `bag-300` (50 × 25 mm thermal, one label per page) and `a4-65` (sticker sheet).
+  - Print CSS sets the exact `@page` size with no margins.
+  - `barcodeFit` warns in the UI when bars would be thinner than ~0.165 mm.
+- **CODE-30 jobs** (`lib/codes/labels.ts`, the one service):
+  - The server builds the job from a source:
+    - a product (sizes × quantities);
+    - a dispatched or received transfer (one label per unit);
+    - scanned codes (through `resolveCode`; colour codes, junk and unknown codes are refused).
+  - SKU, title and colour always come from the catalogue. Unknown fields → 422.
+  - Caps: ≤ 500 labels a job and ≤ 2,000 a day per person (counted in the database, one job at a time per person).
+  - Every job is stored in `label_jobs` (migration `2026_12_06_021_label_jobs`, additive, `CHECK total 1–500`,
+    memory / SQL / Mongo) and audited as `labels.print`.
+  - **Creating a job locks its SKUs** (`product_codes.locked_at`, first print time kept; new
+    `CatalogStore.lockCodes`).
+- **Admin → Catalogue → Labels** (`catalog.labels`: owner, store manager, catalogue editor, warehouse):
+  - Pick a source and a template, see a real-size preview, create and print.
+  - Recent jobs, with reprint.
+  - Print page `/admin/print/labels/[id]`: outside the admin shell, `noindex`, labels only.
+  - API: `GET/POST /api/admin/labels`, `GET /api/admin/labels/[id]`.
+- **Threat model:**
+
+  | Abuse case | Defence | Layer |
+  |---|---|---|
+  | Client-chosen SKU or text on a tag | Server-built lines; unknown fields 422 | prevent; test |
+  | Label spam / counterfeit tag runs | Permission, per-job + daily caps, audit | prevent + detect; test |
+  | Malicious scan payload | Normaliser allow-list | prevent; test |
+  | Cross-site print | Same-origin guard | prevent; test |
+  | Code reused after printing | Lock + codes never reused | prevent; test |
+
+- **Verified:**
+  - Encoder tests: table shape, the Code 128 parity rule on all 107 symbols, start/stop, checksum, EAN-13 95 modules +
+    check digit, fit at 203 / 300 dpi.
+  - Label contract on memory + local MySQL: sources, merges, caps, per-person limit, bad input.
+  - Code lock contract.
+  - API negative tests.
+  - Rendered the templates to HTML and checked screenshots at 4×: layout as designed.
+  - `pnpm db:migrate` on local `alpha_hood_dev`: 21 applied.
+  - **Not verified:** scanning on real hardware (no scanner or phone here) — owner TODO. Admin screens weren't opened
+    in a browser (admin sign-in needs an authenticator).
+  - `pnpm typecheck` ✔, `pnpm lint` ✔, `pnpm test`: 60 files, 804 ✔.
+  - `pnpm build` ✔ (throwaway secrets). The first build failed: the print page reads `useParams` outside any `<Suspense>` (the `(print)` group has no shell layout). The page now wraps the screen in `<Suspense>`.
+
 ## 2026-11-30 — CODE-M0: size SKUs, product code index, one resolver (CODE-01…04, 10…12, 70…72)
 
 **Asked for:** start CODE-M0. BARCODES.md §12 Q1–3 are not answered yet, so the recommended choices were used and
@@ -58,7 +114,7 @@ logged as assumptions:
 
 - **Data change on local `alpha_hood_dev`:** `pnpm db:migrate` → 20 applied. 74 products: 74 colour codes and 476 size
   codes written, 0 sizes left without a SKU.
-- **Verified:** see the next lines.
+- **Verified:** typecheck ✔, lint ✔, `pnpm build` ✔ (throwaway secrets). `pnpm test`: 793 tests. Two failed at first: the catalogue contract's `writeMany` fixture (memory + MySQL) copied a product **with its size SKUs** into a new product. The new index refuses that, correctly. The fixture now gives the copy its own size SKUs, and the contract re-runs ✔ (14/14). PostgreSQL / MongoDB not run locally.
 
 ## 2026-11-30 — POS-M0 foundations: GST document series, sales channel, POS roles (BILL-02, SALE-03/04, HQ-01, POS §1)
 
