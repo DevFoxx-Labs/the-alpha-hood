@@ -503,7 +503,22 @@ export interface PosShiftsTable {
   doc: string;
 }
 
+/** POS-M1c: counter bills (GST invoices). UNIQUE number; UNIQUE (device_id, idem_key) — a retry never makes two bills. */
+export interface PosSalesTable {
+  id: string;
+  number: string;
+  store_code: string;
+  device_id: string;
+  shift_id: string;
+  idem_key: string;
+  business_date: string;
+  created_at: Date;
+  total: number;
+  doc: string;
+}
+
 export interface Database {
+  pos_sales: PosSalesTable;
   pos_shifts: PosShiftsTable;
   pos_staff: PosStaffTable;
   pos_devices: PosDevicesTable;

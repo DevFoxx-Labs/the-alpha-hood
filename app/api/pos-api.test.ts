@@ -27,6 +27,11 @@ import { POST as movePOST } from "./pos/shift/movement/route";
 import { POST as closePOST } from "./pos/shift/close/route";
 import { GET as xGET } from "./pos/shift/x/route";
 import { GET as adminShiftsGET } from "./admin/pos/shifts/route";
+import { POST as bagPOST } from "./pos/bag/route";
+import { POST as salePOST } from "./pos/sale/route";
+import { GET as adminSalesGET } from "./admin/pos/sales/route";
+import { bumpSettingsVersion } from "@/lib/settings/version";
+import { resolveStockLedger } from "@/lib/stock/ledger";
 
 /** POS-M1a over HTTP: admin creates registers + staff; a register enrols, a person sets a PIN, signs in, looks up. */
 const ORIGIN = "http://localhost:3000";
@@ -200,5 +205,60 @@ describe("POS-M1b shifts over HTTP", () => {
     expect(hist.shifts[0]).toMatchObject({ status: "closed", variance: 0, openedBy: "Counter S1 cashier", closedBy: "Counter S1 cashier" });
     expect(hist.shifts[0].movements[0]).toMatchObject({ type: "drop", approvedBy: "Counter S1 lead" });
     expect(JSON.stringify(hist)).not.toMatch(/Hash|pin"|739156|482910/);
+  });
+});
+
+describe("POS-M1c selling over HTTP", () => {
+  it("bag → cash sale → same key replays; prices from the server; associate can't take payment; no bill without legal data", async () => {
+    const locs = resolveLocations();
+    if (!(await locs.getByCode("QHT-01"))) {
+      await createLocation(locs, { code: "QHT-01", draft: { ...emptyDraft("store"), name: "Bill API store", status: "active", gstin: "27ABCDE1234F1Z5", address: { line1: "Shop 1, Bill Road", line2: "", landmark: "", city: "Pune", state: "Maharashtra", pincode: "411045" } } });
+    }
+    const product = MOCK_PRODUCTS.find((x) => x.sizes.length > 0 && x.price <= x.mrp && x.price < 2_000_00)!;
+    const size = product.sizes[0].label;
+    await resolveStockLedger().apply(`test-http-sale-${Date.now()}`, [{ locationCode: "QHT-01", productId: product.id, size, delta: 5, reason: "receive" }], { actor: null, note: "test" });
+    const { pairingCode } = await (await devicesPOST(req("/api/admin/pos/devices", "POST", { storeCode: "QHT-01", name: "Bill till" }, { cookie: owner }))).json();
+    const dev = cookieOf(await enrolPOST(req("/api/pos/enrol", "POST", { code: pairingCode })), "ah_pos_dev")!;
+    const person = async (n: string, role: string) => {
+      const { staff, setupCode } = await (await posStaffPOST(req("/api/admin/pos/staff", "POST", { name: n, assignments: [{ storeCode: "QHT-01", role }] }, { cookie: owner }))).json();
+      await pinPOST(req("/api/pos/pin", "POST", { staffId: staff.id, setupCode, pin: "482910" }, { cookie: dev }));
+      return `${dev}; ${cookieOf(await sessionPOST(req("/api/pos/session", "POST", { staffId: staff.id, pin: "482910" }, { cookie: dev })), "ah_pos")}`;
+    };
+    const cashier = await person("Bill cashier", "pos_cashier");
+    const lines = [{ productId: product.id, size, qty: 1, unitPrice: 100 }];
+
+    // Placeholders for the legal name → no bill.
+    vi.stubEnv("LEGAL_ENTITY_NAME", "");
+    bumpSettingsVersion();
+    expect((await bagPOST(req("/api/pos/bag", "POST", { lines }, { cookie: cashier }))).status).toBe(409);
+    vi.stubEnv("LEGAL_ENTITY_NAME", "Test Apparel Pvt Ltd");
+    vi.stubEnv("LEGAL_REGISTERED_ADDRESS", "1 Test Road, Pune 411001");
+    bumpSettingsVersion();
+
+    expect((await bagPOST(req("/api/pos/bag", "POST", { lines }, { cookie: dev }))).status).toBe(401);
+    expect((await bagPOST(req("/api/pos/bag", "POST", { lines }, { cookie: cashier, headers: { origin: "https://evil.example" } }))).status).toBe(403);
+    const bag = (await (await bagPOST(req("/api/pos/bag", "POST", { lines }, { cookie: cashier }))).json()).bag;
+    expect(bag.lines[0].unitPrice).toBe(product.price); // the client's 100 is ignored
+    const sale = { key: "http-sale-key-000000000001", lines, tenders: [{ type: "cash", tendered: 500_000 }] };
+    expect((await salePOST(req("/api/pos/sale", "POST", sale, { cookie: cashier }))).status).toBe(409); // no shift yet
+    expect((await shiftPOST(req("/api/pos/shift", "POST", { float: { notes: { "50000": 1 } } }, { cookie: cashier }))).status).toBe(201);
+    expect((await salePOST(req("/api/pos/sale", "POST", { ...sale, total: 1 }, { cookie: cashier }))).status).toBe(422); // unknown field
+    const made = await salePOST(req("/api/pos/sale", "POST", sale, { cookie: cashier }));
+    expect(made.status).toBe(201);
+    const bill = (await made.json()).sale;
+    expect(bill.number).toMatch(/^QH01\/\d{4}\/000001$/);
+    expect(bill.lines[0].unitPrice).toBe(product.price);
+    const again = await salePOST(req("/api/pos/sale", "POST", sale, { cookie: cashier }));
+    expect(again.status).toBe(200);
+    expect((await again.json()).sale.number).toBe(bill.number);
+
+    expect((await adminSalesGET(req("/api/admin/pos/sales", "GET"))).status).toBe(401);
+    const listed = await (await adminSalesGET(req("/api/admin/pos/sales?store=QHT-01", "GET", undefined, { cookie: owner }))).json();
+    expect(listed.sales.map((x: { number: string }) => x.number)).toEqual([bill.number]);
+    expect(listed.totals).toMatchObject({ bills: 1, payable: bill.totals.payable, cash: bill.totals.payable });
+
+    const associate = await person("Bill associate", "pos_associate");
+    expect((await bagPOST(req("/api/pos/bag", "POST", { lines }, { cookie: associate }))).status).toBe(200);
+    expect((await salePOST(req("/api/pos/sale", "POST", { ...sale, key: "http-sale-key-000000000002" }, { cookie: associate }))).status).toBe(403);
   });
 });

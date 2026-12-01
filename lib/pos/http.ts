@@ -9,6 +9,10 @@ import { type PosAuthDeps, PosAuthError } from "./auth";
 import { resolvePosStore } from "./store";
 import { resolveShifts } from "./shift-store";
 import type { ShiftDeps } from "./shifts";
+import { commerce } from "@/lib/commerce";
+import { resolveStockLedger } from "@/lib/stock/ledger";
+import type { SaleDeps } from "./sale";
+import { resolveSales } from "./sale-store";
 
 /**
  * POS-M1a HTTP helpers. Two httpOnly, SameSite=Strict cookies:
@@ -23,6 +27,8 @@ const secure = () => process.env.NODE_ENV === "production";
 export const posDeps = (): PosAuthDeps => ({ store: resolvePosStore(), locations: resolveLocations() });
 /** POS-M1b: auth deps + the shift store. */
 export const shiftDeps = (): ShiftDeps => ({ ...posDeps(), shifts: resolveShifts() });
+/** POS-M1c: shift deps + sales, the catalogue and store stock. */
+export const saleDeps = (): SaleDeps => ({ ...shiftDeps(), sales: resolveSales(), commerce, stock: resolveStockLedger() });
 export const deviceCookie = (request: Request): string | null => readCookie(request.headers.get("cookie"), POS_DEVICE_COOKIE) ?? null;
 export const sessionCookie = (request: Request): string | null => readCookie(request.headers.get("cookie"), POS_SESSION_COOKIE) ?? null;
 

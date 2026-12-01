@@ -1,29 +1,23 @@
 "use client";
 
-import { ArrowLeft01Icon, LockIcon, Search01Icon } from "@hugeicons/core-free-icons";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useBarcodeScanner, scanFeedback } from "@/components/admin/scan/use-barcode-scanner";
+import { ArrowLeft01Icon, LockIcon } from "@hugeicons/core-free-icons";
+import { useCallback, useEffect, useState } from "react";
 import { AButton, AIcon, AInput } from "@/components/admin/ui";
-import { formatINR } from "@/lib/format";
 import { POS_SCREEN_LOCK_MS } from "@/lib/pos/auth-types";
 import { POS_ROLE_META, type PosRole } from "@/lib/pos/permissions";
 import { cn } from "@/lib/utils";
 import { api } from "./api";
+import { SellPanel } from "./sell-panel";
 import { ShiftPanel } from "./shift-panel";
 
 /**
  * The register (`/pos`, POS-M1a). Enrol → pick your name → PIN → signed in. The screen locks after 2 minutes without
  * input (the session ends; the next person signs in). Everything is checked on the server; this screen only asks.
- * POS-M1b: the shift & cash panel (open / cash movements / X / blind close). Selling and bills arrive in POS-M1c;
- * a signed-in person can also look up any tag (CODE-53).
+ * POS-M1b: the shift & cash panel (open / cash movements / X / blind close). POS-M1c: selling — scan into the bag,
+ * pay (cash / card / UPI on the machine / split) and print the GST bill.
  */
 type Card = { id: string; name: string; role: PosRole; needsPin: boolean; locked: boolean };
 type Register = { name: string; storeCode: string };
-type Lookup =
-  | { kind: "unit"; title: string; colour: string; size: string; price: number; mrp: number; here: number; online: number; otherStores: { code: string; name: string; onHand: number }[]; sizes: { size: string; here: number }[] }
-  | { kind: "colour"; title: string; sizes: { size: string; here: number }[] }
-  | { kind: "retired" | "unknown"; code: string | null };
-
 export function RegisterApp() {
   const [phase, setPhase] = useState<"loading" | "enrol" | "pick" | "pin" | "setup" | "in" | "off">("loading");
   const [register, setRegister] = useState<Register | null>(null);
@@ -81,7 +75,7 @@ export function RegisterApp() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-background">
-      <header className="flex items-center justify-between gap-3 border-b border-border bg-card px-4 py-3">
+      <header className="flex items-center justify-between gap-3 border-b border-border bg-card px-4 py-3 print:hidden">
         <div className="text-sm">
           <b>THE ALPHA HOOD</b> · Register
           {register ? (
@@ -119,8 +113,12 @@ export function RegisterApp() {
         {phase === "setup" && who ? <SetupPin who={who} onBack={() => setPhase("pick")} onDone={() => (setMessage("PIN saved — sign in with it."), setPhase("pin"))} /> : null}
         {phase === "in" && me ? (
           <div className="flex w-full max-w-5xl flex-col items-center gap-6 lg:flex-row lg:items-start lg:justify-center">
-            <ShiftPanel role={me.role} leads={people.filter((p) => p.role === "store_lead" && p.id !== me.id && !p.locked && !p.needsPin).map((p) => ({ id: p.id, name: p.name }))} onSessionEnd={() => void lock()} />
-            <LookupPanel onSessionEnd={() => void lock()} />
+            {me.role !== "pos_associate" ? (
+              <div className="w-full max-w-lg print:hidden">
+                <ShiftPanel role={me.role} leads={people.filter((p) => p.role === "store_lead" && p.id !== me.id && !p.locked && !p.needsPin).map((p) => ({ id: p.id, name: p.name }))} onSessionEnd={() => void lock()} />
+              </div>
+            ) : null}
+            <SellPanel canPay={me.role !== "pos_associate"} onSessionEnd={() => void lock()} />
           </div>
         ) : null}
       </main>
@@ -303,87 +301,6 @@ function SetupPin({ who, onBack, onDone }: { who: Card; onBack: () => void; onDo
         </>
       )}
       {error ? <p className="text-center text-sm text-destructive" role="alert">{error}</p> : null}
-    </div>
-  );
-}
-
-function LookupPanel({ onSessionEnd }: { onSessionEnd: () => void }) {
-  const [code, setCode] = useState("");
-  const [result, setResult] = useState<Lookup | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const look = useCallback(
-    async (raw: string) => {
-      const c = raw.trim();
-      if (!c) return;
-      const r = await api<{ result: Lookup }>(`/api/pos/lookup?code=${encodeURIComponent(c.slice(0, 128))}`);
-      if (!r.ok) {
-        if (r.status === 401) return onSessionEnd();
-        scanFeedback(false);
-        return setError(r.message);
-      }
-      setError(null);
-      scanFeedback(r.data.result.kind === "unit" || r.data.result.kind === "colour");
-      setResult(r.data.result);
-    },
-    [onSessionEnd],
-  );
-  useBarcodeScanner((c) => void look(c));
-  return (
-    <div className="w-full max-w-2xl space-y-4">
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void look(code);
-          setCode("");
-        }}
-      >
-        <AInput ref={input} data-scan-input value={code} onChange={(e) => setCode(e.target.value.slice(0, 128))} placeholder="Scan a tag or type a code" aria-label="Scan a tag or type a code" className="h-12 font-mono" autoFocus />
-        <AButton type="submit" className="h-12" aria-label="Look up">
-          <AIcon icon={Search01Icon} />
-        </AButton>
-      </form>
-      {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
-      {result?.kind === "unit" ? (
-        <section className="rounded-xl border border-border bg-card p-5">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold">{result.title}</h2>
-              <p className="text-sm text-muted-foreground">
-                {result.colour} · Size <b className="text-foreground">{result.size}</b>
-              </p>
-            </div>
-            <div className="text-right">
-              <p className="text-xl font-bold tabular-nums">{formatINR(result.price)}</p>
-              {result.mrp > result.price ? <p className="text-xs text-muted-foreground line-through">MRP {formatINR(result.mrp)}</p> : null}
-            </div>
-          </div>
-          <dl className="mt-4 grid grid-cols-3 gap-3 text-center text-sm">
-            <div className="rounded-lg bg-muted p-3">
-              <dt className="text-xs text-muted-foreground">Here</dt>
-              <dd className="text-2xl font-bold tabular-nums">{result.here}</dd>
-            </div>
-            <div className="rounded-lg bg-muted p-3">
-              <dt className="text-xs text-muted-foreground">Other stores</dt>
-              <dd className="text-2xl font-bold tabular-nums">{result.otherStores.reduce((n, s) => n + s.onHand, 0)}</dd>
-            </div>
-            <div className="rounded-lg bg-muted p-3">
-              <dt className="text-xs text-muted-foreground">Online</dt>
-              <dd className="text-2xl font-bold tabular-nums">{result.online}</dd>
-            </div>
-          </dl>
-          <p className="mt-3 text-xs text-muted-foreground">Sizes here: {result.sizes.map((s) => `${s.size} ${s.here}`).join(" · ")}</p>
-        </section>
-      ) : result?.kind === "colour" ? (
-        <p className="rounded-xl border border-border bg-card p-5 text-sm">
-          {result.title}: that&apos;s the colour code — scan the size tag. Sizes here: {result.sizes.map((s) => `${s.size} ${s.here}`).join(" · ")}
-        </p>
-      ) : result ? (
-        <p className="rounded-xl border border-border bg-card p-5 text-sm">{result.kind === "retired" ? "This tag is no longer sold." : "Unknown tag — type the code printed under the barcode."}</p>
-      ) : (
-        <p className="text-center text-sm text-muted-foreground">Scan any tag to see its price and stock. Selling and bills arrive in the next update.</p>
-      )}
     </div>
   );
 }

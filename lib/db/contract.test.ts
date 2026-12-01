@@ -292,6 +292,8 @@ import "./scan-ops-contract";
 import "./pos-auth-contract";
 // ── POS-M1b: shifts & cash ────────────────────────────────────────────────────────────────────────
 import "./pos-shift-contract";
+// ── POS-M1c: selling & bills ──────────────────────────────────────────────────────────────────────
+import "./pos-sale-contract";
 
 // ── Guard: database code must never reach the browser bundle ─────────────────────────────────────
 import { existsSync as fileExists, readFileSync as readSource, readdirSync, statSync } from "node:fs";

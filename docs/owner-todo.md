@@ -2,6 +2,19 @@
 
 Items only the owner can do. Never ticked off without the owner's confirmation.
 
+## 2026-12-01 (after POS-M1c: selling & bills)
+- [ ] Before the first real bill, fill in Settings → Legal: the company legal name and registered office address.
+      Then fill in Stores & locations: the store's **GSTIN** (it must match the store's state). The register refuses
+      to bill until all three are set.
+- [ ] Show the CA a sample bill:
+  - the layout (POS.md §8 / CGST Rule 46);
+  - cash rounding to the rupee;
+  - the bill series `PU01/2627/000001`;
+  - the ₹2,00,000 cash and PAN rules;
+  - the GST rates in `lib/pricing/gst.ts`.
+- [ ] Name the receipt printer (80 mm thermal?) and the card / UPI machine provider.
+- [ ] Decide the store's discount limits (cashier / store lead) — needed for manual discounts at the counter.
+
 ## 2026-12-01 (after POS-M1b: shifts & cash)
 - [ ] Set the allowed cash difference at close: Settings → Warehouse checks → "Cash difference allowed at shift
       close (₹)". The default is ₹100.

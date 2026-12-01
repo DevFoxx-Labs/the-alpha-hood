@@ -1,5 +1,67 @@
 # Change log
 
+## 2026-12-01 — POS-M1c: selling, payments, GST bills (POS-SALE-01…03/08, POS-PAY-01/03/04/06/07, POS-BILL-01…03/07)
+
+**Asked for:** "M1c". High tier: money + tax records.
+
+**Threat model.**
+- Assets: the price and the bill total, store stock, the gap-free GST series, the drawer.
+- Actors: a cashier lowering prices or "selling" without stock, a tampered register, network retries, two
+  registers selling at once, a bill without a valid seller identity.
+- What stops each one:
+  - **The register sends only product + size + qty and the tenders.** Every price, discount, tax and total is
+    computed on the server (catalogue + `priceCart` channel "pos", CGST + SGST in the store's state). Unknown fields
+    are refused (422); a price above MRP is refused.
+  - **One transaction per sale** (SQL `sqlTx`, Mongo `mongoTx`):
+    - the shift is locked;
+    - stock levels are locked in a fixed order and lowered (short → the whole sale is refused);
+    - the store's series counter is locked and incremented;
+    - the drawer cash is updated and the bill inserted.
+    A failure rolls everything back: no stock sold, **no bill number burnt** (gap-free; tested with 4 parallel sales).
+  - **Idempotency:** the register makes a sale key per bag; UNIQUE (register, key). A retry returns the same bill (200).
+  - **Tenders must cover the bill exactly:** cash rounds to the rupee (rounding line), card / UPI can't give change,
+    one cash tender, a slip can't be used twice. For cards only the last 4 digits + RRN + approval code are kept,
+    never the card number.
+  - **Legal limits** (CA to confirm): cash of ₹2,00,000 or more refused (s.269ST); bills above ₹2,00,000 refused
+    until PAN can be recorded (Rule 114B).
+  - **No bill with placeholder legal data:**
+    - billing is refused while the company name / registered address are placeholders;
+    - billing is refused while the store has no GSTIN, or its GSTIN isn't from the store's state;
+    - billing is refused when two stores would share a series prefix.
+  - **Store scope:** `pos.bag` to price a bag, `pos.tender` to complete (associates can't take payment); a register
+    only sees its own store's bills.
+
+**What changed.**
+- Rules `lib/pos/sale-types.ts`: bag / tender parsing, `settle`, bill prefix, amount in words, GST state codes.
+- Service `lib/pos/sale.ts`: `quoteBag`, `completeSale`, `saleForStore`.
+- Store `lib/pos/sale-store.ts` + `lib/db/stores/sales.ts` (memory / SQL / MongoDB).
+- Data: migration `2026_12_09_024_pos_sales` (additive). Bills are never updated or deleted.
+- Bill numbers: `{2 letters + 2 digits of the store code}/{FY}/{6 digits}`, e.g. `PU01/2627/000001` (16 characters).
+- API:
+  - `POST /api/pos/bag` (120/min per register);
+  - `POST /api/pos/sale` (30/min per register);
+  - `GET /api/admin/pos/sales` (`reports.read`).
+- UI:
+  - Register: scan into the bag, server-priced totals, a "Pay" dialog (cash with quick amounts and change; card /
+    UPI on the machine with slip details; split), then the bill and Print.
+  - Bill (`components/pos/receipt.tsx`, 80 mm): seller, GSTIN, number, date, place of supply, per-line HSN / taxable
+    / CGST / SGST, round-off, total in words, tenders, change, savings, a barcode of the bill number.
+  - Admin → Stores → **Store bills** (`/admin/store-bills`): list, totals by tender, and the bill view.
+- Tests:
+  - `lib/pos/sale-types.test.ts`;
+  - `lib/db/pos-sale-contract.ts` (memory + MySQL): server prices, cash / card / split, replay, short stock, parallel
+    numbering, GSTIN / legal-name refusal, store scope;
+  - `app/api/pos-api.test.ts`: the HTTP flow — the client price is ignored, cross-origin, associate → 403, admin list.
+
+**Not done yet (M1d and later):**
+- UPI dynamic QR with gateway confirmation;
+- void and reprint ("DUPLICATE COPY");
+- the e-receipt;
+- customer attach / B2B bill;
+- manual discounts and coupons at the counter;
+- park / recall;
+- returns.
+
 ## 2026-12-01 — POS-M1b: shifts & cash (POS-SHIFT-01…05)
 
 **Asked for:** continue POS-M1. This is slice **M1b**. High tier: money (cash drawer).

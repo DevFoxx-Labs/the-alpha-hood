@@ -457,4 +457,19 @@ export const MONGO_MIGRATIONS: MongoMigration[] = [
       if (await db.listCollections({ name: "pos_shifts" }, { nameOnly: true }).hasNext()) await db.collection("pos_shifts").drop();
     },
   },
+  {
+    name: "2026_12_09_024_pos_sales",
+    async up(db) {
+      await ensureCollection(db, "pos_sales");
+      await db.collection("pos_sales").createIndexes([
+        { key: { number: 1 }, name: "pos_sales_number_uq", unique: true },
+        { key: { deviceId: 1, key: 1 }, name: "pos_sales_key_uq", unique: true },
+        { key: { storeCode: 1, businessDate: 1 }, name: "pos_sales_store_idx" },
+        { key: { shiftId: 1 }, name: "pos_sales_shift_idx" },
+      ]);
+    },
+    async down(db) {
+      if (await db.listCollections({ name: "pos_sales" }, { nameOnly: true }).hasNext()) await db.collection("pos_sales").drop();
+    },
+  },
 ];

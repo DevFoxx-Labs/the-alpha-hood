@@ -25,7 +25,7 @@ import type { PosStore } from "./store";
  */
 export class PosAuthError extends Error {
   constructor(
-    public readonly code: "pos_disabled" | "not_enrolled" | "invalid_code" | "invalid_pin" | "locked" | "pin_expired" | "no_session" | "forbidden" | "invalid_input" | "conflict" | "needs_approval",
+    public readonly code: "pos_disabled" | "not_enrolled" | "invalid_code" | "invalid_pin" | "locked" | "pin_expired" | "no_session" | "forbidden" | "invalid_input" | "conflict" | "needs_approval" | "out_of_stock" | "not_ready",
     message: string,
     public readonly status: number,
   ) {

@@ -1,0 +1,29 @@
+import { guardPublicWrite, jsonError, PRIVATE_NO_STORE } from "@/lib/http/guard";
+import { rateLimiter } from "@/lib/http/rate-limit";
+import { posContext } from "@/lib/pos/auth";
+import { deviceCookie, posError, saleDeps, sessionCookie } from "@/lib/pos/http";
+import { completeSale } from "@/lib/pos/sale";
+import { asObject, rejectUnknownFields } from "@/lib/validation";
+
+/**
+ * POS-PAY-01/03/04/06/07 + POS-BILL-01/02 POST `{ key, lines, tenders }` → completes the sale: priced again on the
+ * server, tenders must cover it exactly, then stock + bill number + drawer in one transaction. The same `key`
+ * returns the same bill (200, `replay: true`) — a network retry never makes a second bill.
+ * `pos.tender` at this store; same-origin; 30 / min per register.
+ */
+export async function POST(request: Request) {
+  const g = await guardPublicWrite(request, { name: "pos-sale", limit: 60, windowMs: 60_000, maxBytes: 8_192 });
+  if (!g.ok) return g.response;
+  try {
+    const deps = saleDeps();
+    const ctx = await posContext(deps, deviceCookie(request), sessionCookie(request), "pos.tender");
+    const rl = await rateLimiter.hit(`pos-sale:device:${ctx.device.id}`, 30, 60_000);
+    if (!rl.ok) return jsonError(429, "rate_limited", "Too many tries. Wait a moment.");
+    const body = asObject(g.body);
+    rejectUnknownFields(body, ["key", "lines", "tenders"]);
+    const { sale, replay } = await completeSale(deps, ctx, { key: body.key, lines: body.lines, tenders: body.tenders });
+    return Response.json({ sale, replay }, { status: replay ? 200 : 201, headers: PRIVATE_NO_STORE });
+  } catch (error) {
+    return posError(error);
+  }
+}

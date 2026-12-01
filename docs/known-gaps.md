@@ -194,12 +194,8 @@
   field for it yet (add with POS-M2 store-only offers).
 
 ## POS — M1a registers & sign-in (2026-12-01)
-- 🟠 **POS-M1 is only partly built.** M1a (registers, POS staff, PIN sign-in, tag lookup) and M1b (shifts and cash)
-  are done. Still to come:
-  - M1c: selling, payments and GST bills;
-  - M1d: UPI QR, void, reprint, dashboard.
-
-  No sale can be made yet.
+- 🟠 **POS-M1 is mostly built.** M1a (sign-in), M1b (shifts and cash) and M1c (selling, cash / card / UPI-on-machine,
+  GST bills) are done. M1d is still to come: UPI QR, void, reprint, dashboard.
 - 🟠 **Store GSTIN / state, EDC provider, hardware, store return policy are unanswered** (POS.md §13). M1c refuses
   to bill for a store without a GSTIN.
 - 🟡 Admins can unlock / reset PINs. "Store lead unlocks at the register" (POS-AUTH-02) comes with approvals in M2.
@@ -214,7 +210,17 @@
   - There's no alert to the owner for a stale shift or a large difference — they're only visible in Admin → Shifts & cash.
   - The X / Z reports aren't printed yet (receipt printer in M1c).
   - The Z history is capped at the latest 300 rows per filter, with no paging.
-- 🔴 `/security-review` for the POS-M1a + M1b work (High tier: auth + cash) is not done yet. Run it before the store goes
+- 🟡 Selling (M1c):
+  - **The bill layout, cash rounding and the cash / PAN limits need the CA's sign-off** before the first real bill.
+  - The GST rate table is still the demo one (`lib/pricing/gst.ts`).
+  - Card / UPI on the machine are typed in from the slip. There's no settlement-file reconciliation yet.
+  - Bills above ₹2,00,000 are refused, because PAN can't be recorded yet.
+  - No void or reprint (M1d). A wrong bill can't be corrected yet — the register only makes new bills.
+  - No customer, mobile number, B2B GSTIN, coupon, manual discount or park / recall at the counter.
+  - The receipt prints with the browser's print dialog. Printer setup is still to come (owner to name the printer).
+  - The admin bills list shows the latest 500 rows per filter, with no paging or GST export (POS-RPT-05).
+  - Bill prefixes come from the store code (2 letters + 2 digits). Two stores that would clash are refused.
+- 🔴 `/security-review` for the POS-M1a + M1b + M1c work (High tier: auth + cash) is not done yet. Run it before the store goes
   live.
 - 🟡 POS PostgreSQL / MongoDB paths are covered by the contract tests but weren't run locally.
 
