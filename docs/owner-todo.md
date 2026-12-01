@@ -2,6 +2,12 @@
 
 Items only the owner can do. Never ticked off without the owner's confirmation.
 
+## 2026-12-01 (after POS-M1b: shifts & cash)
+- [ ] Set the allowed cash difference at close: Settings → Warehouse checks → "Cash difference allowed at shift
+      close (₹)". The default is ₹100.
+- [ ] Make at least one person a **store lead**. Cash drops and big differences need their PIN.
+- [ ] Decide the cash routine: float amount, when to drop to the safe, and who banks it (bank deposits come in M1d).
+
 ## 2026-12-01 (after POS-M1a: registers & sign-in)
 - [ ] Answer POS.md §13 before selling starts (M1c):
   - the store's state + **GSTIN**;

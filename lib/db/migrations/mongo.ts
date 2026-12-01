@@ -443,4 +443,18 @@ export const MONGO_MIGRATIONS: MongoMigration[] = [
       for (const n of ["pos_sessions", "pos_devices", "pos_staff"]) if (await db.listCollections({ name: n }, { nameOnly: true }).hasNext()) await db.collection(n).drop();
     },
   },
+  {
+    name: "2026_12_08_023_pos_shifts",
+    async up(db) {
+      await ensureCollection(db, "pos_shifts");
+      await db.collection("pos_shifts").createIndexes([
+        { key: { openDevice: 1 }, name: "pos_shifts_open_uq", unique: true, partialFilterExpression: { openDevice: { $type: "string" } } },
+        { key: { storeCode: 1, businessDate: 1 }, name: "pos_shifts_store_idx" },
+        { key: { deviceId: 1, "close.at": -1 }, name: "pos_shifts_device_idx" },
+      ]);
+    },
+    async down(db) {
+      if (await db.listCollections({ name: "pos_shifts" }, { nameOnly: true }).hasNext()) await db.collection("pos_shifts").drop();
+    },
+  },
 ];

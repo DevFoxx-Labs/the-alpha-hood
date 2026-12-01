@@ -7,6 +7,8 @@ import { BackendUnavailableError } from "@/lib/mock-guard";
 import { POS_SESSION_MAX_MS, type PosStaff } from "./auth-types";
 import { type PosAuthDeps, PosAuthError } from "./auth";
 import { resolvePosStore } from "./store";
+import { resolveShifts } from "./shift-store";
+import type { ShiftDeps } from "./shifts";
 
 /**
  * POS-M1a HTTP helpers. Two httpOnly, SameSite=Strict cookies:
@@ -19,6 +21,8 @@ export const POS_SESSION_COOKIE = "ah_pos";
 const secure = () => process.env.NODE_ENV === "production";
 
 export const posDeps = (): PosAuthDeps => ({ store: resolvePosStore(), locations: resolveLocations() });
+/** POS-M1b: auth deps + the shift store. */
+export const shiftDeps = (): ShiftDeps => ({ ...posDeps(), shifts: resolveShifts() });
 export const deviceCookie = (request: Request): string | null => readCookie(request.headers.get("cookie"), POS_DEVICE_COOKIE) ?? null;
 export const sessionCookie = (request: Request): string | null => readCookie(request.headers.get("cookie"), POS_SESSION_COOKIE) ?? null;
 

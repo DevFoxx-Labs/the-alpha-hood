@@ -1,5 +1,57 @@
 # Change log
 
+## 2026-12-01 — POS-M1b: shifts & cash (POS-SHIFT-01…05)
+
+**Asked for:** continue POS-M1. This is slice **M1b**. High tier: money (cash drawer).
+
+**Threat model.**
+- Assets: the cash in the drawer and the honesty of the Z report.
+- Actors: a cashier skimming cash, a cashier "counting to" the expected figure, a tampered register, two taps or two
+  screens doing the same step.
+- What stops each one:
+  - **one open shift per register** — a UNIQUE `open_device` column plus a CHECK, so a race still gives one winner;
+  - **blind count** — the cashier's view and the close request never contain the expected total; the X report is for
+    store leads only (`pos.reports`);
+  - **second person** — a cash drop, or a close with a difference above the limit, needs the PIN of a store lead
+    at this store. Not the cashier's own; wrong PINs count towards that lead's lock;
+  - **conditional writes** on (status, version) — two parallel closes give one Z report;
+  - every amount is computed on the server, in whole rupees, as integer paise;
+  - a paid-out or drop can't exceed the drawer;
+  - **stale shifts** (still open on a later IST business day) are flagged; they block cash moves until closed.
+
+**What changed.**
+- Service `lib/pos/shifts.ts`:
+  - `openShift` — float counted by denomination; the difference vs the last close is flagged;
+  - `moveCash` — paid in, paid out (petty cash), cash drop to safe, drawer opened without a sale; each needs a reason;
+  - `shiftX`;
+  - `closeShift` — returns the Z report.
+- Pure rules in `lib/pos/shift-types.ts` (the expected-cash formula, `shiftView` without the expected total).
+- Shared PIN check `checkPin` + `approve()` in `lib/pos/auth.ts`, used by sign-in and approvals.
+- Setting `POS_VARIANCE_LIMIT_INR` (default ₹100; Settings → Warehouse checks).
+- Data: migration `2026_12_08_023_pos_shifts` (additive; SQL + MongoDB with the same name), with memory / SQL / Mongo
+  stores. Z reports are never deleted.
+- API, all same-origin and rate-limited per register; unknown fields → 422:
+  - `GET/POST /api/pos/shift` (`pos.shift`);
+  - `POST /api/pos/shift/movement`;
+  - `POST /api/pos/shift/close` — 409 `needs_approval` above the limit, and nothing is saved;
+  - `GET /api/pos/shift/x` (`pos.reports`);
+  - `GET /api/admin/pos/shifts` (`reports.read`).
+  `GET /api/pos/session` now also returns the person's id, so they can't be offered as their own approver.
+- UI:
+  - Register (`components/pos/shift-panel.tsx`):
+    - open with a note counter;
+    - four cash buttons;
+    - X report (leads only);
+    - blind close, then the Z summary;
+    - lead PIN fields shown only when needed.
+  - Admin → Stores → **Shifts & cash** (`/admin/shifts`): Z history, difference in red, details with who approved.
+- Tests:
+  - `lib/db/pos-shift-contract.ts` (memory + MySQL): races, approvals, blind close, stale shifts;
+  - `app/api/pos-api.test.ts`: the HTTP flow, cross-origin, cashier → X 403, no expected total in the cashier's view,
+    admin history without PINs.
+
+**Not done yet:** cash sales and refunds feed the drawer from M1c / M3 (0 today). Bank deposits are M1d.
+
 ## 2026-12-01 — POS-M1a: registers, POS staff, PIN sign-in (POS-DEV-07, POS-AUTH-01…05, CODE-53 route)
 
 **Asked for:** start POS-M1. It's split into four slices (M1a sign-in → M1b shifts / cash → M1c selling + bills →

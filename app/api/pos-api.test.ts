@@ -22,6 +22,11 @@ import { GET as registerGET } from "./pos/register/route";
 import { POST as pinPOST } from "./pos/pin/route";
 import { DELETE as sessionDELETE, GET as sessionGET, POST as sessionPOST } from "./pos/session/route";
 import { GET as lookupGET } from "./pos/lookup/route";
+import { GET as shiftGET, POST as shiftPOST } from "./pos/shift/route";
+import { POST as movePOST } from "./pos/shift/movement/route";
+import { POST as closePOST } from "./pos/shift/close/route";
+import { GET as xGET } from "./pos/shift/x/route";
+import { GET as adminShiftsGET } from "./admin/pos/shifts/route";
 
 /** POS-M1a over HTTP: admin creates registers + staff; a register enrols, a person sets a PIN, signs in, looks up. */
 const ORIGIN = "http://localhost:3000";
@@ -150,5 +155,50 @@ describe("POS-M1a over HTTP", () => {
     expect(last).toBe(429);
     ip++;
     expect((await enrolPOST(req("/api/pos/enrol", "POST", { code: "12345678", storeCode: "X" }))).status).toBe(422);
+  });
+});
+
+describe("POS-M1b shifts over HTTP", () => {
+  /** Enrolled register + signed-in cashier + a lead with a PIN (and the lead's own signed-in cookie). */
+  async function till(name: string) {
+    const { pairingCode } = await (await devicesPOST(req("/api/admin/pos/devices", "POST", { storeCode: "PAP-01", name }, { cookie: owner }))).json();
+    const dev = cookieOf(await enrolPOST(req("/api/pos/enrol", "POST", { code: pairingCode })), "ah_pos_dev")!;
+    const person = async (n: string, role: string, pin: string) => {
+      const { staff, setupCode } = await (await posStaffPOST(req("/api/admin/pos/staff", "POST", { name: n, assignments: [{ storeCode: "PAP-01", role }] }, { cookie: owner }))).json();
+      await pinPOST(req("/api/pos/pin", "POST", { staffId: staff.id, setupCode, pin }, { cookie: dev }));
+      const signed = await sessionPOST(req("/api/pos/session", "POST", { staffId: staff.id, pin }, { cookie: dev }));
+      return { id: staff.id as string, cookie: `${dev}; ${cookieOf(signed, "ah_pos")}` };
+    };
+    return { dev, cashier: await person(`${name} cashier`, "pos_cashier", "482910"), lead: await person(`${name} lead`, "store_lead", "739156") };
+  }
+  const float = { notes: { "50000": 2, "10000": 5 }, coins: 15_000 };
+
+  it("open → movements → X (lead only) → blind close; the cashier never sees the expected total", async () => {
+    const { dev, cashier, lead } = await till("Counter S1");
+    expect((await shiftGET(req("/api/pos/shift", "GET", undefined, { cookie: dev }))).status).toBe(401);
+    expect((await shiftPOST(req("/api/pos/shift", "POST", { float }, { cookie: cashier.cookie, headers: { origin: "https://evil.example" } }))).status).toBe(403);
+    expect((await shiftPOST(req("/api/pos/shift", "POST", { float, extra: 1 }, { cookie: cashier.cookie }))).status).toBe(422);
+    expect((await shiftPOST(req("/api/pos/shift", "POST", { float }, { cookie: cashier.cookie }))).status).toBe(201);
+    expect((await shiftPOST(req("/api/pos/shift", "POST", { float }, { cookie: cashier.cookie }))).status).toBe(409);
+    const view = await (await shiftGET(req("/api/pos/shift", "GET", undefined, { cookie: cashier.cookie }))).json();
+    expect(view.shift).toMatchObject({ status: "open", floatTotal: 165_000, stale: false });
+    expect(JSON.stringify(view)).not.toMatch(/expected/i);
+    expect((await movePOST(req("/api/pos/shift/movement", "POST", { type: "drop", amount: 50_000, reason: "Safe" }, { cookie: cashier.cookie }))).status).toBe(409);
+    expect((await movePOST(req("/api/pos/shift/movement", "POST", { type: "drop", amount: 50_000, reason: "Safe", approver: { staffId: lead.id, pin: "739156" } }, { cookie: cashier.cookie }))).status).toBe(200);
+    expect((await xGET(req("/api/pos/shift/x", "GET", undefined, { cookie: cashier.cookie }))).status).toBe(403);
+    // The lead signs in on the same register (that replaces nothing for the cashier's shift — the shift is per register).
+    expect((await (await xGET(req("/api/pos/shift/x", "GET", undefined, { cookie: lead.cookie }))).json()).x).toMatchObject({ expectedCash: 115_000, drops: 50_000 });
+    const off = await closePOST(req("/api/pos/shift/close", "POST", { counted: { notes: { "50000": 1 }, coins: 0 } }, { cookie: cashier.cookie }));
+    expect(off.status).toBe(409);
+    expect((await off.json()).error.code).toBe("needs_approval");
+    const closed = await (await closePOST(req("/api/pos/shift/close", "POST", { counted: { notes: { "50000": 2 }, coins: 15_000 } }, { cookie: cashier.cookie }))).json();
+    expect(closed.z).toMatchObject({ expectedCash: 115_000, counted: 115_000, variance: 0 });
+    expect((await (await shiftGET(req("/api/pos/shift", "GET", undefined, { cookie: cashier.cookie }))).json()).shift).toBeNull();
+    // Admin Z history: reports.read; no hashes or PINs.
+    expect((await adminShiftsGET(req("/api/admin/pos/shifts", "GET"))).status).toBe(401);
+    const hist = await (await adminShiftsGET(req("/api/admin/pos/shifts?store=PAP-01", "GET", undefined, { cookie: owner }))).json();
+    expect(hist.shifts[0]).toMatchObject({ status: "closed", variance: 0, openedBy: "Counter S1 cashier", closedBy: "Counter S1 cashier" });
+    expect(hist.shifts[0].movements[0]).toMatchObject({ type: "drop", approvedBy: "Counter S1 lead" });
+    expect(JSON.stringify(hist)).not.toMatch(/Hash|pin"|739156|482910/);
   });
 });

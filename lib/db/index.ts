@@ -45,6 +45,8 @@ import type { LabelJobStore } from "@/lib/codes/labels";
 import { createMongoLabelJobStore, createSqlLabelJobStore } from "./stores/labels";
 import type { PosStore } from "@/lib/pos/store";
 import { createMongoPosStore, createSqlPosStore } from "./stores/pos";
+import type { ShiftStore } from "@/lib/pos/shift-store";
+import { createMongoShiftStore, createSqlShiftStore } from "./stores/shifts";
 import { createMongoAudit, createMongoRateCounters, createMongoStaffStore, createSqlAudit, createSqlRateCounters, createSqlStaffStore } from "./stores/admin";
 import {
   createMongoAlertStore,
@@ -146,6 +148,8 @@ export interface DbStores {
   labelJobs: LabelJobStore;
   /** POS-M1a: registers, POS staff, register sessions. */
   pos: PosStore;
+  /** POS-M1b: register shifts & cash. */
+  shifts: ShiftStore;
   maintenance: Maintenance;
   /** COMMERCE_PROVIDER=own: catalogue, bag and stock all on this database (built once, cached). */
   own(): OwnCommerce;
@@ -227,6 +231,7 @@ export function createDbStores(cfg: DbConfig): DbStores {
       transfers: createMongoTransferStore(conn, p),
       labelJobs: createMongoLabelJobStore(conn),
       pos: createMongoPosStore(conn),
+      shifts: createMongoShiftStore(conn),
       maintenance: createMongoMaintenance(conn),
       ...catalogParts(createMongoCatalogStore(conn, p), createMongoReviewStore(conn), (catalog) => ({ repo: createMongoCartRepo(conn), inventory: createMongoInventory(conn, p, catalog) })),
     };
@@ -268,6 +273,7 @@ export function createDbStores(cfg: DbConfig): DbStores {
     transfers: createSqlTransferStore(db, p),
     labelJobs: createSqlLabelJobStore(db),
     pos: createSqlPosStore(db),
+    shifts: createSqlShiftStore(db),
     maintenance: createSqlMaintenance(db),
     ...catalogParts(createSqlCatalogStore(db, p), createSqlReviewStore(db), (catalog) => ({ repo: createSqlCartRepo(db), inventory: createSqlInventory(db, p, catalog) })),
   };

@@ -36,7 +36,7 @@ export async function GET(request: Request) {
   try {
     const ctx = await posContext(posDeps(), device, session, "pos.lookup");
     return Response.json(
-      { staff: { name: ctx.staff.name, role: ctx.staff.assignments.find((a) => a.storeCode === ctx.storeCode)?.role }, register: { name: ctx.device.name, storeCode: ctx.storeCode } },
+      { staff: { id: ctx.staff.id, name: ctx.staff.name, role: ctx.staff.assignments.find((a) => a.storeCode === ctx.storeCode)?.role }, register: { name: ctx.device.name, storeCode: ctx.storeCode } },
       { headers: PRIVATE_NO_STORE },
     );
   } catch (error) {

@@ -16,7 +16,7 @@ import {
   type PosStaff,
   type PosStaffCard,
 } from "./auth-types";
-import { POS_ROLES, type PosPermission, posCan, type StoreAssignment } from "./permissions";
+import { canApprove, POS_ROLES, type PosPermission, posCan, type StoreAssignment } from "./permissions";
 import type { PosStore } from "./store";
 
 /**
@@ -25,7 +25,7 @@ import type { PosStore } from "./store";
  */
 export class PosAuthError extends Error {
   constructor(
-    public readonly code: "pos_disabled" | "not_enrolled" | "invalid_code" | "invalid_pin" | "locked" | "pin_expired" | "no_session" | "forbidden" | "invalid_input" | "conflict",
+    public readonly code: "pos_disabled" | "not_enrolled" | "invalid_code" | "invalid_pin" | "locked" | "pin_expired" | "no_session" | "forbidden" | "invalid_input" | "conflict" | "needs_approval",
     message: string,
     public readonly status: number,
   ) {
@@ -223,14 +223,18 @@ export async function setPin(deps: PosAuthDeps, device: PosDevice, input: { staf
 
 // ── Sessions (POS-AUTH-01/03) ─────────────────────────────────────────────────────────────────────
 
-export async function signIn(deps: PosAuthDeps, device: PosDevice, input: { staffId: unknown; pin: unknown }, now = new Date()): Promise<{ token: string; staff: PosStaff }> {
-  const s = await staffAt(deps, device, input.staffId).catch(async (e) => {
-    await verifyPassword(String(input.pin ?? ""), await dummyHash()); // same work either way (timing)
+/**
+ * The ONE PIN check (sign-in and second-person approvals): person at this register's store, not locked, PIN set,
+ * correct; every wrong PIN counts (also in parallel) and 5 lock it; same error + work for unknown people.
+ */
+async function checkPin(deps: PosAuthDeps, device: PosDevice, staffId: unknown, pin: unknown, now: Date): Promise<PosStaff> {
+  const s = await staffAt(deps, device, staffId).catch(async (e) => {
+    await verifyPassword(String(pin ?? ""), await dummyHash()); // same work either way (timing)
     throw e;
   });
   if (s.lockedAt) throw new PosAuthError("locked", "This PIN is locked after too many tries. Ask the store lead to unlock it.", 423);
   if (!s.pinHash) throw new PosAuthError("invalid_pin", "Set your PIN first with your setup code.", 401);
-  const good = typeof input.pin === "string" && /^\d{6}$/.test(input.pin) && (await verifyPassword(input.pin, s.pinHash));
+  const good = typeof pin === "string" && /^\d{6}$/.test(pin) && (await verifyPassword(pin, s.pinHash));
   if (!good) {
     // Every wrong PIN must count, even when guesses arrive in parallel: retry the conditional write on a fresh read.
     let failed = s.failedPins + 1;
@@ -244,15 +248,30 @@ export async function signIn(deps: PosAuthDeps, device: PosDevice, input: { staf
     throw new PosAuthError(failed >= POS_PIN_MAX_ATTEMPTS ? "locked" : "invalid_pin", failed >= POS_PIN_MAX_ATTEMPTS ? "Too many wrong tries — this PIN is locked. Ask the store lead to unlock it." : "Wrong name or PIN.", failed >= POS_PIN_MAX_ATTEMPTS ? 423 : 401);
   }
   if (pinExpired(s, now)) throw new PosAuthError("pin_expired", "Your PIN is older than 90 days. Ask for a setup code to choose a new one.", 401);
-  let current = s;
   if (s.failedPins) {
     const reset = await deps.store.updateStaff(s.id, s, { ...s, failedPins: 0, updatedAt: now.toISOString() });
-    if (reset) current = reset;
+    if (reset) return reset;
   }
+  return s;
+}
+
+export async function signIn(deps: PosAuthDeps, device: PosDevice, input: { staffId: unknown; pin: unknown }, now = new Date()): Promise<{ token: string; staff: PosStaff }> {
+  const current = await checkPin(deps, device, input.staffId, input.pin, now);
   const t = token();
   const at = now.toISOString();
   await deps.store.createSession({ tokenHash: sha256(t), deviceId: device.id, staffId: current.id, storeCode: device.storeCode, staffVersion: current.version, createdAt: at, lastSeenAt: at, expiresAt: new Date(now.getTime() + POS_SESSION_MAX_MS).toISOString() });
   return { token: t, staff: current };
+}
+
+/**
+ * POS.md §1 second-person approval on the same screen: a store lead at THIS store types their PIN. Never the person
+ * asking (no self-approval). Wrong PINs count towards the approver's lock like a sign-in. Returns the approver.
+ */
+export async function approve(deps: PosAuthDeps, device: PosDevice, requesterId: string, input: { approverId: unknown; pin: unknown }, now = new Date()): Promise<PosStaff> {
+  if (input.approverId === requesterId) throw new PosAuthError("forbidden", "Someone else has to approve this.", 403);
+  const approver = await checkPin(deps, device, input.approverId, input.pin, now);
+  if (!canApprove({ id: approver.id, assignments: approver.assignments }, requesterId, device.storeCode)) throw new PosAuthError("forbidden", "Only a store lead of this store can approve.", 403);
+  return approver;
 }
 
 export interface PosContext {

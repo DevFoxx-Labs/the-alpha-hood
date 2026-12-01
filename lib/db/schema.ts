@@ -489,7 +489,22 @@ export interface PosSessionsTable {
   expires_at: Date;
 }
 
+/** POS-M1b: register shifts. open_device = device_id while open (UNIQUE → one open shift per register). */
+export interface PosShiftsTable {
+  id: string;
+  store_code: string;
+  device_id: string;
+  open_device: string | null;
+  status: string;
+  business_date: string;
+  opened_at: Date;
+  closed_at: Date | null;
+  version: number;
+  doc: string;
+}
+
 export interface Database {
+  pos_shifts: PosShiftsTable;
   pos_staff: PosStaffTable;
   pos_devices: PosDevicesTable;
   pos_sessions: PosSessionsTable;

@@ -1051,6 +1051,34 @@ export function sqlMigrations(d: Driver): Record<string, Migration> {
         for (const t of ["pos_sessions", "pos_devices", "pos_staff"]) await db.schema.dropTable(t).ifExists().execute();
       },
     },
+
+    "2026_12_08_023_pos_shifts": {
+      async up(db: AnyDb) {
+        // POS-M1b (POS-SHIFT-01…05). New table only. Never deleted: Z reports are accounting records.
+        await db.schema
+          .createTable("pos_shifts")
+          .ifNotExists()
+          .addColumn("id", "varchar(40)", (col) => col.primaryKey())
+          .addColumn("store_code", "varchar(8)", (col) => col.notNull())
+          .addColumn("device_id", "varchar(40)", (col) => col.notNull())
+          .addColumn("open_device", "varchar(40)")
+          .addColumn("status", "varchar(8)", (col) => col.notNull())
+          .addColumn("business_date", "varchar(10)", (col) => col.notNull())
+          .addColumn("opened_at", c.ts, (col) => col.notNull())
+          .addColumn("closed_at", c.ts)
+          .addColumn("version", "integer", (col) => col.notNull())
+          .addColumn("doc", "text", (col) => col.notNull())
+          .addCheckConstraint("pos_shifts_open_ck", sql`(status = 'open' AND open_device = device_id) OR (status = 'closed' AND open_device IS NULL)`)
+          .modifyEnd(mysqlTable(d))
+          .execute();
+        await createIndex(db, d, "pos_shifts_open_uq", "pos_shifts", ["open_device"], true);
+        await createIndex(db, d, "pos_shifts_store_idx", "pos_shifts", ["store_code", "business_date"]);
+        await createIndex(db, d, "pos_shifts_device_idx", "pos_shifts", ["device_id", "closed_at"]);
+      },
+      async down(db: AnyDb) {
+        await db.schema.dropTable("pos_shifts").ifExists().execute();
+      },
+    },
   };
 }
 

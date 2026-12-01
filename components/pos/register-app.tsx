@@ -8,11 +8,14 @@ import { formatINR } from "@/lib/format";
 import { POS_SCREEN_LOCK_MS } from "@/lib/pos/auth-types";
 import { POS_ROLE_META, type PosRole } from "@/lib/pos/permissions";
 import { cn } from "@/lib/utils";
+import { api } from "./api";
+import { ShiftPanel } from "./shift-panel";
 
 /**
  * The register (`/pos`, POS-M1a). Enrol → pick your name → PIN → signed in. The screen locks after 2 minutes without
  * input (the session ends; the next person signs in). Everything is checked on the server; this screen only asks.
- * Selling, shifts and bills arrive in POS-M1b/M1c — today a signed-in person can look up any tag (CODE-53).
+ * POS-M1b: the shift & cash panel (open / cash movements / X / blind close). Selling and bills arrive in POS-M1c;
+ * a signed-in person can also look up any tag (CODE-53).
  */
 type Card = { id: string; name: string; role: PosRole; needsPin: boolean; locked: boolean };
 type Register = { name: string; storeCode: string };
@@ -21,30 +24,22 @@ type Lookup =
   | { kind: "colour"; title: string; sizes: { size: string; here: number }[] }
   | { kind: "retired" | "unknown"; code: string | null };
 
-async function api<T>(url: string, method = "GET", body?: unknown): Promise<{ ok: true; data: T } | { ok: false; status: number; message: string }> {
-  try {
-    const res = await fetch(url, { method, cache: "no-store", headers: method === "GET" ? undefined : { "Content-Type": "application/json" }, body: method === "GET" ? undefined : JSON.stringify(body ?? {}) });
-    const data = (await res.json().catch(() => null)) as (T & { error?: { message?: string } }) | null;
-    if (!res.ok || !data) return { ok: false, status: res.status, message: data?.error?.message ?? "Something went wrong." };
-    return { ok: true, data };
-  } catch {
-    return { ok: false, status: 0, message: "No connection. Check the store Wi-Fi / 4G and try again." };
-  }
-}
-
 export function RegisterApp() {
   const [phase, setPhase] = useState<"loading" | "enrol" | "pick" | "pin" | "setup" | "in" | "off">("loading");
   const [register, setRegister] = useState<Register | null>(null);
   const [people, setPeople] = useState<Card[]>([]);
   const [who, setWho] = useState<Card | null>(null);
-  const [me, setMe] = useState<{ name: string; role: PosRole } | null>(null);
+  const [me, setMe] = useState<{ id: string; name: string; role: PosRole } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const s = await api<{ staff: { name: string; role: PosRole }; register: Register }>("/api/pos/session");
+    const s = await api<{ staff: { id: string; name: string; role: PosRole }; register: Register }>("/api/pos/session");
     if (s.ok) {
       setRegister(s.data.register);
       setMe(s.data.staff);
+      // People on this register: the store leads who can approve (cash drop, big variance).
+      const r = await api<{ register: Register; staff: Card[] }>("/api/pos/register");
+      if (r.ok) setPeople(r.data.staff);
       return setPhase("in");
     }
     const r = await api<{ register: Register; staff: Card[] }>("/api/pos/register");
@@ -122,7 +117,12 @@ export function RegisterApp() {
         ) : null}
         {phase === "pin" && who ? <PinEntry who={who} message={message} onBack={() => setPhase("pick")} onDone={() => void load()} onError={setMessage} /> : null}
         {phase === "setup" && who ? <SetupPin who={who} onBack={() => setPhase("pick")} onDone={() => (setMessage("PIN saved — sign in with it."), setPhase("pin"))} /> : null}
-        {phase === "in" ? <LookupPanel onSessionEnd={() => void lock()} /> : null}
+        {phase === "in" && me ? (
+          <div className="flex w-full max-w-5xl flex-col items-center gap-6 lg:flex-row lg:items-start lg:justify-center">
+            <ShiftPanel role={me.role} leads={people.filter((p) => p.role === "store_lead" && p.id !== me.id && !p.locked && !p.needsPin).map((p) => ({ id: p.id, name: p.name }))} onSessionEnd={() => void lock()} />
+            <LookupPanel onSessionEnd={() => void lock()} />
+          </div>
+        ) : null}
       </main>
     </div>
   );
