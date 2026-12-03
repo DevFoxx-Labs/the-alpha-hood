@@ -147,7 +147,7 @@ function Block({ resolved, left, heroPriority }: { resolved: ResolvedHomeBlock; 
       return <BrandFilm block={block} />;
 
     case "runway_lookbook":
-      return "looks" in resolved ? <RunwayLookbookBand block={block} looks={resolved.looks} /> : null;
+      return "looks" in resolved ? <RunwayLookbookBand block={block} looks={resolved.looks} layout={resolved.layout} /> : null;
 
     case "trust_strip":
       return (

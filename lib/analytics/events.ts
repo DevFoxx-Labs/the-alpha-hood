@@ -41,6 +41,8 @@ export interface EventMap {
   return_request: { reason: string };
   exchange_chosen: Record<string, never>;
   experiment_view: { experiment: string; variant: string };
+  /** LB-D4 runway lookbook: which look (number on the stage) and what happened. No personal data. */
+  lookbook_interaction: { layout: "store" | "drop"; look: number; action: "view" | "piece" | "add" | "share" | "save" };
 }
 
 export type EventName = keyof EventMap;
@@ -146,6 +148,10 @@ export function toGa4<N extends EventName>(name: N, p: EventMap[N]): Record<stri
     }
     case "return_request":
       return { reason: (e as EventMap["return_request"]).reason };
+    case "lookbook_interaction": {
+      const x = e as EventMap["lookbook_interaction"];
+      return { lookbook_layout: x.layout, look_number: x.look, lookbook_action: x.action };
+    }
     default:
       return {};
   }

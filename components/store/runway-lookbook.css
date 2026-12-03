@@ -99,3 +99,15 @@ a.rwl-shop { text-decoration: none; }
 .rwl-step:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .rwl-step-n { min-width: 40px; text-align: center; font-size: 10px; font-variant-numeric: tabular-nums; color: var(--color-muted-foreground); }
 .rwl-track[data-mode="step"] .rwl-pin { position: relative; }
+
+/* LB-M2: look name + styling note, action row (shop / add the look / save / share), rating on rail cards. */
+.rwl-name { margin: 10px 0 0; font-size: 11px; font-weight: 600; letter-spacing: .08em; }
+.rwl-story { margin: 6px 0 0; max-width: 300px; font-size: 11px; line-height: 1.55; color: var(--color-muted-foreground); }
+.rwl-actions { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.rwl-actions .rwl-shop { margin-top: 0; }
+.rwl-icon-btn { display: grid; place-items: center; width: 36px; height: 36px; margin: -6px 0; padding: 0; border: 0; background: none; color: var(--color-foreground); cursor: pointer; }
+.rwl-icon-btn[aria-pressed="true"] { color: var(--color-accent); }
+.rwl-icon-btn:hover { background: color-mix(in oklab, var(--color-foreground) 7%, transparent); }
+.rwl-icon-btn:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.rwl-rating { grid-column: 1; font-size: 8px; font-weight: 600; letter-spacing: .04em; }
+.rwl-track[data-narrow] .rwl-story { max-width: 62vw; }

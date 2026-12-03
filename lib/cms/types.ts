@@ -207,6 +207,11 @@ export type HomeBlock = Targeting & { id: string } & (
           href: string | null;
           /** LB-C1: what the model wears, e.g. { height: "6'0\"", size: "M" }; absent / null = not shown. */
           model?: { height: string; size: string } | null;
+          /** LB-A5: look name and styling note; absent = none. */
+          name?: string;
+          story?: string;
+          /** LB-A2: per-piece slice of the look (fractions), keyed by product id. */
+          crops?: Record<string, { top: number; bottom: number; x: number }>;
         }[];
       }
     | {

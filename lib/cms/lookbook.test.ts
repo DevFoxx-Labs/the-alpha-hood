@@ -169,8 +169,8 @@ describe("runway lookbook: storefront pieces", () => {
   it("names, prices (server-formatted paise) and links come from the catalogue, in the admin's order; gone picks drop out", () => {
     const [first] = resolveLookbook(block(), byId);
     expect(first.pieces.map((p) => ({ ...p, product: undefined }))).toEqual([
-      { id: "a", name: "Piece a", price: "₹1,299", href: "/products/h-a", image: "/api/media/med_a", left: 10, stock: null, product: undefined },
-      { id: "b", name: "Piece b", price: "₹999.50", href: "/products/h-b", image: null, left: 10, stock: null, product: undefined },
+      { id: "a", name: "Piece a", price: "₹1,299", href: "/products/h-a", image: "/api/media/med_a", crop: null, left: 10, stock: null, rating: null, product: undefined },
+      { id: "b", name: "Piece b", price: "₹999.50", href: "/products/h-b", image: null, crop: null, left: 10, stock: null, rating: null, product: undefined },
     ]);
     expect(first.pieces[0].product).toBe(byId.get("a"));
     expect(first.href).toBe("/products/h-a"); // no button link → the first piece

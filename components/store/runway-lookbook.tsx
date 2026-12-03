@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft01Icon, ArrowRight01Icon, FavouriteIcon, PlusSignIcon, Search01Icon, ShoppingBag01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, ArrowRight01Icon, FavouriteIcon, PlusSignIcon, Search01Icon, Share08Icon, ShoppingBag01Icon } from "@hugeicons/core-free-icons";
 import { Icon } from "@/components/ui/icon";
 import {
   easeInOut,
@@ -61,6 +61,8 @@ export type RunwayProduct = {
   stock?: { label: string; tone: "urgent" | "muted" } | null;
   /** Sold out: no quick add on the card. */
   soldOut?: boolean;
+  /** Rating chip, e.g. { text: "4.6 ★ (12)", label: "Rated 4.6 out of 5 from 12 reviews" }. */
+  rating?: { text: string; label: string } | null;
 };
 
 export type RunwayLink = string | { label: string; href?: string };
@@ -73,6 +75,9 @@ export type RunwayLook = {
   href?: string | null;
   /** Small line under the look number, e.g. "Model is 6'0" · wears M". */
   note?: string | null;
+  /** Look name ("Street Uniform") and a styling note, under the look number. */
+  name?: string | null;
+  story?: string | null;
   /** Responsive sources for the figure (e.g. from next/image getImageProps). */
   srcSet?: string;
   sizes?: string;
@@ -109,6 +114,17 @@ export type RunwayLookbookProps = {
   wishlist?: ReadonlySet<string>;
   /** Called when a rail heart is pressed; without it the cards have no heart. */
   onWishlist?: (productId: string, name: string) => void;
+  /** "Add the look" button on the stage (look index); hidden without it or when the look has no pieces. */
+  onAddLook?: (look: number) => void;
+  /** "Save look" heart on the stage (look index) and whether the look counts as saved. */
+  onSaveLook?: (look: number) => void;
+  isLookSaved?: (look: number) => boolean;
+  /** "Share" button on the stage (look index). */
+  onShareLook?: (look: number) => void;
+  /** A rail card's link was followed (look index, piece index). */
+  onPieceClick?: (look: number, piece: number) => void;
+  /** Open on this look (scroll mode: the page scrolls there once, after load). */
+  startAt?: number | null;
   /** Called by a rail card's "+" (look index, piece index); without it the "+" is decorative. */
   onQuickAdd?: (look: number, piece: number) => void;
   /**
@@ -215,6 +231,12 @@ export function RunwayLookbook({
   onWishlist,
   onQuickAdd,
   onShowPieces,
+  onAddLook,
+  onSaveLook,
+  isLookSaved,
+  onShareLook,
+  onPieceClick,
+  startAt = null,
   mode = "scroll",
   rail = true,
   scrollPerLook = 0.55,
@@ -233,6 +255,7 @@ export function RunwayLookbook({
   const cardRefs = React.useRef<(HTMLDivElement | null)[]>([]);
   const pos = React.useRef({ v: 0 });
   const boundsRef = React.useRef<(() => { start: number; end: number }) | null>(null);
+  const startedRef = React.useRef(false);
   const size = React.useRef({ w: 1, h: 1, railH: 1 });
   const [index, setIndex] = React.useState(0);
   const [narrow, setNarrow] = React.useState(false);
@@ -437,16 +460,27 @@ export function RunwayLookbook({
     pos.current.v = target;
     render();
 
+    // A share link (?look=N): scroll once to that look, without animation, after the first layout.
+    let startFrame = 0;
+    if (startAt !== null && startAt >= 0 && startAt < count && !startedRef.current) {
+      startedRef.current = true;
+      startFrame = requestAnimationFrame(() => {
+        const { start, end } = bounds();
+        jumpTo(start + (Math.min(startAt, steps) / steps) * (end - start));
+      });
+    }
+
     return () => {
       cancelSnap();
       if (frame) cancelAnimationFrame(frame);
+      if (startFrame) cancelAnimationFrame(startFrame);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("wheel", onWheel);
       window.removeEventListener("touchstart", onInput);
       window.removeEventListener("keydown", onInput);
       boundsRef.current = null;
     };
-  }, [stepMode, count, steps, loop, reduced, render]);
+  }, [stepMode, count, steps, loop, reduced, render, startAt]);
 
   // Step mode: the position eases to the chosen look (same easing as the scroll driver), one frame at a time.
   const [stepChoice, setStepTo] = React.useState(0);
@@ -594,16 +628,42 @@ export function RunwayLookbook({
                   ))}
                 </span>
               </p>
-              {look?.href ? (
-                <Link className="rwl-shop rwl-cap" href={look.href}>
-                  {ctaLabel}
-                  <span className="rwl-sr">{": look " + number}</span>
-                </Link>
-              ) : onShopLook ? (
-                <button type="button" className="rwl-shop rwl-cap" onClick={() => onShopLook(index)}>
-                  {ctaLabel}
-                </button>
-              ) : null}
+              {look?.name ? <p className="rwl-name rwl-cap">{look.name}</p> : null}
+              {look?.story ? <p className="rwl-story">{look.story}</p> : null}
+              <div className="rwl-actions">
+                {look?.href ? (
+                  <Link className="rwl-shop rwl-cap" href={look.href}>
+                    {ctaLabel}
+                    <span className="rwl-sr">{": look " + number}</span>
+                  </Link>
+                ) : onShopLook ? (
+                  <button type="button" className="rwl-shop rwl-cap" onClick={() => onShopLook(index)}>
+                    {ctaLabel}
+                  </button>
+                ) : null}
+                {onAddLook && (look?.products?.some((p) => !p.soldOut) ?? false) ? (
+                  <button type="button" className="rwl-shop rwl-cap" onClick={() => onAddLook(index)} aria-haspopup="dialog">
+                    Add the look
+                    <span className="rwl-sr">{" " + number + " to bag"}</span>
+                  </button>
+                ) : null}
+                {onSaveLook && (look?.products?.length ?? 0) > 0 ? (
+                  <button
+                    type="button"
+                    className="rwl-icon-btn"
+                    aria-pressed={isLookSaved?.(index) ?? false}
+                    aria-label={(isLookSaved?.(index) ? "Remove look " : "Save look ") + number + (isLookSaved?.(index) ? " from your wishlist" : " to your wishlist")}
+                    onClick={() => onSaveLook(index)}
+                  >
+                    <Icon icon={FavouriteIcon} size={16} strokeWidth={1.5} fill={isLookSaved?.(index) ? "currentColor" : "none"} />
+                  </button>
+                ) : null}
+                {onShareLook ? (
+                  <button type="button" className="rwl-icon-btn" aria-label={"Share look " + number} onClick={() => onShareLook(index)}>
+                    <Icon icon={Share08Icon} size={16} strokeWidth={1.5} />
+                  </button>
+                ) : null}
+              </div>
               {look?.note ? <p className="rwl-note">{look.note}</p> : null}
             </div>
             {onShowPieces && (narrow || !rail) && (look?.products?.length ?? 0) > 0 ? (
@@ -645,7 +705,7 @@ export function RunwayLookbook({
                     inert={c.look !== index}
                   >
                     {c.p.href ? (
-                      <Link className="rwl-card-link" href={c.p.href} aria-label={c.p.name + ", " + c.p.price} />
+                      <Link className="rwl-card-link" href={c.p.href} aria-label={c.p.name + ", " + c.p.price} onClick={() => onPieceClick?.(c.look, c.j)} />
                     ) : null}
                     {onWishlist && c.p.id ? (
                       <button
@@ -677,6 +737,11 @@ export function RunwayLookbook({
                     <div className="rwl-meta">
                       <span className="rwl-pname rwl-cap">{c.p.name}</span>
                       <span className="rwl-price">{c.p.price}</span>
+                      {c.p.rating ? (
+                        <span className="rwl-rating" aria-label={c.p.rating.label}>
+                          {c.p.rating.text}
+                        </span>
+                      ) : null}
                       {c.p.stock ? (
                         <span className="rwl-stock" data-tone={c.p.stock.tone}>
                           {c.p.stock.label}

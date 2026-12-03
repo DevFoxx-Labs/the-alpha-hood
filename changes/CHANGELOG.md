@@ -1,5 +1,62 @@
 # Change log
 
+## 2026-12-04 — LB-M2: lookbook crops, look names, schedule, share pages, save / add the whole look, ratings, look counts
+
+**Asked for:** "LB-M2 वाला चरण शुरू करो" (`docs/alpha-hood-store-kit/LOOKBOOK.md` §4; details in §7).
+
+**Added**
+- **A2** crop per piece:
+  - Admin: Top / Bottom / Left ↔ right sliders with a live preview.
+  - Server: fractions 0–1, at least 10% tall, keys must be this look's pieces, built without prototype keys.
+- **A5** look name and styling note, shown on the stage, in the sheets and on the share page.
+- **A7** "Show on" (phones / desktop / both) and Starts / Ends per layout, through the existing CMS schedule.
+- **B3** "Add the look" sheet:
+  - one size per piece; one-size pieces are chosen already; sold-out pieces can't be added;
+  - one button, which calls `addManyToBag` in `StoreUIProvider` (each line goes through the cart API);
+  - one toast, naming any pieces that failed.
+- **C2** rating chips on rail cards. The "≥ 3 reviews" rule now lives in one place, `lib/reviews/chip.ts`; product cards
+  use it too.
+- **D1** Share button (the phone's share sheet, else copy link) → `/look/N`:
+  - a page with the look, its name, note, model line and pieces;
+  - its own Open Graph image (`ogLookCard`), drawn from our media store or `assets/lookbook-og`, never a URL;
+  - "See it on the runway" → `/?look=N`, which opens the homepage at that look.
+- **D2** "Save look" heart: every piece of the look on (or off) the wishlist (`setWishlisted`).
+- **D4** look counts:
+  - GA4 event `lookbook_interaction`;
+  - `POST /api/lookbook/events` (same-origin, 120 / 10 min per IP, 128 B, always 204), counted only when `ah_consent`
+    allows analytics (checked in the browser and again on the server);
+  - admin table "How the looks are doing".
+
+  No personal data is kept.
+
+**Threat model (additions)**
+- Prototype pollution through crop keys → `Object.fromEntries` + keys limited to this look's pieces (prevent, tested).
+- Tracking without consent → client gate plus a server cookie check under the current Cookie Policy version (prevent, tested).
+- Counter spam or poisoning → same-origin, rate limit, size cap, strict allow-list body; memory capped at 2,000 rows
+  (prevent, tested).
+- Personal data in counts → none accepted (unknown fields dropped) and none stored (prevent, tested).
+- SSRF through the share image → only media-store ids or the six built-in files (prevent).
+- Open `?look=` → digits only, must match a live look; otherwise ignored (prevent, tested).
+- Price tampering in "Add the look" → each line priced by the cart API from product id + size (existing).
+
+**DPDP**
+- No new cookie or storage key. The GA4 event uses the existing analytics consent.
+- Our own counts hold no personal data and run only with consent. No Privacy Notice change needed. Lawyer review of the
+  notices still pending.
+
+**Verification**
+- `pnpm typecheck` ✓ · `pnpm lint` ✓ · `pnpm test` 969/969 ✓ (new `lib/cms/lookbook-m2.test.ts`, 12 tests).
+- `pnpm build` ✓ (local mock-data preview build, throwaway `SECRET_BOX_KEY`).
+- Headless Chrome on `next start` (drop layout live):
+  - LB-M1 checks still pass at 1440 / 390 / 360 (no overflow, pin, snap, rail / Pieces sheet, quick add, 0 errors).
+  - `/?look=3` opens at Look 3.
+  - Save look toggles the whole look in `ah_wishlist`.
+  - Add the look: the size picker fills and 1 piece lands in the bag (the other piece is sold out).
+  - `/look/2` shows 2 cards and "See it on the runway" → `/?look=2#lookbook-drop`; its OG image is a 200 PNG with the figure.
+  - `/look/999` → 404.
+- Not checked in a browser: the admin card (sign-in needed) and the GA4 hit (no GA ID locally).
+- Note: `.next` is again a mock-data preview build. Rebuild before any other use.
+
 ## 2026-12-03 — LB-M1: runway lookbook shoppable on phones, quick add, stock, model info, cut-out checks, admin preview
 
 **Asked for:** "LB-M1 वाला चरण शुरू करो" (`docs/alpha-hood-store-kit/LOOKBOOK.md` §4).

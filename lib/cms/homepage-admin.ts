@@ -9,6 +9,7 @@ import { asObject } from "@/lib/validation";
 import { BUILTIN_IMAGES, builtInContent, LOOKBOOK_IMAGES, lookbookMediaIdsOf, envLandingLayout, type HomepageContent, landingLayout, HOMEPAGE_LIMITS, mediaIdsOf, parseHomepage, productIdsOf } from "./homepage";
 import { MOCK_DROP_HOMEPAGE, MOCK_HOMEPAGE } from "./mock-home";
 import { checkCutout } from "@/lib/catalog/cutout";
+import { lookbookStats } from "./lookbook-stats";
 
 /**
  * Admin → Homepage, server side (one service for the API). Reads and saves `homepage` in the catalogue documents
@@ -59,6 +60,8 @@ export async function homepageView(deps: CatalogAdminDeps, alerts?: AlertStore) 
     builtInImages: BUILTIN_IMAGES,
     /** Built-in cut-out looks for the runway lookbook (placeholders). */
     lookbookImages: LOOKBOOK_IMAGES,
+    /** LB-D4: look counts (consented visitors only, this server since it started; no personal data). */
+    lookbookStats: lookbookStats(),
     /** Films built by scripts/build-brand-film.py, for the film band's picker. */
     films: FILM_IDS,
     limits: HOMEPAGE_LIMITS,

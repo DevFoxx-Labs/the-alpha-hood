@@ -1,34 +1,49 @@
 "use client";
 
 import { getImageProps } from "next/image";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useConsent } from "@/components/consent/consent-provider";
 import { ProductCard } from "@/components/store/product-card";
 import { QuickAddSheet } from "@/components/store/quick-add-sheet";
 import { RunwayLookbook, type RunwayLook } from "@/components/store/runway-lookbook";
 import { useStoreUI } from "@/components/store/store-ui-provider";
+import { showMessageToast } from "@/components/store/toast";
+import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import type { LookbookBlock, ResolvedLook } from "@/lib/cms/lookbook";
+import type { LandingLayout } from "@/lib/cms/homepage";
+import { type LookbookBlock, lookIndexFromParam, type ResolvedLook } from "@/lib/cms/lookbook";
+import { AddLookSheet } from "./add-look-sheet";
+import { trackLookbook } from "./lookbook-track";
 
 /**
  * The runway lookbook as a homepage section (block `runway_lookbook`, Admin → Homepage → Runway lookbook).
  * Between other sections, so it never loops (a loop would trap the page scroll) and has no header of its own: the
  * stage pins under the store's sticky header (56 px phones / 64 px desktop) and, on phones, stops above the tab bar.
  *
- * LB-M1:
- * - B1 phones (and rail off): a "Pieces (n)" button opens a bottom sheet of the look's pieces as product cards —
- *   price, stock, wishlist and quick add, exactly like everywhere else in the store.
- * - B2 the rail's "+" opens the size sheet (one size → straight into the bag). The cart API prices it.
- * - B5 "Only N left" / "Sold out · Notify me" from real stock (sold out = no "+", the card links to the product page,
- *   where Notify me lives).
- * - C1 "Model is 6'0" · wears M" under the look number.
- * - A3 figures go through the image pipeline (AVIF / WebP, srcset) instead of the original PNG.
+ * LB-M1: B1 "Pieces (n)" sheet on phones · B2 quick add from the rail · B5 stock lines · C1 model line ·
+ * A3 figures through the image pipeline.
+ * LB-M2:
+ * - A2 the admin's crop per piece (when there is no product photo); A5 look name + styling note.
+ * - B3 "Add the look": one sheet, a size per piece, one button (each line priced by the cart API).
+ * - C2 rating on rail cards (enough reviews only).
+ * - D1 "Share": the native share sheet or a copied link to `/look/N` (own preview image); `/?look=N` opens here.
+ * - D2 "Save look": every piece of the look on (or off) the wishlist.
+ * - D4 views / piece clicks / adds / shares / saves → GA4 and our own counts, only with analytics consent.
  */
 
-/** A slice of the look for piece `j` of `k` when a piece has no photo: top to bottom, overlapping a little. */
+/** A slice of the look for piece `j` of `k` when a piece has no photo and no admin crop: top to bottom, overlapping. */
 export function lookCrop(j: number, k: number): { top: number; bottom: number } {
   if (k <= 1) return { top: 0, bottom: 1 };
   const step = 1 / k;
   return { top: Math.max(0, j * step - 0.06), bottom: Math.min(1, (j + 1) * step + 0.12) };
+}
+
+/**
+ * The share link for a look: its own page `/look/N` (with a per-look preview image for WhatsApp / Instagram), whose
+ * "See it on the runway" opens the homepage at `/?look=N#<section>`.
+ */
+export function lookShareUrl(origin: string, number: number): string {
+  return `${origin}/look/${number}`;
 }
 
 /** The front figure is ~80% of the stage height and about 0.45× as wide as it is tall. */
@@ -39,10 +54,34 @@ function figureSources(src: string) {
   return { src: props.src, srcSet: props.srcSet, sizes: props.sizes };
 }
 
-export function RunwayLookbookBand({ block, looks }: { block: LookbookBlock; looks: ResolvedLook[] }) {
-  const { wishlist, toggleWishlist, addToBag } = useStoreUI();
+const noSubscribe = () => () => {};
+/** `?look=` of the URL the page was opened with (null on the server and without one). */
+const readLookParam = () => new URLSearchParams(window.location.search).get("look");
+
+export function RunwayLookbookBand({ block, looks, layout }: { block: LookbookBlock; looks: ResolvedLook[]; layout: LandingLayout }) {
+  const { wishlist, toggleWishlist, setWishlisted, addToBag } = useStoreUI();
+  const { allowed } = useConsent();
+  const analytics = allowed("analytics");
   const [piecesOf, setPiecesOf] = useState<number | null>(null);
+  const [lookOf, setLookOf] = useState<number | null>(null);
   const [quick, setQuick] = useState<{ look: number; piece: number } | null>(null);
+  const param = useSyncExternalStore(noSubscribe, readLookParam, () => null);
+  const startAt = lookIndexFromParam(param, block.firstNumber, looks.length);
+
+  const count = (look: number, kind: Parameters<typeof trackLookbook>[2]) => {
+    const n = looks[look]?.number;
+    if (n) trackLookbook(layout, n, kind, analytics);
+  };
+
+  // D4 "view": each look counted once per page view, when it comes to the front.
+  const seen = useRef(new Set<number>());
+  const [front, setFront] = useState(0);
+  useEffect(() => {
+    if (seen.current.has(front)) return;
+    seen.current.add(front);
+    const n = looks[front]?.number;
+    if (n) trackLookbook(layout, n, "view", analytics);
+  }, [front, looks, layout, analytics]);
 
   const items = useMemo<RunwayLook[]>(
     () =>
@@ -51,6 +90,8 @@ export function RunwayLookbookBand({ block, looks }: { block: LookbookBlock; loo
         alt: l.alt,
         href: l.href,
         note: l.model,
+        name: l.name,
+        story: l.story,
         products: l.pieces.map((p, j) => ({
           id: p.id,
           href: p.href,
@@ -58,7 +99,8 @@ export function RunwayLookbookBand({ block, looks }: { block: LookbookBlock; loo
           price: p.price,
           stock: p.stock,
           soldOut: p.left <= 0,
-          ...(p.image ? { src: p.image } : { crop: lookCrop(j, l.pieces.length) }),
+          rating: p.rating,
+          ...(p.image ? { src: p.image } : { crop: p.crop ?? lookCrop(j, l.pieces.length) }),
         })),
       })),
     [looks],
@@ -67,6 +109,31 @@ export function RunwayLookbookBand({ block, looks }: { block: LookbookBlock; loo
 
   const quickProduct = quick ? looks[quick.look]?.pieces[quick.piece]?.product : undefined;
   const sheetLook = piecesOf !== null ? looks[piecesOf] : undefined;
+  const addLook = lookOf !== null ? looks[lookOf] : undefined;
+  const saved = (i: number) => {
+    const ids = looks[i]?.pieces.map((p) => p.id) ?? [];
+    return ids.length > 0 && ids.every((id) => wishlist.has(id));
+  };
+
+  const share = async (i: number) => {
+    const look = looks[i];
+    if (!look) return;
+    const url = lookShareUrl(window.location.origin, look.number);
+    const title = `${block.title} · Look ${look.number}${look.name ? ` — ${look.name}` : ""}`;
+    count(i, "share");
+    try {
+      if (navigator.share) {
+        await navigator.share({ title, url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      showMessageToast("Link copied");
+    } catch (e) {
+      // The visitor closed the share sheet: nothing to say.
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      showMessageToast("Couldn't share this look. Copy the address from your browser instead.");
+    }
+  };
 
   return (
     // Phones: the fixed bottom tab bar (components/store/mobile-tab-bar.tsx, ~56 px + max(12 px, safe area)) would
@@ -83,30 +150,62 @@ export function RunwayLookbookBand({ block, looks }: { block: LookbookBlock; loo
         ctaLabel={block.ctaLabel}
         firstNumber={block.firstNumber}
         rail={block.rail}
+        startAt={startAt}
+        onIndexChange={setFront}
         wishlist={wishlist}
         onWishlist={(id) => toggleWishlist(id)}
         onQuickAdd={(look, piece) => {
           const product = looks[look]?.pieces[piece]?.product;
           if (!product) return;
+          count(look, "add");
           // One size: straight into the bag, like the product card.
           if (product.sizes.length === 1) void addToBag(product, product.sizes[0].label);
           else setQuick({ look, piece });
         }}
+        onPieceClick={(look) => count(look, "piece")}
         onShowPieces={setPiecesOf}
+        onAddLook={setLookOf}
+        isLookSaved={saved}
+        onSaveLook={(i) => {
+          const ids = looks[i]?.pieces.map((p) => p.id) ?? [];
+          const on = !saved(i);
+          setWishlisted(ids, on);
+          if (on) count(i, "save");
+          showMessageToast(on ? `Look ${looks[i].number} saved to your wishlist` : `Look ${looks[i].number} removed from your wishlist`);
+        }}
+        onShareLook={(i) => void share(i)}
         ariaLabel={block.title}
       />
 
       {quickProduct ? <QuickAddSheet product={quickProduct} open={!!quick} onOpenChange={(v) => !v && setQuick(null)} /> : null}
 
+      {addLook ? <AddLookSheet key={addLook.number} look={addLook} open={lookOf !== null} onOpenChange={(v) => !v && setLookOf(null)} onAdded={() => lookOf !== null && count(lookOf, "add")} /> : null}
+
       <Sheet open={piecesOf !== null} onOpenChange={(v) => !v && setPiecesOf(null)}>
         <SheetContent side="bottom" className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-5">
           <SheetTitle className="text-[12px] font-bold uppercase tracking-[0.12em]">
-            {piecesOf !== null ? `Look ${block.firstNumber + piecesOf}` : ""} · {sheetLook?.pieces.length ?? 0} pieces
+            {sheetLook ? `Look ${sheetLook.number}` : ""}
+            {sheetLook?.name ? ` · ${sheetLook.name}` : ""} · {sheetLook?.pieces.length ?? 0} pieces
           </SheetTitle>
           <SheetDescription className="mt-1 text-[12px]">{sheetLook?.model ?? "Pick a size and add any piece to your bag."}</SheetDescription>
+          {sheetLook?.pieces.some((p) => p.left > 0) ? (
+            <Button
+              variant="outline"
+              className="mt-4 w-full"
+              onClick={() => {
+                const i = piecesOf;
+                setPiecesOf(null);
+                setLookOf(i);
+              }}
+            >
+              Add the whole look
+            </Button>
+          ) : null}
           <div className="mt-4 grid grid-cols-2 gap-x-2.5 gap-y-5">
             {sheetLook?.pieces.map((p, i) => (
-              <ProductCard key={p.id} product={p.product} listName={`Lookbook: ${block.title}`} index={i} showSwatches={false} />
+              <div key={p.id} onClickCapture={(e) => (e.target as HTMLElement).closest("a[href]") && piecesOf !== null && count(piecesOf, "piece")}>
+                <ProductCard product={p.product} listName={`Lookbook: ${block.title}`} index={i} showSwatches={false} />
+              </div>
             ))}
           </div>
         </SheetContent>

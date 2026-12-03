@@ -26,6 +26,11 @@ interface StoreUI {
   cartBusy: boolean;
   refreshCart: () => Promise<void>;
   addToBag: (product: Product, size: string) => Promise<boolean>;
+  /**
+   * LB-B3: several pieces at once (one line each, in order, through the same cart API that prices every line).
+   * One toast for the lot; pieces the server refuses are named, the others stay in the bag.
+   */
+  addManyToBag: (items: { product: Product; size: string }[]) => Promise<{ added: number; failed: string[] }>;
   updateLine: (lineId: string, input: { size?: string; quantity?: number }) => Promise<void>;
   removeLine: (lineId: string) => Promise<void>;
   applyCoupon: (code: string) => Promise<{ ok: boolean; message?: string }>;
@@ -33,6 +38,8 @@ interface StoreUI {
   wishlist: ReadonlySet<string>;
   /** `item` (when known) is reported as add_to_wishlist analytics on add. */
   toggleWishlist: (productId: string, item?: AnalyticsItem) => void;
+  /** LB-D2: put several products on (or take them off) the wishlist at once. */
+  setWishlisted: (productIds: string[], on: boolean) => void;
 }
 
 const StoreUIContext = createContext<StoreUI | null>(null);
@@ -149,6 +156,29 @@ export function StoreUIProvider({ children }: { children: React.ReactNode }) {
     [mutate, setCartOpen],
   );
 
+  const addManyToBag = useCallback(
+    async (items: { product: Product; size: string }[]) => {
+      let added = 0;
+      const failed: string[] = [];
+      // One at a time: the cart is one row per visitor and each add re-prices it on the server.
+      for (const { product, size } of items) {
+        const r = await mutate("/api/cart/lines", "POST", { productId: product.id, size, quantity: 1 }, "Couldn't add to bag.");
+        if (r.ok) {
+          added++;
+          track("add_to_cart", { item: itemFromProduct(product, { size, quantity: 1 }) });
+        } else failed.push(product.title);
+      }
+      if (added && !failed.length) {
+        const first = items[0];
+        showBagToast({ title: added === 1 ? first.product.title : `${added} pieces of the look`, size: added === 1 ? first.size : items.map((x) => x.size).join(" · "), image: first.product.images[0] }, () => setCartOpen(true));
+      } else if (failed.length) {
+        showMessageToast(added ? `Added ${added}. Couldn't add: ${failed.join(", ")}.` : `Couldn't add: ${failed.join(", ")}.`);
+      }
+      return { added, failed };
+    },
+    [mutate, setCartOpen],
+  );
+
   const updateLine = useCallback(
     async (lineId: string, input: { size?: string; quantity?: number }) => {
       const r = await mutate(`/api/cart/lines/${encodeURIComponent(lineId)}`, "PATCH", input, "Couldn't update your bag.");
@@ -188,6 +218,17 @@ export function StoreUIProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const setWishlisted = useCallback((productIds: string[], on: boolean) => {
+    setWishlist((current) => {
+      const next = new Set(current);
+      for (const id of productIds) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }, []);
+
   const lines = useMemo(() => cart?.lines ?? [], [cart]);
   const value = useMemo<StoreUI>(
     () => ({
@@ -201,14 +242,16 @@ export function StoreUIProvider({ children }: { children: React.ReactNode }) {
       cartBusy,
       refreshCart,
       addToBag,
+      addManyToBag,
       updateLine,
       removeLine,
       applyCoupon,
       removeCoupon,
       wishlist,
       toggleWishlist,
+      setWishlisted,
     }),
-    [menuOpen, cartOpen, setCartOpen, cart, lines, cartBusy, refreshCart, addToBag, updateLine, removeLine, applyCoupon, removeCoupon, wishlist, toggleWishlist],
+    [menuOpen, cartOpen, setCartOpen, cart, lines, cartBusy, refreshCart, addToBag, addManyToBag, updateLine, removeLine, applyCoupon, removeCoupon, wishlist, toggleWishlist, setWishlisted],
   );
 
   return <StoreUIContext.Provider value={value}>{children}</StoreUIContext.Provider>;

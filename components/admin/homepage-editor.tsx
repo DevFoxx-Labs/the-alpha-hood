@@ -4,7 +4,7 @@ import { Add01Icon, ArrowDown01Icon, ArrowUp01Icon, Delete02Icon, ImageUpload01I
 import type { IconSvgElement } from "@hugeicons/react";
 import Image from "next/image";
 import { useEffect, useId, useState } from "react";
-import type { HomepageContent, LandingLayout, StoredAmbassador, StoredCampaign, StoredDrop, StoredFilm, StoredHeroSlide, StoredLimited, StoredLookbook, StoredMarquee, StoredPoints, StoredSeo, StoredSpotlight } from "@/lib/cms/homepage";
+import type { HomepageContent, LandingLayout, StoredAmbassador, StoredCampaign, StoredDrop, StoredFilm, StoredHeroSlide, LookbookCrop, StoredLimited, StoredLookbook, StoredMarquee, StoredPoints, StoredSeo, StoredSpotlight } from "@/lib/cms/homepage";
 import { cn } from "@/lib/utils";
 import { adminApi, notify, useAdmin } from "./admin-shell";
 import { type HoldColour, SoldOutHold } from "./sold-out-hold";
@@ -27,6 +27,8 @@ interface View {
   builtInImages: string[];
   /** Built-in cut-out looks for the runway lookbook (placeholders). */
   lookbookImages: string[];
+  /** LB-D4 look counts (consented visitors, this server since it started). */
+  lookbookStats: { since: string; store: LookStatsRow[]; drop: LookStatsRow[] };
   /** Film ids built by scripts/build-brand-film.py. */
   films: string[];
   productTitles: Record<string, string>;
@@ -37,6 +39,16 @@ interface View {
   /** What the store shows right now. */
   liveLayout: LandingLayout;
   limits: { slides: number; headlineLines: number; seoGroups: number; seoLinks: number; seoParagraphs: number; ambassadorProducts: number; limitedProducts: number; editionMax: number; spotlights: number; spotlightDetails: number; points: number; tapeWords: number; tapeWordLength: number; lookbookLooks: number; lookbookPieces: number; lookbookFirstNumber: number };
+}
+
+interface LookStatsRow {
+  look: number;
+  view: number;
+  piece: number;
+  add: number;
+  share: number;
+  save: number;
+  addRate: number;
 }
 
 interface StyleStock {
@@ -525,7 +537,7 @@ export function HomepageScreen() {
             : ""}
         </p>
         {lookbook !== null ? (
-          <LookbookFields key={target} value={lookbook} onChange={editLookbook} builtIns={view.lookbookImages} stock={view.stock} titles={titles} onTitles={(t) => setTitles((x) => ({ ...x, ...t }))} limits={view.limits} disabled={!canEdit} />
+          <LookbookFields key={target} value={lookbook} onChange={editLookbook} builtIns={view.lookbookImages} stock={view.stock} stats={view.lookbookStats[target]} statsSince={view.lookbookStats.since} titles={titles} onTitles={(t) => setTitles((x) => ({ ...x, ...t }))} limits={view.limits} disabled={!canEdit} />
         ) : null}
       </Card>
 
@@ -1055,6 +1067,8 @@ function LookbookPreview({ value, titles, stock }: { value: StoredLookbook; titl
     src: l.image,
     alt: l.alt,
     note: l.model ? `Model is ${l.model.height} · wears ${l.model.size}` : null,
+    name: l.name || null,
+    story: l.story || null,
     href: null,
     products: l.productIds.map((pid, j, all) => {
       const w = pieceWarning(pid, stock[pid]?.colours);
@@ -1062,7 +1076,7 @@ function LookbookPreview({ value, titles, stock }: { value: StoredLookbook; titl
       return {
         name: titles[pid] ?? "Picked product",
         price: "Price from the product",
-        crop: all.length > 1 ? { top: Math.max(0, j * step - 0.06), bottom: Math.min(1, (j + 1) * step + 0.12) } : undefined,
+        crop: l.crops?.[pid] ?? (all.length > 1 ? { top: Math.max(0, j * step - 0.06), bottom: Math.min(1, (j + 1) * step + 0.12) } : undefined),
         stock: w.tone === "danger" || w.tone === "warning" ? { label: w.label, tone: w.tone === "danger" ? ("muted" as const) : ("urgent" as const) } : null,
       };
     }),
@@ -1092,7 +1106,98 @@ function LookbookPreview({ value, titles, stock }: { value: StoredLookbook; titl
   );
 }
 
-function LookbookFields({ value, onChange, builtIns, stock, titles, onTitles, limits, disabled }: { value: StoredLookbook; onChange: (v: StoredLookbook) => void; builtIns: string[]; stock: Record<string, StyleStock>; titles: Record<string, string>; onTitles: (t: Record<string, string>) => void; limits: View["limits"]; disabled: boolean }) {
+/** LB-A2: which slice of the look a piece's card shows when it has no product photo. Sliders + a live crop preview. */
+function CropFields({ id, image, label, value, auto, onChange }: { id: string; image: string; label: string; value: LookbookCrop | undefined; auto: LookbookCrop; onChange: (v: LookbookCrop | undefined) => void }) {
+  const c = value ?? auto;
+  const set = (patch: Partial<LookbookCrop>) => {
+    const next = { ...c, ...patch };
+    // Keep at least 10% between top and bottom (the server's rule).
+    if (next.bottom - next.top < 0.1) return;
+    onChange(next);
+  };
+  const span = Math.max(0.05, c.bottom - c.top);
+  const pct = (n: number) => `${Math.round(n * 100)}%`;
+  return (
+    <div className="flex gap-3 rounded-md border border-border p-2">
+      <div className="relative h-24 w-16 shrink-0 overflow-hidden rounded bg-muted" aria-hidden="true">
+        {/* eslint-disable-next-line @next/next/no-img-element -- a crop preview of the admin's own image */}
+        <img src={image} alt="" className="absolute left-1/2 max-w-none" style={{ height: `${(100 / span).toFixed(2)}%`, top: `${((-c.top / span) * 100).toFixed(2)}%`, transform: `translateX(${(-c.x * 100).toFixed(1)}%)` }} />
+      </div>
+      <div className="min-w-0 flex-1 space-y-1.5 text-xs">
+        <div className="flex items-center justify-between gap-2">
+          <span className="truncate font-medium">{label}</span>
+          {value ? (
+            <button type="button" className="shrink-0 text-muted-foreground underline" onClick={() => onChange(undefined)}>
+              Automatic
+            </button>
+          ) : (
+            <span className="shrink-0 text-muted-foreground">Automatic</span>
+          )}
+        </div>
+        {(
+          [
+            ["top", "Top", c.top],
+            ["bottom", "Bottom", c.bottom],
+            ["x", "Left ↔ right", c.x],
+          ] as const
+        ).map(([k, name, v]) => (
+          <label key={k} htmlFor={`${id}-${k}`} className="flex items-center gap-2">
+            <span className="w-20 shrink-0 text-muted-foreground">{name}</span>
+            <input id={`${id}-${k}`} type="range" min={0} max={1} step={0.01} value={v} onChange={(e) => set({ [k]: Number(e.target.value) })} className="min-w-0 flex-1 accent-[hsl(var(--primary))]" aria-valuetext={pct(v)} />
+            <span className="w-9 shrink-0 text-right tabular-nums">{pct(v)}</span>
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** LB-D4: how each look did (consented visitors only). */
+function LookStats({ rows, since, firstNumber, count }: { rows: LookStatsRow[]; since: string; firstNumber: number; count: number }) {
+  const shown = rows.filter((r) => r.look >= firstNumber && r.look < firstNumber + count);
+  return (
+    <div className="space-y-1.5">
+      <ALabel>How the looks are doing</ALabel>
+      {shown.length === 0 ? (
+        <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">No visits counted yet. Only visitors who accepted analytics cookies are counted.</p>
+      ) : (
+        <div className="overflow-x-auto rounded-md border border-border">
+          <table className="w-full text-xs">
+            <thead className="bg-muted/50 text-left text-muted-foreground">
+              <tr>
+                {["Look", "Views", "Piece clicks", "Adds to bag", "Adds per 100 views", "Saves", "Shares"].map((h) => (
+                  <th key={h} scope="col" className="px-3 py-2 font-medium">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.look} className="border-t border-border tabular-nums">
+                  <th scope="row" className="px-3 py-2 text-left font-medium">
+                    {r.look}
+                  </th>
+                  <td className="px-3 py-2">{r.view}</td>
+                  <td className="px-3 py-2">{r.piece}</td>
+                  <td className="px-3 py-2">{r.add}</td>
+                  <td className="px-3 py-2">{r.addRate}</td>
+                  <td className="px-3 py-2">{r.save}</td>
+                  <td className="px-3 py-2">{r.share}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground">
+        Counted since {new Date(since).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })} on this server, only for visitors who accepted analytics cookies. No personal data is kept — just the look number and a count. Counts are by look number: after reordering looks, older counts belong to the old order.
+      </p>
+    </div>
+  );
+}
+
+function LookbookFields({ value, onChange, builtIns, stock, stats, statsSince, titles, onTitles, limits, disabled }: { value: StoredLookbook; onChange: (v: StoredLookbook) => void; builtIns: string[]; stock: Record<string, StyleStock>; stats: LookStatsRow[]; statsSince: string; titles: Record<string, string>; onTitles: (t: Record<string, string>) => void; limits: View["limits"]; disabled: boolean }) {
   const id = useId();
   const set = (patch: Partial<StoredLookbook>) => onChange({ ...value, ...patch });
   const setLook = (i: number, patch: Partial<StoredLookbook["looks"][number]>) => set({ looks: value.looks.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
@@ -1132,6 +1237,28 @@ function LookbookFields({ value, onChange, builtIns, stock, titles, onTitles, li
         </div>
       </div>
 
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field id={`${id}-dv`} label="Show on">
+          <ASelect
+            label="Show on"
+            className="w-full"
+            value={value.devices ? value.devices[0] : "both"}
+            onValueChange={(v) => set({ devices: v === "both" ? undefined : [v as "mobile" | "desktop"] })}
+            options={[
+              { value: "both", label: "Phones + desktop" },
+              { value: "mobile", label: "Phones only" },
+              { value: "desktop", label: "Desktop only" },
+            ]}
+          />
+        </Field>
+        <Field id={`${id}-st`} label="Starts (optional)" help="Empty = now.">
+          <AInput id={`${id}-st`} type="datetime-local" value={toLocalInput(value.startsAt)} onChange={(e) => set({ startsAt: fromLocalInput(e.target.value) })} />
+        </Field>
+        <Field id={`${id}-en`} label="Ends (optional)" help="Empty = keeps showing. Takes effect within a few minutes.">
+          <AInput id={`${id}-en`} type="datetime-local" value={toLocalInput(value.endsAt)} onChange={(e) => set({ endsAt: fromLocalInput(e.target.value) })} />
+        </Field>
+      </div>
+
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <ALabel>
@@ -1157,6 +1284,12 @@ function LookbookFields({ value, onChange, builtIns, stock, titles, onTitles, li
                 <Field id={`${id}-a${i}`} label="Look description (alt text)">
                   <AInput id={`${id}-a${i}`} value={look.alt} maxLength={140} onChange={(e) => setLook(i, { alt: e.target.value })} />
                 </Field>
+                <Field id={`${id}-nm${i}`} label="Look name (optional)" help="Up to 40 characters, e.g. Street Uniform. Shown under the look number.">
+                  <AInput id={`${id}-nm${i}`} value={look.name ?? ""} maxLength={40} onChange={(e) => setLook(i, { name: e.target.value })} />
+                </Field>
+                <Field id={`${id}-sn${i}`} label="Styling note (optional)" help="Up to 160 characters, e.g. Oversized hoodie over wide cargos — size up for the drop.">
+                  <ATextarea id={`${id}-sn${i}`} rows={2} value={look.story ?? ""} maxLength={160} onChange={(e) => setLook(i, { story: e.target.value })} />
+                </Field>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field id={`${id}-mh${i}`} label="Model's height (optional)" help={`e.g. 6'0" or 183 cm`}>
                     <AInput id={`${id}-mh${i}`} value={look.model?.height ?? ""} maxLength={16} onChange={(e) => setLook(i, { model: { height: e.target.value, size: look.model?.size ?? "" } })} />
@@ -1169,7 +1302,7 @@ function LookbookFields({ value, onChange, builtIns, stock, titles, onTitles, li
               <div className="space-y-3">
                 <div className="space-y-1.5">
                   <ALabel>Pieces in the rail (up to {limits.lookbookPieces})</ALabel>
-                  <ProductPicker ids={look.productIds} titles={titles} onTitles={onTitles} onChange={(productIds) => setLook(i, { productIds })} max={limits.lookbookPieces} />
+                  <ProductPicker ids={look.productIds} titles={titles} onTitles={onTitles} onChange={(productIds) => setLook(i, { productIds, crops: look.crops ? Object.fromEntries(Object.entries(look.crops).filter(([k]) => productIds.includes(k))) : undefined })} max={limits.lookbookPieces} />
                   {look.productIds.length ? (
                     <ul className="space-y-1" aria-label={`Stock of the pieces in look ${value.firstNumber + i}`}>
                       {look.productIds.map((pid) => {
@@ -1184,6 +1317,36 @@ function LookbookFields({ value, onChange, builtIns, stock, titles, onTitles, li
                     </ul>
                   ) : null}
                   <p className="text-xs text-muted-foreground">Name, price, photo and stock come from the product. Sold-out pieces show &ldquo;Sold out · Notify me&rdquo; on the store. None picked = no rail cards for this look.</p>
+                  {look.productIds.length ? (
+                    <details className="rounded-md border border-border">
+                      <summary className="cursor-pointer px-3 py-2 text-xs font-medium">Card picture crop ({look.productIds.length})</summary>
+                      <div className="space-y-2 p-2">
+                        <p className="text-xs text-muted-foreground">
+                          Which part of the look each card shows {value.railImage === "product" ? "when the product has no photo of its own" : ""}. Move the sliders until the piece fills the frame.
+                        </p>
+                        {look.productIds.map((pid, j, all) => {
+                          const step = 1 / Math.max(1, all.length);
+                          const auto = all.length > 1 ? { top: Math.max(0, j * step - 0.06), bottom: Math.min(1, (j + 1) * step + 0.12), x: 0.5 } : { top: 0, bottom: 1, x: 0.5 };
+                          return (
+                            <CropFields
+                              key={pid}
+                              id={`${id}-cr${i}-${j}`}
+                              image={look.image}
+                              label={titles[pid] ?? pid}
+                              value={look.crops?.[pid]}
+                              auto={auto}
+                              onChange={(c) => {
+                                const crops = { ...(look.crops ?? {}) };
+                                if (c) crops[pid] = c;
+                                else delete crops[pid];
+                                setLook(i, { crops: Object.keys(crops).length ? crops : undefined });
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                    </details>
+                  ) : null}
                 </div>
                 <Field id={`${id}-h${i}`} label="Button link (optional)" help="A page on this store, e.g. /collections/autumn. Empty = the first piece's page (no pieces = no button).">
                   <AInput id={`${id}-h${i}`} value={look.href ?? ""} maxLength={200} onChange={(e) => setLook(i, { href: e.target.value.trim() === "" ? null : e.target.value })} />
@@ -1195,6 +1358,7 @@ function LookbookFields({ value, onChange, builtIns, stock, titles, onTitles, li
       </div>
 
       <LookbookPreview value={value} titles={titles} stock={stock} />
+      <LookStats rows={stats} since={statsSince} firstNumber={value.firstNumber} count={value.looks.length} />
     </fieldset>
   );
 }

@@ -132,6 +132,19 @@ export interface StoredLookbookLook {
   href: string | null;
   /** LB-C1: "Model is 6'0" · wears M"; absent / null = not shown. */
   model?: { height: string; size: string } | null;
+  /** LB-A5: look name, e.g. "Street Uniform"; empty / absent = none. */
+  name?: string;
+  /** LB-A5: styling note under the name; empty / absent = none. */
+  story?: string;
+  /** LB-A2: which slice of the look a piece's card shows (keyed by product id; only picked pieces). */
+  crops?: Record<string, LookbookCrop>;
+}
+
+/** A slice of the look image as fractions: `top`–`bottom` of its height, centred on `x` of its width. */
+export interface LookbookCrop {
+  top: number;
+  bottom: number;
+  x: number;
 }
 
 export interface StoredLookbook {
@@ -143,6 +156,11 @@ export interface StoredLookbook {
   rail: boolean;
   railImage: "product" | "look";
   looks: StoredLookbookLook[];
+  /** LB-A7: shown from / until (ISO); absent = always. */
+  startsAt?: string;
+  endsAt?: string;
+  /** LB-A7: absent = phones and desktop. */
+  devices?: Device[];
 }
 
 export type LandingLayout = "store" | "drop";
@@ -506,9 +524,41 @@ function lookModel(v: unknown, where: string): { height: string; size: string } 
   return { height, size };
 }
 
+/** LB-A2: fractions 0–1, at least a tenth of the height; keys must be pieces of the look. */
+const MIN_CROP = 0.1;
+function lookCrops(v: unknown, pieces: string[], where: string): Record<string, LookbookCrop> | undefined {
+  if (v === null || v === undefined) return undefined;
+  const o = asObject(v);
+  // Built with Object.fromEntries (own data properties), so a key like "__proto__" can't change a prototype.
+  const out: [string, LookbookCrop][] = [];
+  for (const [id, raw] of Object.entries(o)) {
+    if (!pieces.includes(id)) throw new ValidationError(`${where}: a crop belongs to a piece that isn't in this look.`);
+    const c = asObject(raw);
+    rejectUnknownFields(c, ["top", "bottom", "x"]);
+    const n = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1 ? Math.round(x * 1000) / 1000 : null);
+    const top = n(c.top), bottom = n(c.bottom), x = c.x === undefined ? 0.5 : n(c.x);
+    if (top === null || bottom === null || x === null || bottom - top < MIN_CROP) throw new ValidationError(`${where}: each crop needs a top above its bottom (at least 10% of the look).`);
+    out.push([id, { top, bottom, x }]);
+  }
+  return out.length ? Object.fromEntries(out) : undefined;
+}
+
+/** LB-A7 schedule + devices, same rules as hero slides. */
+function lookbookTargeting(o: Record<string, unknown>, where: string): Pick<StoredLookbook, "startsAt" | "endsAt" | "devices"> {
+  const startsAt = isoOrUndefined(o.startsAt, `${where} start`);
+  const endsAt = isoOrUndefined(o.endsAt, `${where} end`);
+  if (startsAt && endsAt && Date.parse(endsAt) <= Date.parse(startsAt)) throw new ValidationError(`${where}: the end must be after the start.`);
+  let devices: Device[] | undefined;
+  if (o.devices !== undefined && o.devices !== null) {
+    if (!Array.isArray(o.devices) || o.devices.length < 1 || o.devices.length > 2 || o.devices.some((d) => d !== "mobile" && d !== "desktop") || new Set(o.devices).size !== o.devices.length) throw new ValidationError(`${where}: show on phones, desktop or both.`);
+    devices = o.devices.length === 2 ? undefined : (o.devices as Device[]);
+  }
+  return { ...(startsAt ? { startsAt } : {}), ...(endsAt ? { endsAt } : {}), ...(devices ? { devices } : {}) };
+}
+
 export function parseLookbook(raw: unknown, where = "Runway lookbook"): StoredLookbook {
   const o = asObject(raw);
-  rejectUnknownFields(o, ["enabled", "title", "blurb", "ctaLabel", "firstNumber", "rail", "railImage", "looks"]);
+  rejectUnknownFields(o, ["enabled", "title", "blurb", "ctaLabel", "firstNumber", "rail", "railImage", "looks", "startsAt", "endsAt", "devices"]);
   const { lookbookLooks: maxLooks, lookbookPieces: maxPieces, lookbookFirstNumber: maxNumber } = HOMEPAGE_LIMITS;
   if (typeof o.firstNumber !== "number" || !Number.isSafeInteger(o.firstNumber) || o.firstNumber < 1 || o.firstNumber > maxNumber) throw new ValidationError(`${where}: the first look number must be a whole number from 1 to ${maxNumber}.`);
   if (o.railImage !== "product" && o.railImage !== "look") throw new ValidationError(`${where}: choose what the rail cards show.`);
@@ -524,18 +574,26 @@ export function parseLookbook(raw: unknown, where = "Runway lookbook"): StoredLo
     looks: o.looks.map((l, i) => {
       const w = `${where} look ${i + 1}`;
       const lo = asObject(l);
-      rejectUnknownFields(lo, ["image", "alt", "productIds", "href", "model"]);
+      rejectUnknownFields(lo, ["image", "alt", "productIds", "href", "model", "name", "story", "crops"]);
       // An uploaded photo or one of the built-in looks — never a URL an admin typed.
       const image = typeof lo.image === "string" && (MEDIA_RE.test(lo.image) || LOOKBOOK_BUILTIN.has(lo.image)) ? lo.image : null;
       if (!image) throw new ValidationError(`${w}: upload a cut-out photo or choose a built-in look.`);
+      const pieces = productIds(lo.productIds ?? [], `${w} pieces`, maxPieces);
+      const name = text(lo.name, `${w} name`, 0, 40);
+      const story = text(lo.story, `${w} styling note`, 0, 160);
+      const crops = lookCrops(lo.crops, pieces, w);
       return {
         image,
         alt: text(lo.alt, `${w} description`, 4, 140),
-        productIds: productIds(lo.productIds ?? [], `${w} pieces`, maxPieces),
+        productIds: pieces,
         href: lo.href === null || lo.href === undefined || lo.href === "" ? null : href(lo.href, `${w} button`),
         model: lookModel(lo.model, w),
+        ...(name ? { name } : {}),
+        ...(story ? { story } : {}),
+        ...(crops ? { crops } : {}),
       };
     }),
+    ...lookbookTargeting(o, where),
   };
 }
 

@@ -1,11 +1,12 @@
 import type { Product } from "@/lib/commerce/types";
 import { formatINR } from "@/lib/format";
+import { ratingChip } from "@/lib/reviews/chip";
 import type { HomeBlock } from "./types";
 
 /**
  * Runway lookbook (`runway_lookbook`) on the storefront: each look's rail pieces from the real catalogue — name,
- * price (server-formatted from integer paise), product page, photo and live stock. Client code only displays what
- * comes from here; Add to bag goes through the server cart, which prices every line itself.
+ * price (server-formatted from integer paise), product page, photo, live stock and rating. Client code only displays
+ * what comes from here; Add to bag goes through the server cart, which prices every line itself.
  */
 export type LookbookBlock = Extract<HomeBlock, { type: "runway_lookbook" }>;
 
@@ -20,17 +21,26 @@ export interface LookbookPiece {
   href: string;
   /** Product photo; null = a crop of the look's own cut-out. */
   image: string | null;
+  /** LB-A2: the admin's slice of the look for this piece (used when there is no product photo); null = automatic. */
+  crop: { top: number; bottom: number; x: number } | null;
   /** LB-B5: units left across sizes (real stock). */
   left: number;
   /** LB-B5: what the card says about stock; null = nothing. */
   stock: { label: string; tone: "urgent" | "muted" } | null;
-  /** LB-B2: the product for quick add (sizes, photo for the bag toast). The cart API prices it on the server. */
+  /** LB-C2: "4.6 ★ (12)" with enough reviews; null = none. */
+  rating: { text: string; label: string } | null;
+  /** LB-B2 / B3: the product for quick add (sizes, photo for the bag toast). The cart API prices it on the server. */
   product: Product;
 }
 
 export interface ResolvedLook {
+  /** The number shown on the stage ("Look 21") — also the share link's `?look=`. */
+  number: number;
   src: string;
   alt: string;
+  /** LB-A5: name and styling note; null = none. */
+  name: string | null;
+  story: string | null;
   /** "Shop the look" target; null = no button. */
   href: string | null;
   /** LB-C1: "Model is 6'0" · wears M"; null = none. */
@@ -48,20 +58,22 @@ export function stockLine(left: number): LookbookPiece["stock"] {
 }
 
 export function resolveLookbook(block: LookbookBlock, byId: ReadonlyMap<string, Product>, demoPool: readonly Product[] = []): ResolvedLook[] {
-  const piece = (p: Product): LookbookPiece => {
-    const left = p.sizes.reduce((n, s) => n + Math.max(0, s.stock), 0);
-    return {
-      id: p.id,
-      name: p.title,
-      price: formatINR(p.price),
-      href: `/products/${p.handle}`,
-      image: block.railImage === "product" ? (p.images.find((im) => !!im.url)?.url ?? null) : null,
-      left,
-      stock: stockLine(left),
-      product: p,
-    };
-  };
   return block.looks.map((look, i) => {
+    const piece = (p: Product): LookbookPiece => {
+      const left = p.sizes.reduce((n, s) => n + Math.max(0, s.stock), 0);
+      return {
+        id: p.id,
+        name: p.title,
+        price: formatINR(p.price),
+        href: `/products/${p.handle}`,
+        image: block.railImage === "product" ? (p.images.find((im) => !!im.url)?.url ?? null) : null,
+        crop: look.crops?.[p.id] ?? null,
+        left,
+        stock: stockLine(left),
+        rating: ratingChip(p.rating),
+        product: p,
+      };
+    };
     // Admin's picks, in their order; picks that are gone / archived drop out.
     let products = look.productIds.map((id) => byId.get(id)).filter((p): p is Product => !!p);
     if (products.length === 0 && look.productIds.length === 0 && demoPool.length) {
@@ -70,6 +82,22 @@ export function resolveLookbook(block: LookbookBlock, byId: ReadonlyMap<string, 
     }
     const pieces = products.map(piece);
     const model = look.model ? `Model is ${look.model.height} · wears ${look.model.size}` : null;
-    return { src: look.image, alt: look.alt, href: look.href ?? pieces[0]?.href ?? null, model, pieces };
+    return {
+      number: block.firstNumber + i,
+      src: look.image,
+      alt: look.alt,
+      name: look.name || null,
+      story: look.story || null,
+      href: look.href ?? pieces[0]?.href ?? null,
+      model,
+      pieces,
+    };
   });
+}
+
+/** D1: the look a share link points at (`?look=21` = the look numbered 21), or null when it isn't on the page. */
+export function lookIndexFromParam(param: string | null | undefined, firstNumber: number, count: number): number | null {
+  if (!param || !/^\d{1,4}$/.test(param)) return null;
+  const i = Number(param) - firstNumber;
+  return i >= 0 && i < count ? i : null;
 }

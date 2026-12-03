@@ -12,13 +12,12 @@ import { cn } from "@/lib/utils";
 import { Badge } from "./badges";
 import { GarmentArt } from "./garment-art";
 import { Price } from "./price";
+import { MIN_REVIEWS_FOR_CHIP } from "@/lib/reviews/chip";
 import { QuickAddSheet } from "./quick-add-sheet";
 import { LOW_STOCK_AT } from "./size-picker";
 import { useStoreUI } from "./store-ui-provider";
 import { Swatches } from "./swatches";
 
-/** Ratings chip only with enough reviews to mean something (CARD-01). */
-const MIN_REVIEWS_FOR_CHIP = 3;
 /** Discount at/above which a red "−N%" badge is shown when there is no merchandising badge. */
 const DISCOUNT_BADGE_AT = 30;
 

@@ -36,7 +36,14 @@
   pipeline (AVIF/WebP srcset) but have no `loading="lazy"` (they are absolutely placed in a pinned stage).
 - 🟡 Cut-out check (LB-A3) accepts 8-bit non-interlaced PNGs only; a 16-bit or interlaced export is refused with a
   message telling the admin how to re-export. Older uploads saved as "photo" can't be used as a look (save refuses them).
-- 🟡 Quick add from the rail sends one size; "add the whole look" is LB-B3 (LB-M2).
+- 🟠 **Look counts (LB-D4) live in server memory** (`lib/cms/lookbook-stats.ts`, like RUM): reset on restart, not
+  shared between instances. Move to a database store (MySQL first + PostgreSQL + MongoDB + memory, contract tests)
+  when analytics gets its own store. Counts are per look *number* — reordering looks mixes old and new counts.
+- 🟡 "Adds" are add-to-bag clicks from the lookbook, not orders; no order attribution to a look yet.
+- 🟡 "Add the look" adds lines one by one (the cart API has no batch add). If one fails, the others stay in the bag and
+  the toast names the failed piece. A batch endpoint would make it all-or-nothing.
+- 🟡 `/look/N` for a look that isn't live streams "Page not found" (noindex) with a 200 on the first, uncached
+  request — the same as product pages today (Cache Components streaming).
 
 ## Stores & locator — OMNI-M0/M1 (2026-11-29)
 - 🟠 **Transfers: no transport documents yet** (INV-05).

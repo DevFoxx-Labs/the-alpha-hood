@@ -10,7 +10,7 @@ import { reviews } from "@/lib/reviews";
 import { isLive, liveBlocks } from "@/lib/cms/schedule";
 import type { CatalogQuery, CatalogScope } from "@/lib/catalog/types";
 import type { HomeBlock } from "@/lib/cms/types";
-import { applyHomepage, landingLayout } from "@/lib/cms/homepage";
+import { applyHomepage, type LandingLayout, landingLayout } from "@/lib/cms/homepage";
 import { MOCK_DROP_HOMEPAGE } from "@/lib/cms/mock-home";
 import { storedCatalogDocs } from "@/lib/cms/stored";
 import { dropNavigation } from "@/lib/cms/drop-nav";
@@ -68,7 +68,7 @@ export type ResolvedHomeBlock =
   /** Live links for the front tape: categories (store) or the drop's spotlight pieces that are on the page. */
   | { block: Extract<HomeBlock, { type: "marquee" }>; links: MarqueeLink[] }
   /** Each look with its rail pieces from the catalogue. */
-  | { block: Extract<HomeBlock, { type: "runway_lookbook" }>; looks: ResolvedLook[] }
+  | { block: Extract<HomeBlock, { type: "runway_lookbook" }>; looks: ResolvedLook[]; layout: LandingLayout }
   | { block: Exclude<HomeBlock, { type: "category_rail" | "product_tabs" | "product_grid" | "shop_the_look" | "ambassador" | "limited_edition" | "product_spotlight" | "marquee" | "runway_lookbook" }> };
 
 export interface MarqueeLink {
@@ -146,7 +146,7 @@ export async function getHomePage(): Promise<ResolvedHomeBlock[] | null> {
           // demo pieces are its spotlight pieces, filled in below once those are resolved.
           const customised = layout === "drop" ? !!docs?.homepage?.drop?.lookbook : !!docs?.homepage?.lookbook;
           const pool = !customised && layout === "store" ? (await commerce.listProducts({ limit: 12 })).products : [];
-          return { block, looks: resolveLookbook(block, byId, pool) };
+          return { block, looks: resolveLookbook(block, byId, pool), layout };
         }
         case "shop_the_look": {
           const look = findLook(block.lookId);
@@ -163,9 +163,31 @@ export async function getHomePage(): Promise<ResolvedHomeBlock[] | null> {
   const spotlightProducts = dropDemo ? resolved.flatMap((r) => (r.block.type === "product_spotlight" && "initial" in r && r.products.length ? [r.products[r.initial] ?? r.products[0]] : [])) : [];
   return resolved.map((r): ResolvedHomeBlock => {
     if (r.block.type === "marquee" && r.block.links === "drop") return { block: r.block, links: pieces };
-    if (r.block.type === "runway_lookbook" && dropDemo) return { block: r.block, looks: resolveLookbook(r.block, new Map(), spotlightProducts) };
+    if (r.block.type === "runway_lookbook" && dropDemo) return { block: r.block, looks: resolveLookbook(r.block, new Map(), spotlightProducts), layout };
     return r;
   });
+}
+
+/**
+ * LB-D1 share page `/look/[n]`: the live layout's runway lookbook and the look numbered `n` (null = not on the
+ * homepage now — switched off, scheduled out, or no such number). Same cached data as the homepage.
+ */
+export async function getLookPage(n: number): Promise<{ block: Extract<HomeBlock, { type: "runway_lookbook" }>; look: ResolvedLook; layout: LandingLayout } | null> {
+  if (!Number.isSafeInteger(n) || n < 1 || n > 999) return null;
+  const home = await getHomePage();
+  for (const r of home ?? []) {
+    if (r.block.type !== "runway_lookbook" || !("looks" in r)) continue;
+    const look = r.looks.find((l) => l.number === n);
+    if (look) return { block: r.block, look, layout: r.layout };
+  }
+  return null;
+}
+
+/** Build-time params for `/look/[n]` (Cache Components needs at least one). */
+export async function lookParams(): Promise<{ n: string }[]> {
+  const home = storefrontAvailable() ? await getHomePage() : null;
+  const out = (home ?? []).flatMap((r) => (r.block.type === "runway_lookbook" && "looks" in r ? r.looks.map((l) => ({ n: String(l.number) })) : []));
+  return out.length ? out : [{ n: "1" }];
 }
 
 // ── Listing pages (M3) ────────────────────────────────────────────────────────────────────────────
