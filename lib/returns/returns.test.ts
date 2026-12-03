@@ -188,16 +188,16 @@ describe("RET-01…04 returns", () => {
   it("exchange-first: holds the new size, commits it after QC; out-of-stock or same size is refused", async () => {
     const { deps, gateway } = setup();
     const { order, customer, address } = await deliveredOrder(deps, gateway, "cod");
-    const before = await deps.commerce.inventory.available(shirt.id, sizeB);
+    const before = await deps.commerce.inventory.available(shirt.id, sizeB, T0);
     await expect(
       createReturn(deps, customer.id, parseReturnInput(reqBody(order, address.id, { resolution: "exchange", items: [{ lineId: order.lines[0].lineId, quantity: 1, exchangeSize: sizeA }] }), order.number), T0),
     ).rejects.toMatchObject({ code: "exchange_unavailable" });
     const r = await createReturn(deps, customer.id, parseReturnInput(reqBody(order, address.id, { resolution: "exchange", items: [{ lineId: order.lines[0].lineId, quantity: 1, exchangeSize: sizeB }] }), order.number), T0);
     expect(r.amounts.payable).toBe(0);
-    expect(await deps.commerce.inventory.available(shirt.id, sizeB)).toBe(before - 1);
+    expect(await deps.commerce.inventory.available(shirt.id, sizeB, T0)).toBe(before - 1);
     await advanceReturn(deps, r.number, "picked_up", T0);
     await advanceReturn(deps, r.number, "qc_passed", T0);
-    expect(await deps.commerce.inventory.available(shirt.id, sizeB)).toBe(before - 1);
+    expect(await deps.commerce.inventory.available(shirt.id, sizeB, T0)).toBe(before - 1);
   });
 
   it("cancel before pickup frees the quantity and the exchange hold; QC fail returns nothing", async () => {

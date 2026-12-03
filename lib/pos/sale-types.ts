@@ -60,8 +60,8 @@ export interface SaleTotals {
   payable: number;
 }
 
-export type TenderType = "cash" | "card" | "upi_edc" | "upi_qr" | "coins" | "store_credit" | "gift_card";
-export const TENDER_LABEL: Record<TenderType, string> = { cash: "Cash", card: "Card (machine)", upi_edc: "UPI (machine)", upi_qr: "UPI QR", coins: "Hood Coins", store_credit: "Store credit", gift_card: "Gift card" };
+export type TenderType = "cash" | "card" | "upi_edc" | "upi_qr" | "coins" | "store_credit" | "gift_card" | "exchange";
+export const TENDER_LABEL: Record<TenderType, string> = { cash: "Cash", card: "Card (machine)", upi_edc: "UPI (machine)", upi_qr: "UPI QR", coins: "Hood Coins", store_credit: "Store credit", gift_card: "Gift card", exchange: "Exchange credit" };
 /** POS-PAY-05 wallet tenders: paid from our own ledgers (payment instruments, not discounts — GST stays on the full bill). */
 export const WALLET_TENDERS = ["coins", "store_credit", "gift_card"] as const;
 
@@ -76,7 +76,9 @@ export type Tender =
   | { type: "coins"; amount: number; coins: number }
   | { type: "store_credit"; amount: number }
   /** The card's one-way hash (never the code) + its last 4 for the bill. */
-  | { type: "gift_card"; amount: number; hash: string; last4: string };
+  | { type: "gift_card"; amount: number; hash: string; last4: string }
+  /** POS-RET-02: value of items returned for an exchange (credit note `returnNumber`), spent on the new bill. */
+  | { type: "exchange"; amount: number; returnId: string; returnNumber: string };
 
 /** POS-BILL-07: a voided bill keeps its number in the series ("cancelled"); stock and drawer cash were reversed. */
 export interface SaleVoid {
@@ -131,6 +133,9 @@ export interface PosSale {
   customer?: SaleCustomer | null;
   /** POS-CUS-05: B2B bill — buyer's GSTIN, legal name, address, state. */
   buyer?: SaleBuyer | null;
+  /** POS-M3a: units returned so far per bill line index, and refunded so far per tender index. */
+  returned?: Record<string, number>;
+  refundedTenders?: number[];
   /** POS-SALE-04: the coupon applied (server-checked). */
   coupon?: { code: string; discount: number } | null;
   /** POS-SALE-05: manual discounts / overrides, who gave them and who approved. */
@@ -205,7 +210,8 @@ export type TenderInput =
   | { type: "upi_qr"; amount: number; paymentId: string }
   | { type: "coins"; coins: number }
   | { type: "store_credit"; amount: number }
-  | { type: "gift_card"; code: string; amount: number };
+  | { type: "gift_card"; code: string; amount: number }
+  | { type: "exchange"; returnId: string; amount: number };
 
 const RRN_RE = /^\d{12}$/;
 const APPROVAL_RE = /^[A-Z0-9]{6}$/;
@@ -242,9 +248,13 @@ export function parseTenders(raw: unknown): TenderInput[] {
       if (!/^[A-HJ-NP-Z2-9]{16}$/.test(code)) throw new SaleInputError("That gift card code isn't valid.");
       if (!money(o.amount)) throw new SaleInputError("Gift card amount: more than ₹0.");
       out.push({ type: "gift_card", code, amount: o.amount as number });
+    } else if (o.type === "exchange") {
+      if (typeof o.returnId !== "string" || !/^ret_[a-f0-9]{20}$/.test(o.returnId)) throw new SaleInputError("Unknown exchange credit.");
+      if (!money(o.amount)) throw new SaleInputError("Exchange credit: more than ₹0.");
+      out.push({ type: "exchange", returnId: o.returnId, amount: o.amount as number });
     } else throw new SaleInputError("Payment: cash, card, UPI, Hood Coins, store credit or a gift card.");
   }
-  for (const t of ["coins", "store_credit", "gift_card"] as const) if (out.filter((x) => x.type === t).length > 1) throw new SaleInputError("One payment of each kind per bill.");
+  for (const t of ["coins", "store_credit", "gift_card", "exchange"] as const) if (out.filter((x) => x.type === t).length > 1) throw new SaleInputError("One payment of each kind per bill.");
   if (out.filter((t) => t.type === "cash").length > 1) throw new SaleInputError("One cash payment per bill.");
   const rrns = out.flatMap((t) => (t.type === "card" || t.type === "upi_edc" ? [t.rrn] : []));
   if (new Set(rrns).size !== rrns.length) throw new SaleInputError("The same machine slip was added twice.");
@@ -266,7 +276,9 @@ export function settle(total: number, tenders: TenderInput[]): { roundOff: numbe
   if (nonCash > payable) throw new SaleInputError("Card / UPI is more than the bill. Card payments can't give change.");
   const cashDue = payable - nonCash;
   if (cash && others.some((t) => t.type === "upi_qr")) throw new SaleInputError("UPI QR can't be combined with cash on one bill.");
-  const out: Tender[] = others.map((t): Tender => (t.type === "coins" ? { type: "coins", coins: t.coins, amount: t.coins * 100 } : t.type === "gift_card" ? { type: "gift_card", amount: t.amount, hash: "", last4: "" } : { ...t }));
+  const out: Tender[] = others.map((t): Tender =>
+    t.type === "coins" ? { type: "coins", coins: t.coins, amount: t.coins * 100 } : t.type === "gift_card" ? { type: "gift_card", amount: t.amount, hash: "", last4: "" } : t.type === "exchange" ? { type: "exchange", amount: t.amount, returnId: t.returnId, returnNumber: "" } : { ...t },
+  );
   if (cash) {
     if (cashDue === 0) throw new SaleInputError("Card / UPI already cover the bill — remove the cash payment.");
     if (cash.tendered < cashDue) throw new SaleInputError("Not enough cash for the rest of the bill.");

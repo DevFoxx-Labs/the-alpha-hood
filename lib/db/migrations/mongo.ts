@@ -500,4 +500,19 @@ export const MONGO_MIGRATIONS: MongoMigration[] = [
       if (await db.listCollections({ name: "pos_sales" }, { nameOnly: true }).hasNext()) await db.collection("pos_sales").dropIndex("pos_sales_customer_idx").catch(() => undefined);
     },
   },
+  {
+    name: "2026_12_12_027_pos_returns",
+    async up(db) {
+      await ensureCollection(db, "pos_returns");
+      await db.collection("pos_returns").createIndexes([
+        { key: { number: 1 }, name: "pos_returns_number_uq", unique: true },
+        { key: { deviceId: 1, key: 1 }, name: "pos_returns_key_uq", unique: true },
+        { key: { saleId: 1 }, name: "pos_returns_sale_idx" },
+        { key: { storeCode: 1, businessDate: 1 }, name: "pos_returns_store_idx" },
+      ]);
+    },
+    async down(db) {
+      if (await db.listCollections({ name: "pos_returns" }, { nameOnly: true }).hasNext()) await db.collection("pos_returns").drop();
+    },
+  },
 ];

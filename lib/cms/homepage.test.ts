@@ -207,7 +207,7 @@ describe("landing page layout switch (full store ↔ exclusive drop)", () => {
   it("the drop layout has no discount / combo / category / tab / new-arrival blocks — only the drop's sections", () => {
     const types = MOCK_DROP_HOMEPAGE.map((b) => b.type);
     for (const gone of ["promo_band", "offer_tiles", "collection_tiles", "category_rail", "product_tabs", "product_grid"]) expect(types, gone).not.toContain(gone);
-    expect(types).toEqual(["brand_film", "hero", "marquee", "ambassador", "product_spotlight", "brand_film", "product_spotlight", "exclusive_points", "limited_edition", "club_band", "ugc_grid", "trust_strip", "seo"]);
+    expect(types).toEqual(["brand_film", "hero", "marquee", "ambassador", "product_spotlight", "brand_film", "product_spotlight", "exclusive_points", "runway_lookbook", "limited_edition", "club_band", "ugc_grid", "trust_strip", "seo"]);
   });
 
   it("layout must be store, drop or null (follow the environment); default store", () => {

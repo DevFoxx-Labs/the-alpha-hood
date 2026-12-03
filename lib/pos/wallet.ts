@@ -11,6 +11,8 @@ import type { StoreCreditLedger } from "@/lib/wallet/store-credit";
 import { PosAuthError, type PosContext } from "./auth";
 import { maskMobile, readAttachToken } from "./customers";
 import type { PosSale, SaleCustomer, Tender } from "./sale-types";
+import { exchangeOwner } from "./return-types";
+import type { PosReturnStore } from "./return-store";
 
 /**
  * POS-M2c wallet at the counter (POS-PAY-05, POS-CUS-04, LOY-01). Hood Coins, store credit and gift cards are paid
@@ -32,6 +34,8 @@ export interface WalletDeps {
   giftCards: GiftCardStore;
   otp?: OtpStore;
   sms?: SmsAdapter;
+  /** POS-M3b: exchange credit is looked up on its credit note. */
+  returns?: PosReturnStore;
 }
 
 const SPEND_TTL_MS = 10 * 60_000;
@@ -126,6 +130,13 @@ export async function prepareWallet(deps: WalletDeps, ctx: PosContext, input: { 
   }
   return Promise.all(
     tenders.map(async (t) => {
+      if (t.type === "exchange") {
+        // POS-RET-02: exchange credit of a credit note of THIS store, up to what's left on it.
+        const ret = deps.returns ? await deps.returns.get(t.returnId) : null;
+        if (!ret || ret.storeCode !== ctx.storeCode) throw new PosAuthError("invalid_input", "That exchange credit isn't from this store.", 422);
+        if ((await deps.credit.balance(exchangeOwner(ret.id))) < t.amount) throw new PosAuthError("invalid_input", "That's more than is left of the exchange credit.", 422);
+        return { ...t, returnNumber: ret.number };
+      }
       if (t.type !== "gift_card") return t;
       const hash = input.giftCode ? giftHash(input.giftCode) : "";
       const card = hash ? await deps.giftCards.get(hash) : null;
@@ -151,11 +162,14 @@ export async function takeWallet(deps: WalletDeps, sale: Pick<PosSale, "id" | "c
       } else if (t.type === "gift_card") {
         await deps.giftCards.add({ hash: t.hash, amount: -t.amount, reference: refOf(sale.id, "gift", "hold") }, now);
         undo.push(() => deps.giftCards.add({ hash: t.hash, amount: t.amount, reference: refOf(sale.id, "gift", "release") }, now));
+      } else if (t.type === "exchange") {
+        await deps.credit.add({ customerId: exchangeOwner(t.returnId), amount: -t.amount, reason: "spent", reference: refOf(sale.id, "xchg", "hold") }, now);
+        undo.push(() => deps.credit.add({ customerId: exchangeOwner(t.returnId), amount: t.amount, reason: "released", reference: refOf(sale.id, "xchg", "release") }, now));
       }
     }
   } catch {
     for (const u of undo.reverse()) await u().catch(() => undefined);
-    throw new PosAuthError("conflict", "The customer's coins, store credit or gift card balance just changed. Check the payment again.", 409);
+    throw new PosAuthError("conflict", "The customer's coins, store credit, gift card or exchange credit just changed. Check the payment again.", 409);
   }
   return async () => {
     for (const u of [...undo].reverse()) await u().catch(() => undefined);
@@ -170,6 +184,8 @@ export async function returnWallet(deps: WalletDeps, sale: PosSale, now = new Da
       await deps.loyalty.addCoins({ customerId, coins: t.coins, kind: "refund", reference: refOf(sale.id, "coins", "void"), availableAt: now.toISOString(), expiresAt: new Date(now.getTime() + CLUB.coinExpiryDays * DAY).toISOString() }, now);
     } else if (t.type === "store_credit" && customerId) {
       await deps.credit.add({ customerId, amount: t.amount, reason: "tender_refund", reference: refOf(sale.id, "credit", "void") }, now);
+    } else if (t.type === "exchange") {
+      await deps.credit.add({ customerId: exchangeOwner(t.returnId), amount: t.amount, reason: "tender_refund", reference: refOf(sale.id, "xchg", "void") }, now);
     } else if (t.type === "gift_card") {
       const card = await deps.giftCards.get(t.hash);
       if (card && !card.disabled && Date.parse(card.expiresAt) > now.getTime()) await deps.giftCards.add({ hash: t.hash, amount: t.amount, reference: refOf(sale.id, "gift", "void") }, now);

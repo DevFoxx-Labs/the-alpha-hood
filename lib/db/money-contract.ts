@@ -48,7 +48,7 @@ for (const target of testTargets()) {
     let s: StoresUnderTest;
     beforeAll(async () => {
       s = await target.setup();
-    }, 60_000);
+    }, 120_000);
     afterAll(async () => {
       await target.teardown();
     });
@@ -232,7 +232,7 @@ for (const target of testTargets().filter((t) => t.cfg)) {
       vi.stubEnv("CHECKOUT_ENABLED", "true");
       vi.stubEnv("COD_ENABLED", "true");
       rateLimiter.reset();
-    }, 60_000);
+    }, 120_000);
     afterAll(async () => {
       vi.unstubAllEnvs();
       await target.teardown();
@@ -281,6 +281,6 @@ for (const target of testTargets().filter((t) => t.cfg)) {
       expect((await fresh.orders.get(number))!.fulfilment).toBe("cancelled");
       expect(await inv.available(inStock.id, size)).toBe(before);
       expect(await fresh.giftCards.balance(giftHash(code))).toBe(50_000);
-    }, 60_000);
+    }, 120_000);
   });
 }

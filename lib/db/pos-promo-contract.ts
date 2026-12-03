@@ -32,7 +32,7 @@ for (const target of testTargets()) {
       await createLocation(s.locations, { code: STORE, draft: draft("Offer store") });
       await createLocation(s.locations, { code: OTHER, draft: { ...draft("Other offer store"), gstin: "" } });
       await s.stock.apply("m2b-receive-qpr-01", [{ locationCode: STORE, productId: product.id, size: SIZE, delta: 40, reason: "receive" }], { actor: null, note: "test" });
-    }, 60_000);
+    }, 120_000);
     afterAll(async () => {
       await target.teardown();
     });

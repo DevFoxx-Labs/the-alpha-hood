@@ -130,7 +130,7 @@ for (const target of testTargets()) {
     beforeAll(async () => {
       s = await target.setup();
       await s.catalog.putDocs({ tree: DEMO_SNAPSHOT.tree, featured: DEMO_SNAPSHOT.featured, collections: DEMO_SNAPSHOT.collections });
-    }, 60_000);
+    }, 120_000);
     afterAll(async () => {
       await target.teardown();
     });

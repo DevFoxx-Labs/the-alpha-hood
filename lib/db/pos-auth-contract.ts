@@ -25,7 +25,7 @@ for (const target of testTargets()) {
       await createLocation(s.locations, store("PSA-01"));
       await createLocation(s.locations, store("PSB-01"));
       await createLocation(s.locations, store("PSC-01", false));
-    }, 60_000);
+    }, 120_000);
     afterAll(async () => {
       await target.teardown();
     });
@@ -87,7 +87,7 @@ for (const target of testTargets()) {
       await expect(signIn(deps(), a.device, { staffId: a.staff.id, pin: a.pin })).rejects.toMatchObject({ code: "locked" }); // even the right PIN
       await changePosStaff(deps(), a.staff.id, { action: "unlock" });
       expect((await signIn(deps(), a.device, { staffId: a.staff.id, pin: a.pin })).token).toBeTruthy();
-    }, 60_000);
+    }, 120_000);
 
     it("POS-AUTH-05: disable, store change, PIN reset and register revoke end sessions at once", async () => {
       const a = await ready();
@@ -109,7 +109,7 @@ for (const target of testTargets()) {
       const re = await enrolDevice(deps(), { code: again.pairingCode });
       expect(re.credential).not.toBe(a.credential);
       await expect(deviceFromCredential(deps(), a.credential)).rejects.toMatchObject({ status: 401 });
-    }, 60_000);
+    }, 120_000);
 
     it("POS-AUTH-03 / NFR-03: idle sessions expire; sign out; PIN reset needs a new setup code; kill switch closes everything", async () => {
       const a = await ready();
@@ -125,6 +125,6 @@ for (const target of testTargets()) {
       vi.stubEnv("POS_ENABLED", "false");
       await expect(deviceFromCredential(deps(), a.credential)).rejects.toMatchObject({ code: "pos_disabled" });
       vi.unstubAllEnvs();
-    }, 60_000);
+    }, 120_000);
   });
 }

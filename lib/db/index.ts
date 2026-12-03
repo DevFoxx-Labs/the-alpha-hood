@@ -51,6 +51,8 @@ import type { SaleStore } from "@/lib/pos/sale-store";
 import { createMongoSaleStore, createSqlSaleStore } from "./stores/sales";
 import type { DepositStore, PaymentStore } from "@/lib/pos/records-store";
 import { createMongoDepositStore, createMongoPaymentStore, createSqlDepositStore, createSqlPaymentStore } from "./stores/pos-records";
+import type { PosReturnStore } from "@/lib/pos/return-store";
+import { createMongoPosReturnStore, createSqlPosReturnStore } from "./stores/pos-returns";
 import { createMongoAudit, createMongoRateCounters, createMongoStaffStore, createSqlAudit, createSqlRateCounters, createSqlStaffStore } from "./stores/admin";
 import {
   createMongoAlertStore,
@@ -159,6 +161,8 @@ export interface DbStores {
   /** POS-M1d: UPI QR payments and bank deposits. */
   posPayments: PaymentStore;
   deposits: DepositStore;
+  /** POS-M3a: returns at the counter (credit notes). */
+  posReturns: PosReturnStore;
   maintenance: Maintenance;
   /** COMMERCE_PROVIDER=own: catalogue, bag and stock all on this database (built once, cached). */
   own(): OwnCommerce;
@@ -244,6 +248,7 @@ export function createDbStores(cfg: DbConfig): DbStores {
       sales: createMongoSaleStore(conn),
       posPayments: createMongoPaymentStore(conn),
       deposits: createMongoDepositStore(conn),
+      posReturns: createMongoPosReturnStore(conn),
       maintenance: createMongoMaintenance(conn),
       ...catalogParts(createMongoCatalogStore(conn, p), createMongoReviewStore(conn), (catalog) => ({ repo: createMongoCartRepo(conn), inventory: createMongoInventory(conn, p, catalog) })),
     };
@@ -289,6 +294,7 @@ export function createDbStores(cfg: DbConfig): DbStores {
     sales: createSqlSaleStore(db),
     posPayments: createSqlPaymentStore(db),
     deposits: createSqlDepositStore(db),
+    posReturns: createSqlPosReturnStore(db),
     maintenance: createSqlMaintenance(db),
     ...catalogParts(createSqlCatalogStore(db, p), createSqlReviewStore(db), (catalog) => ({ repo: createSqlCartRepo(db), inventory: createSqlInventory(db, p, catalog) })),
   };

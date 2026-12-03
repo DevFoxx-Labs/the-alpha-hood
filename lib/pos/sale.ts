@@ -286,7 +286,7 @@ export async function completeSale(
     const lines = await salespeople(deps, ctx, priced.lines, bag);
     const settled = settle(priced.totals.total, tenders);
     // POS-PAY-05: coins / store credit (the customer's spend code for this bill) and gift cards, checked before anything is taken.
-    const usesWallet = settled.tenders.some((t) => t.type === "coins" || t.type === "store_credit" || t.type === "gift_card");
+    const usesWallet = settled.tenders.some((t) => t.type === "coins" || t.type === "store_credit" || t.type === "gift_card" || t.type === "exchange");
     if (usesWallet && !deps.wallet) throw new PosAuthError("not_ready", "Hood Coins, store credit and gift cards can't be taken on this register yet.", 409);
     const giftCode = (tenders.find((t) => t.type === "gift_card") as { code?: string } | undefined)?.code ?? null;
     const walletTenders = usesWallet ? await prepareWallet({ ...deps.wallet!, customers: deps.customers }, ctx, { key: input.key, spendToken: input.spendToken, customer, goodsTotal: priced.totals.total, giftCode }, settled.tenders, now) : settled.tenders;
@@ -366,6 +366,7 @@ export async function reprintSale(deps: Pick<SaleDeps, "sales">, ctx: PosContext
 export async function voidSale(deps: SaleDeps, ctx: PosContext, input: { id: unknown; reason: unknown; approver?: unknown; machineVoided?: unknown }, now = new Date()): Promise<PosSale> {
   const sale = await saleForStore(deps, ctx, input.id);
   if (sale.status !== "completed") throw new PosAuthError("conflict", "This bill is already voided.", 409);
+  if (Object.values(sale.returned ?? {}).some((n) => n > 0)) throw new PosAuthError("conflict", "Part of this bill was already returned — take the rest back as a return.", 409);
   if (sale.deviceId !== ctx.device.id) throw new PosAuthError("forbidden", "Void a bill on the register that made it.", 403);
   if (now.getTime() - Date.parse(sale.createdAt) > VOID_WINDOW_MS) throw new PosAuthError("conflict", "Bills older than 60 minutes can't be voided — take it back as a return.", 409);
   if (sale.tenders.some((t) => t.type === "upi_qr")) throw new PosAuthError("conflict", "UPI QR bills can't be voided at the counter — they are refunded as a return.", 409);
@@ -385,7 +386,7 @@ export async function voidSale(deps: SaleDeps, ctx: PosContext, input: { id: unk
     const voided = await deps.sales.void({ saleId: sale.id, shiftId: shift.id, entry: { by: ctx.staff.id, byName: ctx.staff.name, approverId, reason, at: now.toISOString() }, cashOut, amount: sale.totals.payable });
     // POS-PAY-05: coins / store credit / gift card value back where it came from; coins earned on the bill taken back.
     // Idempotent per bill, so a retry after a failure here can't return twice.
-    if (deps.wallet && (voided.customer || voided.tenders.some((t) => t.type === "gift_card"))) await returnWallet({ ...deps.wallet, customers: deps.customers }, voided, now);
+    if (deps.wallet && (voided.customer || voided.tenders.some((t) => t.type === "gift_card" || t.type === "exchange"))) await returnWallet({ ...deps.wallet, customers: deps.customers }, voided, now);
     return voided;
   } catch (e) {
     if (e instanceof SaleNotVoidableError) throw new PosAuthError("conflict", "This bill is already voided.", 409);

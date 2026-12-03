@@ -1,5 +1,233 @@
 # Change log
 
+## 2026-12-03 — LB-M1: runway lookbook shoppable on phones, quick add, stock, model info, cut-out checks, admin preview
+
+**Asked for:** "LB-M1 वाला चरण शुरू करो" (`docs/alpha-hood-store-kit/LOOKBOOK.md` §4).
+
+**Added**
+- **LB-B1** phones (and rail off): "Pieces (n)" button on the stage → bottom sheet of the look's pieces as normal
+  product cards (price, stock, wishlist, quick add).
+- **LB-B2** rail "+" → size sheet → Add to bag (one size = straight in). The size sheet moved out of `ProductCard`
+  into `components/store/quick-add-sheet.tsx`, now shared by both.
+- **LB-B5** "Only N left" / "Sold out · Notify me" from real stock (`stockLine`, `lib/cms/lookbook.ts`); sold out = no "+".
+- **LB-C1** per look model height + size → "Model is 6'0" · wears M" (validated: both or neither, plain characters).
+- **LB-A3** upload kind `cutout` (`lib/catalog/cutout.ts`), checked on the server:
+  - PNG only, 8-bit RGBA or grey + alpha, not interlaced;
+  - transparent top and side edges, a figure present;
+  - 1000–3000 px tall and taller than wide;
+  - decode capped at the size the header declares (no decompression bomb).
+
+  `saveHomepage` checks every lookbook figure again, so a hero JPEG id sent by a tampered client is refused. The store
+  serves the figures through the image pipeline (AVIF / WebP srcset).
+- **LB-A10** editor shows each picked piece's status:
+  - in stock;
+  - Only N left;
+  - sold out;
+  - shown as sold out;
+  - draft;
+  - archived.
+
+  The status is read from the stock the view already loads (`lib/cms/lookbook-admin.ts`).
+- **LB-A1** live preview in the card: the real component in a new `mode="step"` (Previous / Next, ← →, not pinned).
+
+**Fixed during the browser check**
+- Phones: the fixed tab bar covered the look number and the Pieces button. The stage now stops above it.
+- The scroll driver now measures the pinned stretch from the stage height instead of the viewport. Before, stops drifted
+  off the looks when the stage was shorter than the screen.
+
+**Threat model (additions)**
+- Non-cut-out or decompression-bomb PNG as a look → kind `cutout` checks + bounded inflate (prevent, tested).
+- Hero/product JPEG id reused as a look by a tampered client → re-checked at save (prevent, tested).
+- Script / markup in the model line → strict patterns, React escapes output (prevent, tested).
+- Price tampering via quick add → the cart API prices the line; the client sends product id + size only (existing,
+  server-side).
+
+**Verification**
+- `pnpm typecheck` ✓ · `pnpm lint` ✓ · `pnpm test` 958/958 ✓ (incl. 5 cut-out tests and 4 new lookbook test groups).
+- `pnpm build` ✓ (throwaway `SECRET_BOX_KEY` in the process only).
+- Local preview (`ALLOW_MOCK_DATA=true` build, `next start`, drop layout live), headless Chrome:
+
+  | Width | Overflow | Pin | Look 1 → 2 + snap | Console errors |
+  |---|---|---|---|---|
+  | 1440 | 0 | under the 64 px header | ✓ | 0 |
+  | 390 | 0 | under the 56 px header | ✓ | 0 |
+  | 360 | 0 | under the 56 px header | ✓ | 0 |
+
+  - 1440: the rail shows with a stock line, and "+" opens the size sheet.
+  - 390 and 360: no rail. "Pieces (2)" opens a sheet with 2 product cards.
+  - Reduced motion renders.
+- **Note:** the last local `.next` build is a mock-data preview build. Run `pnpm build` again before using `.next` for
+  anything else; CI builds its own.
+- Not checked in a browser: the admin preview (needs sign-in). Lighthouse not measured.
+
+## 2026-12-03 — POS-M3b: exchange at the counter, returns without the paper bill (POS-RET-02, POS-RET-07) + POS build notes
+
+**Asked for:** "अब M3b शुरू करो", plus a lasting document of the end-of-milestone notes. High tier: money + tax records.
+
+**Build notes (docs).** New `docs/alpha-hood-store-kit/POS-BUILD-NOTES.md`: an owner-readable Hindi section per POS
+milestone (क्या बना / कैसे काम करता है / आपके लिए), filled in for M1a–M3b. The project rules (`CLAUDE.md`, "After a
+task") now say every POS milestone appends its section there.
+
+**Exchange (POS-RET-02).** One request makes two GST documents:
+- a **credit note** for the returned items, whose value is kept as **exchange credit** — up to the new items' price;
+  anything above is paid back the way the bill was paid;
+- a **new bill** paid with that credit, plus cash / card for any difference.
+
+The exchange credit is a balance on the store-credit ledger under an owner id `xchg:<return id>` (never a customer),
+so it uses the ledger's existing guarantees: unique references, no negative balance, idempotent retries.
+
+**Threat model.**
+- **The register making exchange credit out of nothing.** `to: "exchange"` is accepted only from the server's
+  exchange flow (with the new items' price); a direct `/api/pos/return` with "exchange" → 422 (tested). The new bill
+  can only spend an exchange credit of a credit note of THIS store, up to what's left.
+- **A credit note left behind when the difference isn't paid.** The payment is checked before any document is made:
+  returned value + extra payment must cover the new items, otherwise 422 and no credit note (tested).
+- **Retries.** The same key gives the same credit note + bill; stock moves once (tested).
+- **Void of the new bill.** The exchange credit goes back onto the credit note (tested), not to cash.
+- **Return of a bill paid with exchange credit.** That share goes back to the exchange credit (never as cash).
+
+**Returns without the paper bill (POS-RET-07, first step).** The customer proves their number with their own code
+(M2a). Then `POST /api/pos/customer-bills` lists ONLY their bills at this store that can still take a return, and the
+normal return / exchange follows. No token → 422. Credit without any bill is not built (owner decision).
+
+**What changed.**
+- Code:
+  - tender `exchange` (`sale-types.ts`, the wallet take / return / void paths);
+  - refund part `exchange` + `exchangeOwner()` (`return-types.ts`);
+  - `exchange()` and `billsForCustomer()` in `lib/pos/returns.ts`.
+- API: `POST /api/pos/exchange` (needs `pos.return_receipt` and `pos.tender`) and `POST /api/pos/customer-bills`.
+  Both same-origin and rate-limited.
+- UI: in the Returns dialog —
+  - "Exchange for another item / size" (scan the new items; cash for the difference), then the credit note AND the
+    new bill;
+  - "No bill?" (mobile → the customer's code → their bills → "Use").
+- Data: no migration.
+- Tests:
+  - `lib/db/pos-exchange-contract.ts` (memory + MySQL): size swap, no money moved, stock both ways, replay, a direct
+    "exchange" refused, void → credit back, cheaper item → cash difference, dearer item → the difference must be paid
+    and no credit note is left behind, customer bills scoped;
+  - an HTTP test.
+
+**Not in M3b (next: M3c).** Online orders returned in store (POS-RET-05). It needs the online return service to:
+- accept a counter return (no pickup; the item is checked at the counter);
+- restock into the STORE's stock instead of the warehouse;
+- decide how a cash-on-delivery order is refunded at the counter.
+
+## 2026-12-03 — POS-M3a: returns at the counter with the bill + GST credit notes (POS-RET-01/03/04/06)
+
+**Asked for:** "अब M3 शुरू करो". POS-M3 is split: **M3a** (return with the bill, refund the way it was paid,
+credit notes) — this change; **M3b** (exchange at the counter, online orders returned in store, no-receipt returns).
+High tier: money + tax records.
+
+**Threat model.**
+- **Returning more than was bought / paid.**
+  - Each unit is worth its share of what the customer paid for that line (every discount included). The last unit
+    takes the remainder.
+  - The bill row is locked in the transaction and the return is re-planned on the locked bill, so two returns of the
+    same units → one wins (tested).
+  - Over-asks are refused (422 / 409).
+- **Refund to the wrong place.** The money goes back the way the bill was paid, in the same shares:
+  - cash → from the drawer (the shift's `cashRefunds`, so the Z report expects it — tested);
+  - card / UPI on the machine → refunded on the machine, and the cashier must confirm it;
+  - UPI QR → refunded by the server through the gateway (idempotent reference); a failure shows in Store today as
+    "refund due";
+  - coins / store credit / gift card → back to them (an expired gift card → store credit).
+  Store credit instead is only possible for the customer who was on the bill; walk-in bills → refused.
+- **Cash leakage.** More than ₹2,000 cash back needs a store lead (their PIN, never the cashier's own). Associates
+  can't do returns (`pos.return_receipt`).
+- **Stock.** Sellable items go back into this store's stock (reason "Returned at the counter"); damaged ones don't
+  and are shown on the credit note.
+- **Void after a return.** It's refused in every engine — otherwise the void would put the whole bill back again.
+- **Other stores' bills** → 404 (same store only for now).
+- **Retries.** The same key gives the same credit note, and the paybacks are idempotent, so a retry repairs a
+  half-finished payback.
+- **Loyalty.** Coins earned on the bill shrink with the returned value.
+
+**What changed.**
+- Code:
+  - rules `lib/pos/return-types.ts` (unit share, refund allocation, credit-note prefix `C` + 2 letters + 1 digit,
+    e.g. `CPU1/2627/000001`, 16 characters);
+  - service `lib/pos/returns.ts` (`findBill`, `createReturn`, `settleReturn`);
+  - store `lib/pos/return-store.ts` + `lib/db/stores/pos-returns.ts` (memory / SQL / MongoDB);
+  - sale store `byNumber`.
+- Data: migration `2026_12_12_027_pos_returns` (additive). The bill document gets `returned` / `refundedTenders`.
+- API:
+  - `GET /api/pos/bill?number=`;
+  - `POST /api/pos/return`;
+  - `GET /api/admin/pos/returns` (`reports.read`).
+- UI:
+  - Register: "Returns → Return with a bill" (scan / type the bill number, quantity + condition per line, reason,
+    money back, the machine-refund confirmation, a lead PIN when needed), then a printable credit note
+    (`components/pos/credit-note.tsx`).
+  - Admin → Store today: sales are net of returns, and returns show in the to-do list.
+- Tests:
+  - `lib/db/pos-return-contract.ts` (memory + MySQL): partial / damaged returns, gap-free credit-note series, cash in
+    the Z, a parallel return race, key replay, split card + coins shares, the earn reversal, store credit, the cash
+    approval, walk-in → no credit;
+  - an HTTP test.
+- Fixes found on the way:
+  - An online returns test depended on today's date (an exchange hold from 23 Nov expired on 3 Dec) — it now uses the
+    test clock.
+  - The contract-suite setup timeout was raised to 120 s (more suites now rebuild the MySQL test database).
+
+## 2026-12-03 — Lookbook feature plan (docs only)
+
+**Asked for:** "पहले ये जो सारी चीज़ें डिटेल तुमने दिखाई इसको डॉक्यूमेंट करो".
+
+- New `docs/alpha-hood-store-kit/LOOKBOOK.md`:
+  - what the admin controls today (LB-M0), with the code map and safeguards;
+  - LB-M0 gaps;
+  - 28 proposed enhancements (LB-A1…A10, B1…B7, C1…C5, D1…D6), each with effort and the code it reuses;
+  - milestones LB-M1…M3;
+  - owner decisions.
+- No code changed. Nothing in the plan is built until the owner picks the scope.
+
+## 2026-12-03 — Runway lookbook on the homepage (full store + exclusive drop), with Admin on/off and rail pieces
+
+**Asked for:** "रनवे लुकबुक.md को फॉलो करते हुए … एक सेपरेट डेडिकेटेड कंपोनेंट", then "लगा दो … ऑन ऑफ करने का फीचर …
+फुल स्टोर और ड्रॉप दोनों में … रेल में क्या दिखना है ये सब कस्टमाइज हो जाए".
+
+**Added**
+- `components/store/runway-lookbook.tsx` (+ `-math.ts`, `.css`): the brief's component, ported.
+  - No GSAP: a passive scroll listener + rAF replace ScrollTrigger (same pin, snap 0.45–1.1 s power2.inOut, loop).
+  - Hugeicons instead of inline SVG; square corners; base64 art/font moved to `public/demo/lookbook/` and
+    `public/fonts/` (~120 KB off the JS bundle).
+  - New props: `header`, `stickyTop`, per-look `href`, product `id`/`href`, `wishlist`/`onWishlist`.
+  - Off-screen rail cards are `inert`.
+- Block `runway_lookbook` (`lib/cms/types.ts`), built into both layouts: full store after New arrivals, drop after
+  "Why it's exclusive". `components/home/runway-lookbook-band.tsx` renders it: no loop, no own header, pinned under
+  the store header (56/64 px). Cards link to the product, hearts use the store wishlist.
+- `lib/cms/lookbook.ts`: rail pieces from the catalogue — name, server-formatted price (paise), `/products/…` link,
+  product photo or a crop of the look. Built-in demo: catalogue pieces (store) / the drop's spotlight pieces (drop).
+- Admin → Homepage → **Runway lookbook** card, per layout ("Edit content for"):
+  - Customise / Use built-in;
+  - show on/off;
+  - title, text, button text, first look number;
+  - rail on/off, rail picture (product photo or look crop);
+  - 2–8 looks, each with an upload / built-in cut-out, alt text, up to 4 pieces (product picker) and an optional
+    button link; move up/down and remove.
+- `/dev/runway-lookbook` (the brief as-is) and `/dev/runway-lookbook/landing` (between sections), 404 in production.
+
+**Threat model**
+- Assets: homepage content, catalogue prices. Actors: admin with `catalog.write`, tampered admin client, guest.
+- Image from another host / path traversal → only `/api/media/med_…` (must exist) or the six built-in looks (prevent, tested).
+- Script / open-redirect button link → same-site path regex (prevent, tested).
+- Client-sent price or name → not accepted (unknown fields rejected); the storefront reads them from the catalogue
+  and formats paise on the server (prevent, tested).
+- Unknown / archived products → refused at save; gone later → dropped from the rail (prevent, tested).
+- Oversized content → 2–8 looks, ≤ 4 pieces, text lengths (prevent, tested). Stale save → existing revision 409.
+- Route auth, rate limit and audit: unchanged existing `PUT /api/admin/homepage`.
+
+**Verification**
+- `pnpm typecheck` ✓ · `pnpm lint` ✓.
+- `pnpm test`: 932/933 — the one failure is `lib/returns/returns.test.ts` "exchange-first" (expected 11, got 12),
+  in the uncommitted POS-returns / stock work already in the tree; no lookbook code is involved. New: 12 component +
+  maths tests, 11 lookbook CMS / storefront tests; block-order tests updated.
+- `pnpm build` ✓ (with a throwaway `SECRET_BOX_KEY` passed to the process only; without one the build stops at
+  page-data collection by design, unrelated to this change). A stale `.next/dev/types` from the killed dev server
+  broke type-check once; deleting that generated folder fixed it.
+- Not done: browser check at 1440 / 390 / 360 and Lighthouse (dev server didn't finish compiling) — logged in known gaps.
+
 ## 2026-12-03 — POS-M2c: Hood Coins, store credit and gift cards at the counter (POS-PAY-05, POS-CUS-04, LOY-01)
 
 **Asked for:** "अब M2c शुरू करो". High tier: money (customer balances).

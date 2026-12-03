@@ -3,6 +3,7 @@ import { privateJson } from "@/lib/admin/http";
 import { storeDay } from "@/lib/pos/deposits";
 import { posError, upiDeps } from "@/lib/pos/http";
 import { resolveDeposits } from "@/lib/pos/records-store";
+import { resolvePosReturns } from "@/lib/pos/return-store";
 
 /**
  * POS-RPT-01 GET `?store=&date=` — the store day: sales, bills, average bill, units per bill, cash in drawers, tenders,
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
   const date = q.get("date") ?? "";
   try {
     const d = upiDeps();
-    return privateJson(await storeDay({ sales: d.sales, shifts: d.shifts, payments: d.payments, deposits: resolveDeposits() }, { storeCode: CODE_RE.test(store) ? store : undefined, date: DATE_RE.test(date) ? date : undefined }));
+    return privateJson(await storeDay({ sales: d.sales, shifts: d.shifts, payments: d.payments, deposits: resolveDeposits(), returns: resolvePosReturns() }, { storeCode: CODE_RE.test(store) ? store : undefined, date: DATE_RE.test(date) ? date : undefined }));
   } catch (error) {
     return posError(error);
   }

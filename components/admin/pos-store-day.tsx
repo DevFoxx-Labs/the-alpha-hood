@@ -17,7 +17,7 @@ type Day = {
   kpis: { sales: number; bills: number; averageBill: number; unitsPerBill: number; cashInDrawers: number };
   tenders: { cash: number; card: number; upiMachine: number; upiQr: number };
   cashTaken: number;
-  queue: { kind: "stale_shift" | "refund_due" | "deposit" | "void" | "discount"; id: string; storeCode: string; text: string }[];
+  queue: { kind: "stale_shift" | "refund_due" | "deposit" | "void" | "discount" | "return"; id: string; storeCode: string; text: string }[];
 };
 
 function useLoad<T>(url: string) {
@@ -43,8 +43,8 @@ function StoreFilter({ value, onChange }: { value: string | null; onChange: (v: 
   return <ASelect label="Store" className="w-48" value={value ?? "all"} onValueChange={(v) => onChange(v === "all" ? null : v)} options={[{ value: "all", label: "All stores" }, ...stores.map((l) => ({ value: l.code, label: `${l.code} · ${l.name}` }))]} />;
 }
 
-const TONE = { stale_shift: "danger", refund_due: "danger", deposit: "pending", void: "warning", discount: "warning" } as const;
-const KIND = { stale_shift: "Shift open", refund_due: "Refund due", deposit: "Deposit", void: "Void", discount: "Discount" } as const;
+const TONE = { stale_shift: "danger", refund_due: "danger", deposit: "pending", void: "warning", discount: "warning", return: "neutral" } as const;
+const KIND = { stale_shift: "Shift open", refund_due: "Refund due", deposit: "Deposit", void: "Void", discount: "Discount", return: "Return" } as const;
 
 export function StoreDayScreen() {
   const { params, set } = useUrlFilters("/admin/store-today");
@@ -53,7 +53,7 @@ export function StoreDayScreen() {
   const k = data?.kpis;
   return (
     <div className="space-y-5">
-      <PageHeader title="Store today" description="Today's counter sales and what needs doing. Voided bills are not counted." />
+      <PageHeader title="Store today" description="Today's counter sales (after returns) and what needs doing. Voided bills are not counted." />
       <div className="flex flex-wrap gap-3">
         <StoreFilter value={params.get("store")} onChange={(v) => set({ store: v })} />
         <AInput type="date" aria-label="Day" className="w-44" value={params.get("date") ?? data?.date ?? ""} onChange={(e) => set({ date: e.target.value || null })} />

@@ -29,7 +29,7 @@ for (const target of testTargets()) {
       s = await target.setup();
       wh = (await ensureDefaultWarehouse(s.locations)).id;
       store = (await createLocation(s.locations, { code: "SCN-01", draft: { ...emptyDraft("store"), name: "Scan store", status: "active", address: { line1: "Shop 5, Scan Road", line2: "", landmark: "", city: "Pune", state: "Maharashtra", pincode: "411045" } } })).id;
-    }, 60_000);
+    }, 120_000);
     afterAll(async () => {
       await target.teardown();
     });

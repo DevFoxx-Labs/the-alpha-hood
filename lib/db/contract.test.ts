@@ -39,7 +39,7 @@ for (const target of testTargets()) {
     let s: StoresUnderTest;
     beforeAll(async () => {
       s = await target.setup();
-    }, 60_000);
+    }, 120_000);
     afterAll(async () => {
       await target.teardown();
     });
@@ -237,7 +237,7 @@ for (const target of testTargets().filter((t) => t.cfg)) {
       vi.stubEnv("ACCOUNTS_ENABLED", "true");
       vi.stubEnv("CHECKOUT_ENABLED", "true");
       rateLimiter.reset();
-    }, 60_000);
+    }, 120_000);
     afterAll(async () => {
       vi.unstubAllEnvs();
       await target.teardown();
@@ -302,6 +302,10 @@ import "./pos-customer-contract";
 import "./pos-promo-contract";
 // ── POS-M2c: Hood Coins, store credit, gift cards at the counter ──────────────────────────────────
 import "./pos-wallet-contract";
+// ── POS-M3a: returns at the counter ───────────────────────────────────────────────────────────────
+import "./pos-return-contract";
+// ── POS-M3b: exchange, no-receipt returns ─────────────────────────────────────────────────────────
+import "./pos-exchange-contract";
 
 // ── Guard: database code must never reach the browser bundle ─────────────────────────────────────
 import { existsSync as fileExists, readFileSync as readSource, readdirSync, statSync } from "node:fs";

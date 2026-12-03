@@ -15,7 +15,7 @@ import type { Device, FigureLook, HeroSlide, HomeBlock } from "./types";
  * own media store (`/api/media/med_…`, checked to exist) or one of the built-in brand images (allow-list). Nothing
  * here is ever fetched from a URL an admin typed.
  */
-export const HOMEPAGE_LIMITS = { slides: 6, headlineLines: 3, seoGroups: 3, seoLinks: 24, seoParagraphs: 3, ambassadorProducts: 4, limitedProducts: 3, editionMax: 100_000, spotlights: 6, spotlightDetails: 5, points: 4, tapeWords: 8, tapeWordLength: 32 } as const;
+export const HOMEPAGE_LIMITS = { slides: 6, headlineLines: 3, seoGroups: 3, seoLinks: 24, seoParagraphs: 3, ambassadorProducts: 4, limitedProducts: 3, editionMax: 100_000, spotlights: 6, spotlightDetails: 5, points: 4, tapeWords: 8, tapeWordLength: 32, lookbookLooks: 8, lookbookPieces: 4, lookbookFirstNumber: 999 } as const;
 
 export interface StoredHeroSlide {
   id: string;
@@ -121,6 +121,30 @@ export interface StoredMarquee {
   liveLinks: boolean;
 }
 
+/** Runway lookbook (`runway_lookbook`): one cut-out per look and the pieces its rail shows. */
+export interface StoredLookbookLook {
+  /** Cut-out figure: `/api/media/med_…` or a built-in lookbook image. */
+  image: string;
+  alt: string;
+  /** Rail pieces for this look (≤ 4), in order. */
+  productIds: string[];
+  /** "Shop the look" link on this store; null = the first piece's page. */
+  href: string | null;
+  /** LB-C1: "Model is 6'0" · wears M"; absent / null = not shown. */
+  model?: { height: string; size: string } | null;
+}
+
+export interface StoredLookbook {
+  enabled: boolean;
+  title: string;
+  blurb: string;
+  ctaLabel: string;
+  firstNumber: number;
+  rail: boolean;
+  railImage: "product" | "look";
+  looks: StoredLookbookLook[];
+}
+
 export type LandingLayout = "store" | "drop";
 
 /** The "Exclusive drop" landing page's own parts (hero and SEO differ from the full store's). */
@@ -133,6 +157,8 @@ export interface StoredDrop {
   /** Drop's intro film at the top. */
   intro?: StoredFilm;
   marquee?: StoredMarquee;
+  /** Drop's runway lookbook. */
+  lookbook?: StoredLookbook;
 }
 
 export interface HomepageContent {
@@ -153,6 +179,8 @@ export interface HomepageContent {
   intro?: StoredFilm;
   /** Full store's word tapes under the hero. */
   marquee?: StoredMarquee;
+  /** Full store's runway lookbook. */
+  lookbook?: StoredLookbook;
 }
 
 // ── Images ─────────────────────────────────────────────────────────────────────────────────────────
@@ -164,6 +192,9 @@ export const BUILTIN_IMAGES: readonly string[] = [
   ...Object.values(MASCOT).map((m) => m.src),
 ];
 const BUILTIN = new Set(BUILTIN_IMAGES);
+/** Built-in cut-out looks for the runway lookbook (PLACEHOLDERS from docs/runway-lookbook.md, to be replaced). */
+export const LOOKBOOK_IMAGES: readonly string[] = [1, 2, 3, 4, 5, 6].map((n) => `/demo/lookbook/look-${n}.webp`);
+const LOOKBOOK_BUILTIN = new Set(LOOKBOOK_IMAGES);
 const builtinBg = new Map<string, string | null>(Object.values(MASCOT).map((m) => [m.src, m.bg]));
 
 /** Media ids used by the content (to check they exist before saving). */
@@ -176,8 +207,15 @@ export function mediaIdsOf(c: HomepageContent): string[] {
     c.ambassador?.mobileImage ?? null,
     c.limited?.cutoutImage ?? null,
     c.limited?.sceneImage ?? null,
+    ...(c.lookbook?.looks ?? []).map((l) => l.image),
+    ...(c.drop?.lookbook?.looks ?? []).map((l) => l.image),
   ];
   return paths.map((p) => (p ? MEDIA_RE.exec(p)?.[1] : undefined)).filter((x): x is string => !!x);
+}
+
+/** Media ids used as lookbook figures (both layouts) — checked to be real cut-outs before saving (LB-A3). */
+export function lookbookMediaIdsOf(c: HomepageContent): string[] {
+  return [...(c.lookbook?.looks ?? []), ...(c.drop?.lookbook?.looks ?? [])].map((l) => MEDIA_RE.exec(l.image)?.[1]).filter((x): x is string => !!x);
 }
 
 function imagePath(v: unknown, where: string, nullable: true): string | null;
@@ -365,7 +403,13 @@ export function parseLimited(raw: unknown): StoredLimited {
 }
 
 /** Product ids the content points at (checked against the catalogue before saving). */
-export const productIdsOf = (c: HomepageContent) => [...(c.ambassador?.productIds ?? []), ...(c.limited?.productIds ?? []), ...(c.drop?.spotlights ?? []).map((s) => s.productId)];
+export const productIdsOf = (c: HomepageContent) => [
+  ...(c.ambassador?.productIds ?? []),
+  ...(c.limited?.productIds ?? []),
+  ...(c.drop?.spotlights ?? []).map((s) => s.productId),
+  ...(c.lookbook?.looks ?? []).flatMap((l) => l.productIds),
+  ...(c.drop?.lookbook?.looks ?? []).flatMap((l) => l.productIds),
+];
 
 export function parseSpotlights(raw: unknown): StoredSpotlight[] {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > HOMEPAGE_LIMITS.spotlights) throw new ValidationError(`The drop shows 1–${HOMEPAGE_LIMITS.spotlights} product spotlights.`);
@@ -447,11 +491,63 @@ export function parseMarquee(raw: unknown, where = "Word tapes"): StoredMarquee 
   };
 }
 
+/** LB-C1 model line: both parts or neither. Height like 6'0" / 183 cm / 5 ft 11 in; size like M, XL, 32, 32x34. */
+const MODEL_HEIGHT_RE = /^[0-9][0-9 '"’”.,a-zA-Z]{0,15}$/;
+const MODEL_SIZE_RE = /^[A-Za-z0-9 ./-]{1,10}$/;
+function lookModel(v: unknown, where: string): { height: string; size: string } | null {
+  if (v === null || v === undefined) return null;
+  const o = asObject(v);
+  rejectUnknownFields(o, ["height", "size"]);
+  const height = typeof o.height === "string" ? o.height.trim() : "";
+  const size = typeof o.size === "string" ? o.size.trim() : "";
+  if (!height && !size) return null;
+  if (!MODEL_HEIGHT_RE.test(height)) throw new ValidationError(`${where}: model height like 6'0" or 183 cm.`);
+  if (!MODEL_SIZE_RE.test(size)) throw new ValidationError(`${where}: the size the model wears, like M or 32.`);
+  return { height, size };
+}
+
+export function parseLookbook(raw: unknown, where = "Runway lookbook"): StoredLookbook {
+  const o = asObject(raw);
+  rejectUnknownFields(o, ["enabled", "title", "blurb", "ctaLabel", "firstNumber", "rail", "railImage", "looks"]);
+  const { lookbookLooks: maxLooks, lookbookPieces: maxPieces, lookbookFirstNumber: maxNumber } = HOMEPAGE_LIMITS;
+  if (typeof o.firstNumber !== "number" || !Number.isSafeInteger(o.firstNumber) || o.firstNumber < 1 || o.firstNumber > maxNumber) throw new ValidationError(`${where}: the first look number must be a whole number from 1 to ${maxNumber}.`);
+  if (o.railImage !== "product" && o.railImage !== "look") throw new ValidationError(`${where}: choose what the rail cards show.`);
+  if (!Array.isArray(o.looks) || o.looks.length < 2 || o.looks.length > maxLooks) throw new ValidationError(`${where}: 2–${maxLooks} looks.`);
+  return {
+    enabled: o.enabled !== false,
+    title: text(o.title, `${where} title`, 2, 40),
+    blurb: text(o.blurb, `${where} text`, 0, 200),
+    ctaLabel: text(o.ctaLabel, `${where} button text`, 2, 24),
+    firstNumber: o.firstNumber,
+    rail: o.rail !== false,
+    railImage: o.railImage,
+    looks: o.looks.map((l, i) => {
+      const w = `${where} look ${i + 1}`;
+      const lo = asObject(l);
+      rejectUnknownFields(lo, ["image", "alt", "productIds", "href", "model"]);
+      // An uploaded photo or one of the built-in looks — never a URL an admin typed.
+      const image = typeof lo.image === "string" && (MEDIA_RE.test(lo.image) || LOOKBOOK_BUILTIN.has(lo.image)) ? lo.image : null;
+      if (!image) throw new ValidationError(`${w}: upload a cut-out photo or choose a built-in look.`);
+      return {
+        image,
+        alt: text(lo.alt, `${w} description`, 4, 140),
+        productIds: productIds(lo.productIds ?? [], `${w} pieces`, maxPieces),
+        href: lo.href === null || lo.href === undefined || lo.href === "" ? null : href(lo.href, `${w} button`),
+        model: lookModel(lo.model, w),
+      };
+    }),
+  };
+}
+
 /** `drop` in the save body: each part content or null (built-in); parts left out keep what is stored. */
 export function parseDrop(raw: unknown, current: StoredDrop | undefined): StoredDrop {
   const o = asObject(raw);
-  rejectUnknownFields(o, ["hero", "seo", "spotlights", "points", "film", "intro", "marquee"]);
+  rejectUnknownFields(o, ["hero", "seo", "spotlights", "points", "film", "intro", "marquee", "lookbook"]);
   const next: StoredDrop = { ...(current ?? {}) };
+  if (o.lookbook !== undefined) {
+    if (o.lookbook === null) delete next.lookbook;
+    else next.lookbook = parseLookbook(o.lookbook, "Runway lookbook (drop)");
+  }
   if (o.film !== undefined) {
     if (o.film === null) delete next.film;
     else next.film = parseFilm(o.film, "Film band (drop)");
@@ -489,8 +585,12 @@ export function parseDrop(raw: unknown, current: StoredDrop | undefined): Stored
  * `null` (go back to the built-in content). Parts left out keep what is stored.
  */
 export function parseHomepage(body: Record<string, unknown>, current: HomepageContent | undefined): HomepageContent {
-  rejectUnknownFields(body, ["revision", "layout", "drop", "hero", "campaign", "seo", "ambassador", "limited", "film", "intro", "marquee"]);
+  rejectUnknownFields(body, ["revision", "layout", "drop", "hero", "campaign", "seo", "ambassador", "limited", "film", "intro", "marquee", "lookbook"]);
   const next: HomepageContent = { ...(current ?? {}) };
+  if (body.lookbook !== undefined) {
+    if (body.lookbook === null) delete next.lookbook;
+    else next.lookbook = parseLookbook(body.lookbook);
+  }
   if (body.film !== undefined) {
     if (body.film === null) delete next.film;
     else next.film = parseFilm(body.film);
@@ -580,6 +680,13 @@ const marqueeOf = (blocks: HomeBlock[]): StoredMarquee => {
     : { enabled: false, front: ["New drops every week"], back: ["Designed in India"], liveLinks: false };
 };
 
+/** The layout's runway lookbook in the stored shape (built-in = the placeholder looks; pieces are picked by the admin). */
+const lookbookOf = (blocks: HomeBlock[]): StoredLookbook => {
+  const b = blocks.find((x) => x.type === "runway_lookbook");
+  if (b?.type === "runway_lookbook") return { enabled: true, title: b.title, blurb: b.blurb, ctaLabel: b.ctaLabel, firstNumber: b.firstNumber, rail: b.rail, railImage: b.railImage, looks: b.looks.map((l) => ({ ...l, productIds: [...l.productIds] })) };
+  return { enabled: false, title: "The lookbook", blurb: "", ctaLabel: "Shop the look", firstNumber: 1, rail: true, railImage: "product", looks: LOOKBOOK_IMAGES.slice(0, 3).map((image, i) => ({ image, alt: `Look ${i + 1}`, productIds: [], href: null, model: null })) };
+};
+
 /** The built-in drop parts in the stored shape (spotlight product ids are empty: the admin picks them). */
 export function builtInDrop(dropBlocks: HomeBlock[]): Required<StoredDrop> {
   const points = dropBlocks.find((b) => b.type === "exclusive_points");
@@ -593,6 +700,7 @@ export function builtInDrop(dropBlocks: HomeBlock[]): Required<StoredDrop> {
     film: filmOf(dropBlocks),
     intro: filmOf(dropBlocks, "intro"),
     marquee: marqueeOf(dropBlocks),
+    lookbook: lookbookOf(dropBlocks),
   };
 }
 
@@ -629,6 +737,7 @@ export function builtInContent(blocks: HomeBlock[], dropBlocks: HomeBlock[] = []
     film: filmOf(blocks),
     intro: filmOf(blocks, "intro"),
     marquee: marqueeOf(blocks),
+    lookbook: lookbookOf(blocks),
   };
 }
 
@@ -680,6 +789,7 @@ export function applyHomepage(blocks: HomeBlock[], content: HomepageContent | nu
   const filmContent = layout === "drop" ? drop?.film : content.film;
   const introContent = layout === "drop" ? drop?.intro : content.intro;
   const marqueeContent = layout === "drop" ? drop?.marquee : content.marquee;
+  const lookbookContent = layout === "drop" ? drop?.lookbook : content.lookbook;
   let spotlightsDone = false;
   const out: HomeBlock[] = [];
   for (const block of blocks) {
@@ -695,6 +805,11 @@ export function applyHomepage(blocks: HomeBlock[], content: HomepageContent | nu
       // The colour below and which links fit stay as the layout defines them; the admin can only switch them off.
       const links = marqueeContent.liveLinks ? (block.links === "none" ? (layout === "drop" ? "drop" : "categories") : block.links) : "none";
       out.push({ ...block, front: marqueeContent.front, back: marqueeContent.back, links });
+      continue;
+    }
+    if (block.type === "runway_lookbook" && lookbookContent) {
+      const { enabled, ...rest } = lookbookContent;
+      if (enabled) out.push({ ...block, ...rest });
       continue;
     }
     if (block.type === "product_spotlight" && drop?.spotlights) {

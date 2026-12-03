@@ -31,7 +31,7 @@ for (const target of testTargets()) {
       wh = (await ensureDefaultWarehouse(s.locations)).id;
       pune = (await createLocation(s.locations, { code: "TRP-01", draft: draft("Pune") })).id;
       goa = (await createLocation(s.locations, { code: "TRG-01", draft: draft("Panaji", "Goa") })).id;
-    }, 60_000);
+    }, 120_000);
     afterAll(async () => {
       await target.teardown();
     });

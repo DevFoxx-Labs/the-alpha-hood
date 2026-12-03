@@ -9,7 +9,7 @@
  *   The server still checks every upload itself (type sniffing, size limits). This step only prepares the file.
  */
 
-export type UploadKind = "photo" | "signature";
+export type UploadKind = "photo" | "signature" | "cutout";
 export interface Uploaded {
   id: string;
   url: string;

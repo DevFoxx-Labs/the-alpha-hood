@@ -8,6 +8,7 @@ import { POS_ROLE_META, type PosRole } from "@/lib/pos/permissions";
 import { cn } from "@/lib/utils";
 import { api } from "./api";
 import { DepositPanel } from "./deposit-panel";
+import { ReturnPanel } from "./return-panel";
 import { SellPanel } from "./sell-panel";
 import { ShiftPanel } from "./shift-panel";
 
@@ -117,6 +118,9 @@ export function RegisterApp() {
             {me.role !== "pos_associate" ? (
               <div className="w-full max-w-lg print:hidden">
                 <ShiftPanel role={me.role} leads={people.filter((p) => p.role === "store_lead" && p.id !== me.id && !p.locked && !p.needsPin).map((p) => ({ id: p.id, name: p.name }))} onSessionEnd={() => void lock()} />
+                <div className="mt-6">
+                  <ReturnPanel isLead={me.role === "store_lead"} leads={people.filter((p) => p.role === "store_lead" && p.id !== me.id && !p.locked && !p.needsPin).map((p) => ({ id: p.id, name: p.name }))} onSessionEnd={() => void lock()} />
+                </div>
                 {me.role === "store_lead" ? (
                   <div className="mt-6">
                     <DepositPanel onSessionEnd={() => void lock()} />

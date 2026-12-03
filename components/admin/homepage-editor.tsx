@@ -4,11 +4,13 @@ import { Add01Icon, ArrowDown01Icon, ArrowUp01Icon, Delete02Icon, ImageUpload01I
 import type { IconSvgElement } from "@hugeicons/react";
 import Image from "next/image";
 import { useEffect, useId, useState } from "react";
-import type { HomepageContent, LandingLayout, StoredAmbassador, StoredCampaign, StoredDrop, StoredFilm, StoredHeroSlide, StoredLimited, StoredMarquee, StoredPoints, StoredSeo, StoredSpotlight } from "@/lib/cms/homepage";
+import type { HomepageContent, LandingLayout, StoredAmbassador, StoredCampaign, StoredDrop, StoredFilm, StoredHeroSlide, StoredLimited, StoredLookbook, StoredMarquee, StoredPoints, StoredSeo, StoredSpotlight } from "@/lib/cms/homepage";
 import { cn } from "@/lib/utils";
 import { adminApi, notify, useAdmin } from "./admin-shell";
 import { type HoldColour, SoldOutHold } from "./sold-out-hold";
 import { ProductPicker } from "./taxonomy";
+import { RunwayLookbook } from "@/components/store/runway-lookbook";
+import { pieceWarning } from "@/lib/cms/lookbook-admin";
 import { fitSignature, type UploadKind, uploadMedia } from "./upload-media";
 import { progressPhase, type UploadPhase, UploadProgress } from "./upload-progress";
 import { AButton, AIcon, AInput, ALabel, ASelect, ATextarea, Card, Confirm, ErrorState, FormDialog, PageHeader, StatusBadge } from "./ui";
@@ -23,6 +25,8 @@ interface View {
   content: HomepageContent;
   builtIn: Required<HomepageContent> & { drop: Required<StoredDrop> };
   builtInImages: string[];
+  /** Built-in cut-out looks for the runway lookbook (placeholders). */
+  lookbookImages: string[];
   /** Film ids built by scripts/build-brand-film.py. */
   films: string[];
   productTitles: Record<string, string>;
@@ -32,7 +36,7 @@ interface View {
   envLayout: LandingLayout | null;
   /** What the store shows right now. */
   liveLayout: LandingLayout;
-  limits: { slides: number; headlineLines: number; seoGroups: number; seoLinks: number; seoParagraphs: number; ambassadorProducts: number; limitedProducts: number; editionMax: number; spotlights: number; spotlightDetails: number; points: number; tapeWords: number; tapeWordLength: number };
+  limits: { slides: number; headlineLines: number; seoGroups: number; seoLinks: number; seoParagraphs: number; ambassadorProducts: number; limitedProducts: number; editionMax: number; spotlights: number; spotlightDetails: number; points: number; tapeWords: number; tapeWordLength: number; lookbookLooks: number; lookbookPieces: number; lookbookFirstNumber: number };
 }
 
 interface StyleStock {
@@ -117,6 +121,7 @@ function ImagePicker({ id, label, value, onChange, builtIns, allowNone, help, as
   const signature = kind === "signature";
   async function upload(file: File | undefined) {
     if (!file) return;
+    if (kind === "cutout" && file.type !== "image/png") return notify("error", "A cut-out must be a PNG with a transparent background.");
     if (file.type !== "image/jpeg" && file.type !== "image/png") return notify("error", "Use a JPEG or PNG image.");
     try {
       let body: Blob = file;
@@ -127,14 +132,14 @@ function ImagePicker({ id, label, value, onChange, builtIns, allowNone, help, as
       setPhase({ step: "sending", pct: 0 });
       const done = await uploadMedia(body, { kind, onProgress: (pct) => setPhase(progressPhase(pct)) });
       onChange(done.url);
-      notify("success", signature ? "Signature uploaded. Save to publish it." : "Photo uploaded. Save to publish it.");
+      notify("success", signature ? "Signature uploaded. Save to publish it." : kind === "cutout" ? "Cut-out checked and uploaded. Save to publish it." : "Photo uploaded. Save to publish it.");
     } catch (e) {
       notify("error", errText(e, "Upload failed."));
     } finally {
       setPhase({ step: "idle" });
     }
   }
-  const options = [...(allowNone ? [{ value: "__none", label: signature ? "No signature" : "No image (placeholder drawing)" }] : []), ...(value?.startsWith("/api/media/") ? [{ value, label: signature ? "Uploaded signature" : "Uploaded photo" }] : []), ...builtIns.map((b) => ({ value: b, label: `Built-in: ${imageName(b)}` }))];
+  const options = [...(allowNone ? [{ value: "__none", label: signature ? "No signature" : "No image (placeholder drawing)" }] : []), ...(value?.startsWith("/api/media/") ? [{ value, label: signature ? "Uploaded signature" : kind === "cutout" ? "Uploaded cut-out" : "Uploaded photo" }] : []), ...builtIns.map((b) => ({ value: b, label: `Built-in: ${imageName(b)}` }))];
   return (
     <fieldset className="space-y-2 rounded-lg border border-border p-3">
       <legend className="px-1 text-sm font-medium">{label}</legend>
@@ -161,8 +166,8 @@ function ImagePicker({ id, label, value, onChange, builtIns, allowNone, help, as
           ) : null}
           <label className={cn("inline-flex h-8 cursor-pointer items-center gap-2 rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent", busy && "pointer-events-none opacity-50")}>
             <AIcon icon={ImageUpload01Icon} />
-            {busy ? "Uploading…" : signature ? "Upload signature" : "Upload photo"}
-            <input id={id} type="file" accept="image/jpeg,image/png" className="sr-only" disabled={busy} onChange={(e) => void upload(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
+            {busy ? "Uploading…" : signature ? "Upload signature" : kind === "cutout" ? "Upload cut-out (PNG)" : "Upload photo"}
+            <input id={id} type="file" accept={kind === "cutout" ? "image/png" : "image/jpeg,image/png"} className="sr-only" disabled={busy} onChange={(e) => void upload(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
           </label>
           <UploadProgress phase={phase} />
           <ASelect label={`${label}: choose`} className="w-full" value={value ?? "__none"} onValueChange={(v) => onChange(v === "__none" ? null : v)} options={options} />
@@ -221,6 +226,8 @@ export function HomepageScreen() {
   const [dropIntro, setDropIntro] = useState<StoredFilm | null>(null);
   const [storeTapes, setStoreTapes] = useState<StoredMarquee | null>(null);
   const [dropTapes, setDropTapes] = useState<StoredMarquee | null>(null);
+  const [storeLookbook, setStoreLookbook] = useState<StoredLookbook | null>(null);
+  const [dropLookbook, setDropLookbook] = useState<StoredLookbook | null>(null);
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -251,6 +258,8 @@ export function HomepageScreen() {
         setDropIntro(v.content.drop?.intro ?? null);
         setStoreTapes(v.content.marquee ?? null);
         setDropTapes(v.content.drop?.marquee ?? null);
+        setStoreLookbook(v.content.lookbook ?? null);
+        setDropLookbook(v.content.drop?.lookbook ?? null);
         setTitles(v.productTitles);
         setDirty(false);
         setError(null);
@@ -285,12 +294,14 @@ export function HomepageScreen() {
   const editIntro = target === "drop" ? change(setDropIntro) : change(setStoreIntro);
   const tapes = target === "drop" ? dropTapes : storeTapes;
   const editTapes = target === "drop" ? change(setDropTapes) : change(setStoreTapes);
+  const lookbook = target === "drop" ? dropLookbook : storeLookbook;
+  const editLookbook = target === "drop" ? change(setDropLookbook) : change(setStoreLookbook);
 
   async function save() {
     if (!view) return;
     setSaving(true);
     try {
-      await adminApi("/api/admin/homepage", { method: "PUT", body: { revision: view.revision, layout, hero: storeHero, campaign, seo: storeSeo, ambassador, limited, film: storeFilm, intro: storeIntro, marquee: storeTapes, drop: { hero: dropHero, seo: dropSeo, spotlights, points, film: dropFilm, intro: dropIntro, marquee: dropTapes } } });
+      await adminApi("/api/admin/homepage", { method: "PUT", body: { revision: view.revision, layout, hero: storeHero, campaign, seo: storeSeo, ambassador, limited, film: storeFilm, intro: storeIntro, marquee: storeTapes, lookbook: storeLookbook, drop: { hero: dropHero, seo: dropSeo, spotlights, points, film: dropFilm, intro: dropIntro, marquee: dropTapes, lookbook: dropLookbook } } });
       notify("success", "Homepage saved — the store shows it within a few seconds");
       reload();
     } catch (e) {
@@ -308,6 +319,7 @@ export function HomepageScreen() {
   const filmBuiltIn = target === "drop" ? view.builtIn.drop.film : view.builtIn.film;
   const introBuiltIn = target === "drop" ? view.builtIn.drop.intro : view.builtIn.intro;
   const tapesBuiltIn = target === "drop" ? view.builtIn.drop.marquee : view.builtIn.marquee;
+  const lookbookBuiltIn = target === "drop" ? view.builtIn.drop.lookbook : view.builtIn.lookbook;
   const layoutName = target === "drop" ? " (exclusive drop)" : " (full store)";
 
   return (
@@ -487,6 +499,34 @@ export function HomepageScreen() {
           {film === null ? ` Showing the built-in band: ${filmBuiltIn.film}${filmBuiltIn.cta ? ` with “${filmBuiltIn.cta.label}” → ${filmBuiltIn.cta.href}` : ""}.` : ""}
         </p>
         {film !== null ? <FilmFields value={film} onChange={editFilm} films={view.films} disabled={!canEdit} /> : null}
+      </Card>
+
+      {/* ── Runway lookbook ── */}
+      <Card
+        title={`Runway lookbook${layoutName}`}
+        action={
+          canEdit ? (
+            lookbook === null ? (
+              <AButton size="sm" onClick={() => editLookbook({ ...lookbookBuiltIn, looks: lookbookBuiltIn.looks.map((l) => ({ ...l, productIds: [...l.productIds] })) })}>
+                Customise
+              </AButton>
+            ) : (
+              <AButton size="sm" variant="ghost" onClick={() => editLookbook(null)}>
+                Use built-in
+              </AButton>
+            )
+          ) : undefined
+        }
+      >
+        <p className="mb-3 text-sm text-muted-foreground">
+          A pinned runway: your cut-out looks queue up in depth and scrolling walks the next one forward. The rail beside the stage (desktop) shows the pieces of the front look — each card links to the product, with its live price and a wishlist heart. Full store: after New arrivals. Exclusive drop: after &ldquo;Why it&apos;s exclusive&rdquo;.
+          {lookbook === null
+            ? ` Showing the built-in demo (${lookbookBuiltIn.looks.length} placeholder looks; the rail borrows ${target === "drop" ? "the drop's pieces" : "pieces from the catalogue"}) — customise it before launch.`
+            : ""}
+        </p>
+        {lookbook !== null ? (
+          <LookbookFields key={target} value={lookbook} onChange={editLookbook} builtIns={view.lookbookImages} stock={view.stock} titles={titles} onTitles={(t) => setTitles((x) => ({ ...x, ...t }))} limits={view.limits} disabled={!canEdit} />
+        ) : null}
       </Card>
 
       {target === "drop" ? (
@@ -1003,6 +1043,158 @@ function LimitedFields({ value, onChange, builtIns, titles, onTitles, max, editi
           <p className="text-xs text-muted-foreground">&ldquo;Pieces left&rdquo; adds up their real stock — set the stock to the edition size in Inventory.</p>
         </div>
       </div>
+    </fieldset>
+  );
+}
+
+// ── Runway lookbook fields ───────────────────────────────────────────────────────────────────────
+
+/** LB-A1: the unsaved lookbook in a small stage, stepped with Previous / Next (the store pins it to the page scroll). */
+function LookbookPreview({ value, titles, stock }: { value: StoredLookbook; titles: Record<string, string>; stock: Record<string, StyleStock> }) {
+  const looks = value.looks.map((l) => ({
+    src: l.image,
+    alt: l.alt,
+    note: l.model ? `Model is ${l.model.height} · wears ${l.model.size}` : null,
+    href: null,
+    products: l.productIds.map((pid, j, all) => {
+      const w = pieceWarning(pid, stock[pid]?.colours);
+      const step = 1 / Math.max(1, all.length);
+      return {
+        name: titles[pid] ?? "Picked product",
+        price: "Price from the product",
+        crop: all.length > 1 ? { top: Math.max(0, j * step - 0.06), bottom: Math.min(1, (j + 1) * step + 0.12) } : undefined,
+        stock: w.tone === "danger" || w.tone === "warning" ? { label: w.label, tone: w.tone === "danger" ? ("muted" as const) : ("urgent" as const) } : null,
+      };
+    }),
+  }));
+  return (
+    <div className="space-y-1.5">
+      <ALabel>Preview (unsaved)</ALabel>
+      <div className="overflow-hidden rounded-lg border border-border">
+        <RunwayLookbook
+          looks={looks}
+          mode="step"
+          loop={false}
+          header={false}
+          height="520px"
+          title={value.title}
+          blurb={value.blurb}
+          ctaLabel={value.ctaLabel}
+          firstNumber={value.firstNumber}
+          rail={value.rail}
+          ariaLabel="Lookbook preview"
+        />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Use the arrows (or ← →) to step through the looks. On the store the page scroll moves them, product photos and prices come from the products, and phones get a &ldquo;Pieces&rdquo; button instead of the rail.
+      </p>
+    </div>
+  );
+}
+
+function LookbookFields({ value, onChange, builtIns, stock, titles, onTitles, limits, disabled }: { value: StoredLookbook; onChange: (v: StoredLookbook) => void; builtIns: string[]; stock: Record<string, StyleStock>; titles: Record<string, string>; onTitles: (t: Record<string, string>) => void; limits: View["limits"]; disabled: boolean }) {
+  const id = useId();
+  const set = (patch: Partial<StoredLookbook>) => onChange({ ...value, ...patch });
+  const setLook = (i: number, patch: Partial<StoredLookbook["looks"][number]>) => set({ looks: value.looks.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
+  const nextImage = builtIns[value.looks.length % Math.max(1, builtIns.length)] ?? "";
+  return (
+    <fieldset disabled={disabled} className="space-y-5">
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="space-y-4">
+          <Check id={`${id}-on`} checked={value.enabled} onChange={(v) => set({ enabled: v })} label="Show the runway lookbook on the homepage" />
+          <Field id={`${id}-t`} label="Title" help="Up to 40 characters, e.g. Autumn Winter 2026.">
+            <AInput id={`${id}-t`} value={value.title} maxLength={40} onChange={(e) => set({ title: e.target.value })} />
+          </Field>
+          <Field id={`${id}-b`} label="Text under the title (optional)" help="Up to 200 characters.">
+            <ATextarea id={`${id}-b`} rows={3} value={value.blurb} maxLength={200} onChange={(e) => set({ blurb: e.target.value })} />
+          </Field>
+        </div>
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field id={`${id}-c`} label="Button text" help="Under the look number, e.g. Shop the look.">
+              <AInput id={`${id}-c`} value={value.ctaLabel} maxLength={24} onChange={(e) => set({ ctaLabel: e.target.value })} />
+            </Field>
+            <Field id={`${id}-n`} label="First look number" help={`1–${limits.lookbookFirstNumber}: shown as “Look 21”, then 22…`}>
+              <AInput id={`${id}-n`} type="number" inputMode="numeric" min={1} max={limits.lookbookFirstNumber} value={value.firstNumber} onChange={(e) => set({ firstNumber: Number(e.target.value) })} />
+            </Field>
+          </div>
+          <Check id={`${id}-r`} checked={value.rail} onChange={(v) => set({ rail: v })} label="Show the product rail beside the stage (desktop only)" />
+          <ASelect
+            label="Rail card picture"
+            className="w-full"
+            value={value.railImage}
+            onValueChange={(v) => set({ railImage: v === "look" ? "look" : "product" })}
+            options={[
+              { value: "product", label: "Product photo (a crop of the look if the product has no photo)" },
+              { value: "look", label: "Always a crop of the look (top piece, bottom piece…)" },
+            ]}
+          />
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <ALabel>
+            Looks · {value.looks.length} (2–{limits.lookbookLooks})
+          </ALabel>
+          <AButton size="sm" variant="outline" disabled={value.looks.length >= limits.lookbookLooks || !nextImage} onClick={() => set({ looks: [...value.looks, { image: nextImage, alt: `Look ${value.looks.length + 1}`, productIds: [], href: null, model: null }] })}>
+            <AIcon icon={Add01Icon} /> Add look
+          </AButton>
+        </div>
+        {value.looks.map((look, i) => (
+          <div key={i} className="space-y-3 rounded-lg border border-border p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium">Look {value.firstNumber + i}</span>
+              <div className="flex">
+                <IconButton icon={ArrowUp01Icon} label={`Move look ${i + 1} up`} disabled={i === 0} onClick={() => set({ looks: move(value.looks, i, -1) })} />
+                <IconButton icon={ArrowDown01Icon} label={`Move look ${i + 1} down`} disabled={i === value.looks.length - 1} onClick={() => set({ looks: move(value.looks, i, 1) })} />
+                <IconButton icon={Delete02Icon} label={`Remove look ${i + 1}`} tone="danger" disabled={value.looks.length <= 2} onClick={() => set({ looks: value.looks.filter((_, j) => j !== i) })} />
+              </div>
+            </div>
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="space-y-3">
+                <ImagePicker id={`${id}-i${i}`} label="Cut-out figure" kind="cutout" value={look.image} onChange={(v) => v && setLook(i, { image: v })} builtIns={builtIns} allowNone={false} aspect="h-24 w-12" help="PNG with a transparent background, head to toe, cropped tight: 1000–3000 px tall, taller than wide (e.g. 1000 × 2400). The server checks the background really is transparent; the store serves it as WebP / AVIF." />
+                <Field id={`${id}-a${i}`} label="Look description (alt text)">
+                  <AInput id={`${id}-a${i}`} value={look.alt} maxLength={140} onChange={(e) => setLook(i, { alt: e.target.value })} />
+                </Field>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field id={`${id}-mh${i}`} label="Model's height (optional)" help={`e.g. 6'0" or 183 cm`}>
+                    <AInput id={`${id}-mh${i}`} value={look.model?.height ?? ""} maxLength={16} onChange={(e) => setLook(i, { model: { height: e.target.value, size: look.model?.size ?? "" } })} />
+                  </Field>
+                  <Field id={`${id}-ms${i}`} label="Size the model wears" help={`e.g. M or 32. Shown as “Model is 6'0" · wears M”.`}>
+                    <AInput id={`${id}-ms${i}`} value={look.model?.size ?? ""} maxLength={10} onChange={(e) => setLook(i, { model: { height: look.model?.height ?? "", size: e.target.value } })} />
+                  </Field>
+                </div>
+              </div>
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <ALabel>Pieces in the rail (up to {limits.lookbookPieces})</ALabel>
+                  <ProductPicker ids={look.productIds} titles={titles} onTitles={onTitles} onChange={(productIds) => setLook(i, { productIds })} max={limits.lookbookPieces} />
+                  {look.productIds.length ? (
+                    <ul className="space-y-1" aria-label={`Stock of the pieces in look ${value.firstNumber + i}`}>
+                      {look.productIds.map((pid) => {
+                        const w = pieceWarning(pid, stock[pid]?.colours);
+                        return (
+                          <li key={pid} className="flex items-center justify-between gap-2 text-xs">
+                            <span className="min-w-0 truncate">{titles[pid] ?? pid}</span>
+                            <StatusBadge status={w.tone} tone={w.tone} label={w.label} />
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : null}
+                  <p className="text-xs text-muted-foreground">Name, price, photo and stock come from the product. Sold-out pieces show &ldquo;Sold out · Notify me&rdquo; on the store. None picked = no rail cards for this look.</p>
+                </div>
+                <Field id={`${id}-h${i}`} label="Button link (optional)" help="A page on this store, e.g. /collections/autumn. Empty = the first piece's page (no pieces = no button).">
+                  <AInput id={`${id}-h${i}`} value={look.href ?? ""} maxLength={200} onChange={(e) => setLook(i, { href: e.target.value.trim() === "" ? null : e.target.value })} />
+                </Field>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <LookbookPreview value={value} titles={titles} stock={stock} />
     </fieldset>
   );
 }

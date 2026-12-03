@@ -51,7 +51,7 @@ export async function startUpiQr(deps: UpiDeps, ctx: PosContext, input: { key: u
     if (tenders.some((t) => t.type === "cash")) throw new SaleInputError("UPI QR can't be combined with cash on one bill.");
     // Hood Coins / store credit / gift card are taken when the bill is made; with UPI QR that happens later, so the
     // register uses them only with cash / card / UPI on the machine (no "paid by QR but the coins are gone" case).
-    if (tenders.some((t) => t.type === "coins" || t.type === "store_credit" || t.type === "gift_card")) throw new SaleInputError("Hood Coins, store credit and gift cards can't be combined with UPI QR — use the UPI machine or cash for the rest.");
+    if (tenders.some((t) => t.type === "coins" || t.type === "store_credit" || t.type === "gift_card" || t.type === "exchange")) throw new SaleInputError("Hood Coins, store credit and gift cards can't be combined with UPI QR — use the UPI machine or cash for the rest.");
     const parties = await counterParties(deps, ctx, input, now);
     const q = await quoteBag(deps, ctx, { lines, coupon: input.coupon, adjustments: input.adjustments, customer: input.customer }, now);
     const { totals } = q;

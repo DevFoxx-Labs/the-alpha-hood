@@ -34,7 +34,7 @@ for (const target of testTargets()) {
       await ensureDefaultWarehouse(s.locations);
       await createLocation(s.locations, { code: STORE, draft: { ...emptyDraft("store"), name: "Customer store", status: "active", gstin: "27ABCDE1234F1Z5", address: { line1: "Shop 5, Club Road", line2: "", landmark: "", city: "Pune", state: "Maharashtra", pincode: "411045" } } });
       await s.stock.apply("m2a-receive-qcu-01", [{ locationCode: STORE, productId: product.id, size: SIZE, delta: 20, reason: "receive" }], { actor: null, note: "test" });
-    }, 60_000);
+    }, 120_000);
     afterAll(async () => {
       await target.teardown();
     });

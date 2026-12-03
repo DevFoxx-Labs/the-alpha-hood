@@ -100,7 +100,7 @@ export function createSqlSaleStore(db: SqlDb): SaleStore {
       return sqlTx(db, async (trx) => {
         const row = await trx.selectFrom("pos_sales").select("doc").where("id", "=", input.saleId).forUpdate().executeTakeFirst();
         const s = row ? view(row) : null;
-        if (!s || s.status !== "completed") throw new SaleNotVoidableError();
+        if (!s || s.status !== "completed" || Object.values(s.returned ?? {}).some((n) => n > 0)) throw new SaleNotVoidableError();
         const sr = await trx.selectFrom("pos_shifts").select(["doc", "status", "version"]).where("id", "=", input.shiftId).forUpdate().executeTakeFirst();
         if (!sr || sr.status !== "open" || s.shiftId !== input.shiftId) throw new SaleShiftClosedError();
         for (const [i, m] of moves.entries()) {
@@ -137,6 +137,10 @@ export function createSqlSaleStore(db: SqlDb): SaleStore {
     },
     async get(id) {
       const r = await db.selectFrom("pos_sales").select("doc").where("id", "=", id).executeTakeFirst();
+      return r ? view(r) : null;
+    },
+    async byNumber(number) {
+      const r = await db.selectFrom("pos_sales").select("doc").where("number", "=", number).executeTakeFirst();
       return r ? view(r) : null;
     },
     byKey,
@@ -216,7 +220,7 @@ export function createMongoSaleStore(conn: Promise<MongoConn>): SaleStore {
       return mongoTx(c, async (session) => {
         const sales = c.db.collection<Doc>("pos_sales");
         const s = strip(await sales.findOne({ _id: input.saleId }, { session }));
-        if (!s || s.status !== "completed") throw new SaleNotVoidableError();
+        if (!s || s.status !== "completed" || Object.values(s.returned ?? {}).some((n) => n > 0)) throw new SaleNotVoidableError();
         const shifts = c.db.collection<ShiftDoc>("pos_shifts");
         const shift = await shifts.findOneAndUpdate({ _id: input.shiftId, status: "open" }, { $inc: { cashSales: -input.cashOut, sales: -input.amount, version: 1 } }, { session, returnDocument: "after" });
         if (!shift || s.shiftId !== input.shiftId) throw new SaleShiftClosedError();
@@ -242,6 +246,7 @@ export function createMongoSaleStore(conn: Promise<MongoConn>): SaleStore {
       return strip(d);
     },
     get: async (id) => strip(await (await col()).findOne({ _id: id })),
+    byNumber: async (number) => strip(await (await col()).findOne({ number })),
     byKey,
     async list(q) {
       const f: Record<string, unknown> = {};

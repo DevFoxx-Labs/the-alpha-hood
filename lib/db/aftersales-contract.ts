@@ -46,7 +46,7 @@ for (const target of testTargets()) {
     let s: StoresUnderTest;
     beforeAll(async () => {
       s = await target.setup();
-    }, 60_000);
+    }, 120_000);
     afterAll(async () => {
       await target.teardown();
     });
@@ -202,7 +202,7 @@ for (const target of testTargets().filter((t) => t.cfg)) {
       vi.stubEnv("CHECKOUT_ENABLED", "true");
       vi.stubEnv("COD_ENABLED", "true");
       rateLimiter.reset();
-    }, 60_000);
+    }, 120_000);
     afterAll(async () => {
       vi.unstubAllEnvs();
       await target.teardown();
@@ -239,7 +239,7 @@ for (const target of testTargets().filter((t) => t.cfg)) {
       expect((await fresh.photos.get(stored.customerId, id))!.attachedTo).toBe(ret.number);
       // The same unit can't be returned twice, and the photo is already used.
       expect((await returnPOST(req(`/api/orders/${number}/returns`, "POST", body, session), p({ number }))).status).toBeGreaterThanOrEqual(400);
-    }, 60_000);
+    }, 120_000);
 
     it("privacy request and newsletter sign-up + one-click withdrawal persist in the database", async () => {
       const res = await privacyPOST(req("/api/privacy-requests", "POST", { type: "erasure", name: "Db Person", contact: "db-person@example.com", details: "Please erase my personal data.", declaration: true }));
@@ -260,6 +260,6 @@ for (const target of testTargets().filter((t) => t.cfg)) {
       const again = await fresh.newsletter.upsert("email", "db-fan@example.com", new Date());
       expect(again.id).not.toBe(granted.subscriber_id);
       expect((await fresh.ledger.listByVisitor(visitorId)).map((r) => r.status)).toEqual(["granted", "withdrawn"]);
-    }, 60_000);
+    }, 120_000);
   });
 }

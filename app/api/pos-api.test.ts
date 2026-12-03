@@ -48,6 +48,11 @@ import { POST as walletCodePOST } from "./pos/wallet/code/route";
 import { POST as walletVerifyPOST } from "./pos/wallet/verify/route";
 import { resolveLoyalty } from "@/lib/loyalty/store";
 import { resolveCredit } from "@/lib/wallet/store-credit";
+import { GET as billGET } from "./pos/bill/route";
+import { POST as returnPOST } from "./pos/return/route";
+import { GET as adminReturnsGET } from "./admin/pos/returns/route";
+import { POST as exchangePOST } from "./pos/exchange/route";
+import { POST as customerBillsPOST } from "./pos/customer-bills/route";
 import { bumpSettingsVersion } from "@/lib/settings/version";
 import { resolveStockLedger } from "@/lib/stock/ledger";
 
@@ -471,5 +476,90 @@ describe("POS-M2c wallet over HTTP", () => {
     expect(await resolveCredit().balance(c.id)).toBe(10_000);
     expect((await salePOST(req("/api/pos/sale", "POST", { key: saleKey, lines, tenders, customer: v.token, spendToken }, { cookie }))).status).toBe(200);
     expect(await resolveCredit().balance(c.id)).toBe(10_000);
+  });
+});
+
+describe("POS-M3a returns over HTTP", () => {
+  it("find the bill → return one unit → credit note; associates can't; other stores' bills are 404; admin list", async () => {
+    vi.stubEnv("LEGAL_ENTITY_NAME", "Test Apparel Pvt Ltd");
+    vi.stubEnv("LEGAL_REGISTERED_ADDRESS", "1 Test Road, Pune 411001");
+    bumpSettingsVersion();
+    const locs = resolveLocations();
+    for (const code of ["QSR-06", "QUR-07"]) {
+      if (!(await locs.getByCode(code))) {
+        await createLocation(locs, { code, draft: { ...emptyDraft("store"), name: `M3 API store ${code}`, status: "active", gstin: "27ABCDE1234F1Z5", address: { line1: "Shop 6, Return Road", line2: "", landmark: "", city: "Pune", state: "Maharashtra", pincode: "411045" } } });
+      }
+    }
+    const product = MOCK_PRODUCTS.find((x) => x.sizes.length > 0 && x.price <= x.mrp && x.price >= 50_000 && x.price < 1_500_00 && !["sunglasses", "accessories", "innerwear", "perfumes"].includes(x.category))!;
+    const size = product.sizes[0].label;
+    await resolveStockLedger().apply(`test-http-m3-${Date.now()}`, [{ locationCode: "QSR-06", productId: product.id, size, delta: 5, reason: "receive" }], { actor: null, note: "test" });
+    const register = async (store: string, role: string) => {
+      const { pairingCode } = await (await devicesPOST(req("/api/admin/pos/devices", "POST", { storeCode: store, name: `M3 till ${role}` }, { cookie: owner }))).json();
+      const dev = cookieOf(await enrolPOST(req("/api/pos/enrol", "POST", { code: pairingCode })), "ah_pos_dev")!;
+      const { staff, setupCode } = await (await posStaffPOST(req("/api/admin/pos/staff", "POST", { name: `M3 ${role} ${store}`, assignments: [{ storeCode: store, role }] }, { cookie: owner }))).json();
+      await pinPOST(req("/api/pos/pin", "POST", { staffId: staff.id, setupCode, pin: "482910" }, { cookie: dev }));
+      return `${dev}; ${cookieOf(await sessionPOST(req("/api/pos/session", "POST", { staffId: staff.id, pin: "482910" }, { cookie: dev })), "ah_pos")}`;
+    };
+    const cashier = await register("QSR-06", "pos_cashier");
+    const other = await register("QUR-07", "pos_cashier");
+    const associate = await register("QSR-06", "pos_associate");
+    expect((await shiftPOST(req("/api/pos/shift", "POST", { float: { notes: { "50000": 4 } } }, { cookie: cashier }))).status).toBe(201);
+    const bill = (await (await salePOST(req("/api/pos/sale", "POST", { key: "http-m3-sale-0000000001", lines: [{ productId: product.id, size, qty: 2 }], tenders: [{ type: "cash", tendered: 500_000 }] }, { cookie: cashier }))).json()).sale;
+    const q = `/api/pos/bill?number=${encodeURIComponent(bill.number)}`;
+    expect((await billGET(req(q, "GET", undefined, { cookie: other }))).status).toBe(404);
+    expect((await billGET(req(q, "GET", undefined, { cookie: associate }))).status).toBe(403);
+    const found = await (await billGET(req(q, "GET", undefined, { cookie: cashier }))).json();
+    expect(found.eligibility.lines[0]).toMatchObject({ left: 2 });
+    const body = { saleId: bill.id, key: "http-m3-ret-00000000001", lines: [{ line: 0, qty: 1, condition: "sellable" }], reason: "size", to: "original" };
+    expect((await returnPOST(req("/api/pos/return", "POST", { ...body, amount: 999999 }, { cookie: cashier }))).status).toBe(422);
+    expect((await returnPOST(req("/api/pos/return", "POST", body, { cookie: cashier, headers: { origin: "https://evil.example" } }))).status).toBe(403);
+    const made = await returnPOST(req("/api/pos/return", "POST", body, { cookie: cashier }));
+    expect(made.status).toBe(201);
+    const ret = (await made.json()).ret;
+    expect(ret.number).toMatch(/^CQS6\/\d{4}\/000001$/);
+    expect(ret.totals.refunded).toBeLessThanOrEqual(bill.lines[0].net);
+    expect((await returnPOST(req("/api/pos/return", "POST", body, { cookie: cashier }))).status).toBe(200);
+    expect((await adminReturnsGET(req("/api/admin/pos/returns", "GET"))).status).toBe(401);
+    const listed = await (await adminReturnsGET(req("/api/admin/pos/returns?store=QSR-06", "GET", undefined, { cookie: owner }))).json();
+    expect(listed.returns.map((r: { number: string }) => r.number)).toEqual([ret.number]);
+  });
+});
+
+describe("POS-M3b exchange + no-bill returns over HTTP", () => {
+  it("size swap in one call; the customer's bills only after their code; unknown fields refused", async () => {
+    vi.stubEnv("LEGAL_ENTITY_NAME", "Test Apparel Pvt Ltd");
+    vi.stubEnv("LEGAL_REGISTERED_ADDRESS", "1 Test Road, Pune 411001");
+    bumpSettingsVersion();
+    const locs = resolveLocations();
+    if (!(await locs.getByCode("QVX-08"))) {
+      await createLocation(locs, { code: "QVX-08", draft: { ...emptyDraft("store"), name: "M3b API store", status: "active", gstin: "27ABCDE1234F1Z5", address: { line1: "Shop 8, Swap Road", line2: "", landmark: "", city: "Pune", state: "Maharashtra", pincode: "411045" } } });
+    }
+    const product = MOCK_PRODUCTS.find((x) => x.sizes.length >= 2 && x.price <= x.mrp && x.price >= 50_000 && x.price < 1_500_00 && !["sunglasses", "accessories", "innerwear", "perfumes"].includes(x.category))!;
+    const [a, b] = product.sizes.map((z) => z.label);
+    await resolveStockLedger().apply(`test-http-m3b-${Date.now()}`, [a, b].map((size) => ({ locationCode: "QVX-08", productId: product.id, size, delta: 5, reason: "receive" as const })), { actor: null, note: "test" });
+    const { pairingCode } = await (await devicesPOST(req("/api/admin/pos/devices", "POST", { storeCode: "QVX-08", name: "M3b till" }, { cookie: owner }))).json();
+    const dev = cookieOf(await enrolPOST(req("/api/pos/enrol", "POST", { code: pairingCode })), "ah_pos_dev")!;
+    const { staff, setupCode } = await (await posStaffPOST(req("/api/admin/pos/staff", "POST", { name: "M3b cashier", assignments: [{ storeCode: "QVX-08", role: "pos_cashier" }] }, { cookie: owner }))).json();
+    await pinPOST(req("/api/pos/pin", "POST", { staffId: staff.id, setupCode, pin: "482910" }, { cookie: dev }));
+    const cookie = `${dev}; ${cookieOf(await sessionPOST(req("/api/pos/session", "POST", { staffId: staff.id, pin: "482910" }, { cookie: dev })), "ah_pos")}`;
+    expect((await shiftPOST(req("/api/pos/shift", "POST", { float: { notes: { "50000": 2 } } }, { cookie }))).status).toBe(201);
+    const sent = await (await customerPOST(req("/api/pos/customer", "POST", { phone: "9822233344" }, { cookie }))).json();
+    const v = await (await customerVerifyPOST(req("/api/pos/customer/verify", "POST", { challengeId: sent.challengeId, code: sent.demoCode }, { cookie }))).json();
+    const bill = (await (await salePOST(req("/api/pos/sale", "POST", { key: "http-m3b-sale-000000001", lines: [{ productId: product.id, size: a, qty: 1 }], tenders: [{ type: "cash", tendered: 500_000 }], customer: v.token }, { cookie }))).json()).sale;
+
+    expect((await customerBillsPOST(req("/api/pos/customer-bills", "POST", { customer: "nope" }, { cookie }))).status).toBe(422);
+    const mine = await (await customerBillsPOST(req("/api/pos/customer-bills", "POST", { customer: v.token }, { cookie }))).json();
+    expect(mine.bills.map((x: { number: string }) => x.number)).toEqual([bill.number]);
+    expect(JSON.stringify(mine)).not.toContain("9822233344");
+
+    const body = { saleId: bill.id, key: "http-m3b-exchange-00001", lines: [{ line: 0, qty: 1, condition: "sellable" }], reason: "size", newLines: [{ productId: product.id, size: b, qty: 1 }] };
+    expect((await exchangePOST(req("/api/pos/exchange", "POST", { ...body, refund: 1 }, { cookie }))).status).toBe(422);
+    const made = await exchangePOST(req("/api/pos/exchange", "POST", body, { cookie }));
+    expect(made.status).toBe(201);
+    const r = await made.json();
+    expect(r.ret.to).toBe("exchange");
+    expect(r.sale.lines[0]).toMatchObject({ productId: product.id, size: b });
+    expect(r.sale.tenders.map((t: { type: string }) => t.type)).toEqual(["exchange"]);
+    expect((await exchangePOST(req("/api/pos/exchange", "POST", body, { cookie }))).status).toBe(200);
   });
 });

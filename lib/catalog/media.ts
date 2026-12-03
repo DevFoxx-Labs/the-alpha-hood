@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { dbStores } from "@/lib/db";
 import { devSingleton, mockDataAllowed } from "@/lib/mock-guard";
 import { type PhotoType, sniffType, stripJpeg, stripPng } from "@/lib/returns/photos";
+import { checkCutout } from "./cutout";
 
 /**
  * ADM-01 product photos (own backend). Uploaded by staff with `catalog.write`, served publicly from
@@ -18,10 +19,11 @@ export const MEDIA_MAX_PX = 6000;
  * block): any size from 16 px, because a signature is small and wide. Same type sniffing, stripping, byte cap and
  * 6000 px ceiling (no decompression bombs).
  */
-export const MEDIA_KINDS = ["photo", "signature"] as const;
+export const MEDIA_KINDS = ["photo", "signature", "cutout"] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 export const SIGNATURE_MIN_PX = 16;
-const MIN_PX: Record<MediaKind, number> = { photo: MEDIA_MIN_PX, signature: SIGNATURE_MIN_PX };
+/** "cutout" = a runway lookbook figure: PNG with transparency, checked by checkCutout (lib/catalog/cutout.ts). */
+const MIN_PX: Record<MediaKind, number> = { photo: MEDIA_MIN_PX, signature: SIGNATURE_MIN_PX, cutout: 100 };
 /** The `kind` query value → a known kind; missing = "photo"; anything else = null (refused). */
 export const parseMediaKind = (v: string | null): MediaKind | null => (v === null || v === "" ? "photo" : (MEDIA_KINDS as readonly string[]).includes(v) ? (v as MediaKind) : null);
 export const MEDIA_ID_RE = /^med_[a-f0-9]{32}$/;
@@ -75,6 +77,7 @@ export function prepareProductPhoto(raw: Uint8Array, createdBy: string, now = ne
   if (raw.length === 0 || raw.length > MEDIA_MAX_BYTES) throw new MediaError("bad_size", "Photos must be 8 MB or smaller.");
   const type = sniffType(raw);
   if (!type) throw new MediaError("bad_type", "Upload a JPEG or PNG photo.");
+  if (kind === "cutout" && type !== "image/png") throw new MediaError("bad_type", "Cut-outs must be a PNG with a transparent background.");
   let bytes: Uint8Array;
   try {
     bytes = type === "image/jpeg" ? stripJpeg(raw) : stripPng(raw);
@@ -84,8 +87,9 @@ export function prepareProductPhoto(raw: Uint8Array, createdBy: string, now = ne
   const size = imageSize(bytes, type);
   const min = MIN_PX[kind];
   if (!size || size.width < min || size.height < min || size.width > MEDIA_MAX_PX || size.height > MEDIA_MAX_PX) {
-    throw new MediaError("bad_dimensions", `${kind === "signature" ? "Signatures" : "Photos"} must be ${min}–${MEDIA_MAX_PX} px on each side.`);
+    throw new MediaError("bad_dimensions", `${kind === "signature" ? "Signatures" : kind === "cutout" ? "Cut-outs" : "Photos"} must be ${min}–${MEDIA_MAX_PX} px on each side.`);
   }
+  if (kind === "cutout") checkCutout(bytes, size);
   return { id: `med_${randomBytes(16).toString("hex")}`, type, ...size, bytes, createdAt: now.toISOString(), createdBy };
 }
 

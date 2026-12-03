@@ -22,6 +22,22 @@
   If added, ask for geolocation just-in-time and never send coordinates without consent.
 - 🟡 Hindi only for the Privacy Notice; Terms/Refund/Cookie and the banner are English.
 
+## Runway lookbook (2026-12-03)
+- 🔴 **Placeholder looks.** The six built-in cut-outs (`public/demo/lookbook/`) are free Unsplash photos of women's
+  fashion, kept from the owner's brief. Replace them with our own shoot (Admin → Homepage → Runway lookbook → Customise,
+  upload a transparent PNG per look) or switch the section off in both layouts before launch.
+- 🟠 **Lexend Zetta font** (`public/fonts/lexend-zetta-basic-latin.woff2`, SIL OFL 1.1) is a second display face next to
+  Anton/Inter (DESIGN.md). Basic Latin only: a ₹ or Hindi title falls back to the system font. Keep it, or pass
+  `fontSrc={null}` and use Anton — owner's call.
+- 🟠 **Admin preview (LB-A1) not checked in a browser** — the admin needs a signed-in session; only typecheck/lint/tests.
+  The store side was checked in headless Chrome (LB-M1, 2026-12-03). Only the drop layout was live in the preview;
+  the full store uses the same component and block.
+- 🟠 **Lighthouse not measured** for the lookbook. The section is below the fold; figures now go through the image
+  pipeline (AVIF/WebP srcset) but have no `loading="lazy"` (they are absolutely placed in a pinned stage).
+- 🟡 Cut-out check (LB-A3) accepts 8-bit non-interlaced PNGs only; a 16-bit or interlaced export is refused with a
+  message telling the admin how to re-export. Older uploads saved as "photo" can't be used as a look (save refuses them).
+- 🟡 Quick add from the rail sends one size; "add the whole look" is LB-B3 (LB-M2).
+
 ## Stores & locator — OMNI-M0/M1 (2026-11-29)
 - 🟠 **Transfers: no transport documents yet** (INV-05).
   - No delivery challan / packing slip PDF is generated; the transfer number goes on a handwritten challan.
@@ -218,6 +234,18 @@
   - Store bills don't count towards the Alpha Club tier yet (tier = online spend).
   - Wallet tenders can't be combined with UPI QR.
   - A void returns wallet value straight away; a refund after the shift (a return) is M3.
+- 🟠 POS returns (M3a + M3b done, M3c to come):
+  - No online orders returned in store (POS-RET-05, BORIS) — M3c.
+  - Without a bill, only the customer's own bills (by their code) can be returned. Credit without any bill isn't
+    built (owner decision).
+  - Leftover exchange credit (a new bill voided after an exchange) stays on that credit note and can only be spent at
+    this store with a new exchange. There's no "pay out the leftover" action yet.
+  - Same store only.
+  - The return window is 7 days, or 30 for Alpha Club members (the online values) — owner to confirm the store policy.
+  - The cash-back limit is ₹2,000.
+  - Damaged returns aren't moved to a quarantine location; they're only left out of stock and shown on the credit
+    note.
+  - **The credit note format needs the CA's sign-off.**
 - 🟠 **UPI QR works only with the demo gateway.** Razorpay's QR API isn't wired yet (`createQrPayment` is absent, so
   the register refuses UPI QR). Use the card / UPI machine.
 - 🟠 **UPI QR is confirmed by polling only** (every 3 s while the QR is on screen). There's no webhook, and "Stop

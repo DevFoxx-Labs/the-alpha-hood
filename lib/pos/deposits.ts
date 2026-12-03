@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { PosAuthError, type PosContext } from "./auth";
 import { type DepositStore, DuplicateDepositError, type PaymentStore, type PosDeposit } from "./records-store";
 import type { SaleStore } from "./sale-store";
+import type { PosReturnStore } from "./return-store";
 import { istDate } from "./shift-types";
 import type { ShiftStore } from "./shift-store";
 
@@ -76,7 +77,7 @@ export async function reviewDeposit(deps: { deposits: DepositStore }, input: { i
  * POS-RPT-01 store day (≤ 5 numbers + one work queue): sales, bills, average bill, units per bill, cash in the
  * drawers now; queue = shifts open from an earlier day, UPI payments to refund, deposits to reconcile, voids today.
  */
-export async function storeDay(deps: { sales: SaleStore; shifts: ShiftStore; payments: PaymentStore; deposits: DepositStore }, q: { storeCode?: string; date?: string }, now = new Date()) {
+export async function storeDay(deps: { sales: SaleStore; shifts: ShiftStore; payments: PaymentStore; deposits: DepositStore; returns?: PosReturnStore }, q: { storeCode?: string; date?: string }, now = new Date()) {
   const date = q.date && DATE_RE.test(q.date) ? q.date : istDate(now);
   const [sales, open, payments, deposits, closedToday] = await Promise.all([
     deps.sales.list({ storeCode: q.storeCode, from: date, to: date, limit: 1000 }),
@@ -85,6 +86,8 @@ export async function storeDay(deps: { sales: SaleStore; shifts: ShiftStore; pay
     deps.deposits.list({ storeCode: q.storeCode, status: "recorded", limit: 100 }),
     deps.shifts.list({ storeCode: q.storeCode, status: "closed", from: date, to: date, limit: 200 }),
   ]);
+  const returnsToday = deps.returns ? await deps.returns.list({ storeCode: q.storeCode, from: date, to: date, limit: 1000 }) : [];
+  const returnsDue = deps.returns ? (await deps.returns.list({ storeCode: q.storeCode, limit: 300 })).filter((r) => r.refunds.some((p) => p.type === "upi_qr" && p.status === "refund_due")) : [];
   const done = sales.filter((s) => s.status === "completed");
   const voided = sales.filter((s) => s.status === "voided");
   const revenue = done.reduce((n, s) => n + s.totals.payable, 0);
@@ -94,7 +97,7 @@ export async function storeDay(deps: { sales: SaleStore; shifts: ShiftStore; pay
   return {
     date,
     kpis: {
-      sales: revenue,
+      sales: revenue - returnsToday.reduce((n, r) => n + r.totals.refunded, 0),
       bills: done.length,
       averageBill: done.length ? Math.round(revenue / done.length) : 0,
       unitsPerBill: done.length ? Math.round((units / done.length) * 10) / 10 : 0,
@@ -109,6 +112,8 @@ export async function storeDay(deps: { sales: SaleStore; shifts: ShiftStore; pay
       ...done
         .filter((s) => s.manual && s.manual.total > 0)
         .map((s) => ({ kind: "discount" as const, id: s.id, storeCode: s.storeCode, text: `Bill ${s.number}: ₹${(s.manual!.total / 100).toFixed(0)} off by hand (${(s.manual!.shareBp / 100).toFixed(1)}%)${s.manual!.approverName ? `, approved by ${s.manual!.approverName}` : ""}.` })),
+      ...returnsDue.map((r) => ({ kind: "refund_due" as const, id: r.id, storeCode: r.storeCode, text: `Credit note ${r.number}: the UPI refund didn't go through — refund it from the gateway dashboard.` })),
+      ...returnsToday.map((r) => ({ kind: "return" as const, id: r.id, storeCode: r.storeCode, text: `Credit note ${r.number} on bill ${r.saleNumber}: ₹${(r.totals.refunded / 100).toFixed(0)} back (${r.lines.map((l) => `${l.qty} ${l.condition}`).join(", ")}), by ${r.staffName}.` })),
       ...voided.map((s) => ({ kind: "void" as const, id: s.id, storeCode: s.storeCode, text: `Bill ${s.number} voided by ${s.void?.byName ?? "—"}: ${s.void?.reason ?? ""}` })),
     ],
   };

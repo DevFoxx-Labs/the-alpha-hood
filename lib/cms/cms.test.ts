@@ -51,6 +51,7 @@ describe("CMS adapter", () => {
       "product_tabs",
       "shop_the_look",
       "product_grid",
+      "runway_lookbook",
       "brand_film",
       "campaign_band",
       "club_band",

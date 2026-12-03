@@ -2,6 +2,29 @@
 
 Items only the owner can do. Never ticked off without the owner's confirmation.
 
+## 2026-12-03 (after the runway lookbook on the homepage)
+- [ ] Shoot the lookbook: one head-to-toe cut-out per look (transparent PNG, tall, cropped tight), and decide which
+      products each look shows in the rail. Then Admin → Homepage → Runway lookbook → Customise, for the full store
+      and for the exclusive drop (switch "Edit content for").
+- [ ] Until then: keep the placeholder looks only on a preview, or switch the section off in both layouts.
+- [ ] Decide the lookbook font: Lexend Zetta (from the brief) or our Anton.
+
+## 2026-12-03 (after POS-M3b: exchange, returns without the bill)
+- [ ] Decide returns with no bill at all (the customer has no bill and no number on file): refuse, or store credit
+      at the lowest recent price with a store lead's approval (POS.md RET-07).
+- [ ] For online orders returned in a store (next step, M3c): how should a cash-on-delivery order be refunded at the
+      counter — cash from the drawer, UPI payout, or store credit only?
+
+## 2026-12-03 (after POS-M3a: returns at the counter)
+- [ ] Confirm the store return policy:
+  - the window (7 days; 30 for Alpha Club);
+  - categories that can't be returned;
+  - the cash-back limit before a store lead must approve (₹2,000);
+  - whether store credit should get the online 5% bonus.
+- [ ] Show the CA a sample credit note: the series `CPU1/2627/000001`, the reference to the bill, and the tax
+      reversal per line.
+- [ ] Update the Refund & Cancellation Policy for store purchases once the policy is decided (the lawyer to review).
+
 ## 2026-12-03 (after POS-M2c: coins, credit and gift cards at the counter)
 - [ ] Ask the CA: selling gift cards at the counter — when GST applies (at sale or at use) and what receipt the
       buyer gets. Until then gift cards are only issued from Admin → Gift cards.

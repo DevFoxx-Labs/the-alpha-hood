@@ -1165,6 +1165,37 @@ export function sqlMigrations(d: Driver): Record<string, Migration> {
         }
       },
     },
+
+    "2026_12_12_027_pos_returns": {
+      async up(db: AnyDb) {
+        // POS-M3a (POS-RET-01/03/04/06). New table only. Credit notes are tax records: never updated or deleted
+        // (except a UPI refund part's status).
+        await db.schema
+          .createTable("pos_returns")
+          .ifNotExists()
+          .addColumn("id", "varchar(40)", (col) => col.primaryKey())
+          .addColumn("number", "varchar(16)", (col) => col.notNull())
+          .addColumn("store_code", "varchar(8)", (col) => col.notNull())
+          .addColumn("device_id", "varchar(40)", (col) => col.notNull())
+          .addColumn("shift_id", "varchar(40)", (col) => col.notNull())
+          .addColumn("sale_id", "varchar(40)", (col) => col.notNull())
+          .addColumn("idem_key", "varchar(64)", (col) => col.notNull())
+          .addColumn("business_date", "varchar(10)", (col) => col.notNull())
+          .addColumn("created_at", c.ts, (col) => col.notNull())
+          .addColumn("amount", "bigint", (col) => col.notNull())
+          .addColumn("doc", "text", (col) => col.notNull())
+          .addCheckConstraint("pos_returns_amount_ck", sql`amount >= 0`)
+          .modifyEnd(mysqlTable(d))
+          .execute();
+        await createIndex(db, d, "pos_returns_number_uq", "pos_returns", ["number"], true);
+        await createIndex(db, d, "pos_returns_key_uq", "pos_returns", ["device_id", "idem_key"], true);
+        await createIndex(db, d, "pos_returns_sale_idx", "pos_returns", ["sale_id"]);
+        await createIndex(db, d, "pos_returns_store_idx", "pos_returns", ["store_code", "business_date"]);
+      },
+      async down(db: AnyDb) {
+        await db.schema.dropTable("pos_returns").ifExists().execute();
+      },
+    },
   };
 }
 

@@ -36,6 +36,7 @@ import { createMemoryPosStore } from "@/lib/pos/store";
 import { createMemoryShiftStore } from "@/lib/pos/shift-store";
 import { createMemorySaleStore } from "@/lib/pos/sale-store";
 import { createMemoryDepositStore, createMemoryPaymentStore } from "@/lib/pos/records-store";
+import { createMemoryReturnStore as createMemoryPosReturnStore } from "@/lib/pos/return-store";
 import { noMaintenance } from "./stores/maintenance";
 import { createMemoryCreditLedger } from "@/lib/wallet/store-credit";
 import { assertDestructiveAllowed, type DbConfig } from "./config";
@@ -80,6 +81,7 @@ export function testTargets(): Target[] {
         const commerce = createMockAdapter();
         const stock = createMemoryStockLedger();
         const shifts = createMemoryShiftStore();
+        const sales = createMemorySaleStore(stock, shifts);
         return {
           locks: createKeyedLock(),
           ledger: createMemoryLedger(),
@@ -116,9 +118,10 @@ export function testTargets(): Target[] {
           labelJobs: createMemoryLabelJobStore(),
           pos: createMemoryPosStore(),
           shifts,
-          sales: createMemorySaleStore(stock, shifts),
+          sales,
           posPayments: createMemoryPaymentStore(),
           deposits: createMemoryDepositStore(),
+          posReturns: createMemoryPosReturnStore(sales, stock, shifts),
           maintenance: noMaintenance,
         };
       },
@@ -175,6 +178,7 @@ export function testTargets(): Target[] {
           sales: s.sales,
           posPayments: s.posPayments,
           deposits: s.deposits,
+          posReturns: s.posReturns,
           maintenance: s.maintenance,
         };
       },

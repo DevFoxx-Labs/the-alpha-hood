@@ -545,7 +545,23 @@ export interface PosDepositsTable {
   doc: string;
 }
 
+/** POS-M3a: returns at the counter = GST credit notes. UNIQUE number; UNIQUE (device_id, idem_key). Never deleted. */
+export interface PosReturnsTable {
+  id: string;
+  number: string;
+  store_code: string;
+  device_id: string;
+  shift_id: string;
+  sale_id: string;
+  idem_key: string;
+  business_date: string;
+  created_at: Date;
+  amount: number;
+  doc: string;
+}
+
 export interface Database {
+  pos_returns: PosReturnsTable;
   pos_payments: PosPaymentsTable;
   pos_deposits: PosDepositsTable;
   pos_sales: PosSalesTable;

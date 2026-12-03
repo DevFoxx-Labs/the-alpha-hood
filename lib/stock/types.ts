@@ -1,5 +1,5 @@
 /** Stock ledger vocabulary (INV-01). Pure — safe for client components (no database imports). */
-export const MOVE_REASONS = ["opening", "sale", "restock", "adjust", "receive", "count", "damage", "found", "transfer_in", "transfer_out", "void"] as const;
+export const MOVE_REASONS = ["opening", "sale", "restock", "adjust", "receive", "count", "damage", "found", "transfer_in", "transfer_out", "void", "return"] as const;
 export type MoveReason = (typeof MOVE_REASONS)[number];
 
 /** Reasons staff may pick for a manual change at a store / outlet (sign decided by the reason where it's obvious). */
@@ -17,6 +17,7 @@ export const REASON_LABEL: Record<MoveReason, string> = {
   transfer_in: "Transfer in",
   transfer_out: "Transfer out",
   void: "Bill voided (back on the shelf)",
+  return: "Returned at the counter",
 };
 
 export interface StockLevel {

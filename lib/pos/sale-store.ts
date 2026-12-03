@@ -37,6 +37,8 @@ export interface SaleStore {
   /** Appends a reprint record (the bill itself never changes). */
   reprint(id: string, entry: SaleReprint): Promise<PosSale | null>;
   get(id: string): Promise<PosSale | null>;
+  /** POS-RET-01: the bill by its GST number (scanned from the receipt barcode or typed). */
+  byNumber(number: string): Promise<PosSale | null>;
   byKey(deviceId: string, key: string): Promise<PosSale | null>;
   list(q: { storeCode?: string; shiftId?: string; customerId?: string; from?: string; to?: string; limit?: number }): Promise<PosSale[]>;
   /** DPDP erasure: removes the customer link from their bills (the tax record itself stays). Returns how many. */
@@ -63,7 +65,7 @@ export const saleMoveNote = (s: Pick<PosSale, "id">) => `POS sale ${s.id}`;
 export const voidBatchRef = (saleId: string) => `pos-void:${saleId}`;
 export const voidMoves = (s: Pick<PosSale, "storeCode" | "lines">): StockMove[] => s.lines.map((l) => ({ locationCode: s.storeCode, productId: l.productId, size: l.size, delta: l.qty, reason: "void" }));
 
-export function createMemorySaleStore(ledger: StockLedger, shifts: ShiftStore): SaleStore {
+export function createMemorySaleStore(ledger: StockLedger, shifts: ShiftStore): SaleStore & { _patch: (id: string, patch: Partial<PosSale>) => void } {
   const rows = new Map<string, PosSale>();
   const counters = new Map<string, number>();
   let chain: Promise<unknown> = Promise.resolve();
@@ -98,7 +100,7 @@ export function createMemorySaleStore(ledger: StockLedger, shifts: ShiftStore): 
     void: (input) =>
       serial(async () => {
         const s = rows.get(input.saleId);
-        if (!s || s.status !== "completed") throw new SaleNotVoidableError();
+        if (!s || s.status !== "completed" || Object.values(s.returned ?? {}).some((n) => n > 0)) throw new SaleNotVoidableError();
         const shift = await shifts.get(input.shiftId);
         if (!shift || shift.status !== "open" || s.shiftId !== shift.id) throw new SaleShiftClosedError();
         await ledger.apply(voidBatchRef(s.id), voidMoves(s), { actor: input.entry.by, note: `POS void ${s.number}` }, new Date(input.entry.at));
@@ -119,6 +121,11 @@ export function createMemorySaleStore(ledger: StockLedger, shifts: ShiftStore): 
         rows.set(id, structuredClone(next));
         return copy(next);
       }),
+    /** Memory only: lets the memory return store record returned / refunded amounts on the bill. */
+    _patch: (id, patch) => {
+      const s = rows.get(id);
+      if (s) rows.set(id, structuredClone({ ...s, ...patch }));
+    },
     forgetCustomer: (customerId) =>
       serial(async () => {
         let n = 0;
@@ -130,6 +137,7 @@ export function createMemorySaleStore(ledger: StockLedger, shifts: ShiftStore): 
         return n;
       }),
     get: async (id) => copy(rows.get(id) ?? null),
+    byNumber: async (number) => copy([...rows.values()].find((s) => s.number === number) ?? null),
     byKey: async (d, k) => copy(await byKey(d, k)),
     list: async (q) =>
       [...rows.values()]
@@ -147,5 +155,5 @@ export function resolveSales(env: Env = process.env): SaleStore {
   const fail = async (): Promise<never> => {
     throw new BackendUnavailableError("POS sales");
   };
-  return { complete: fail, void: fail, reprint: fail, get: fail, byKey: fail, list: fail, forgetCustomer: fail };
+  return { complete: fail, void: fail, reprint: fail, get: fail, byNumber: fail, byKey: fail, list: fail, forgetCustomer: fail };
 }

@@ -6,8 +6,9 @@ import { skuKey } from "@/lib/catalog/store";
 import { FILM_IDS } from "@/lib/brand/films";
 import { ValidationError } from "@/lib/http/guard";
 import { asObject } from "@/lib/validation";
-import { BUILTIN_IMAGES, builtInContent, envLandingLayout, type HomepageContent, landingLayout, HOMEPAGE_LIMITS, mediaIdsOf, parseHomepage, productIdsOf } from "./homepage";
+import { BUILTIN_IMAGES, builtInContent, LOOKBOOK_IMAGES, lookbookMediaIdsOf, envLandingLayout, type HomepageContent, landingLayout, HOMEPAGE_LIMITS, mediaIdsOf, parseHomepage, productIdsOf } from "./homepage";
 import { MOCK_DROP_HOMEPAGE, MOCK_HOMEPAGE } from "./mock-home";
+import { checkCutout } from "@/lib/catalog/cutout";
 
 /**
  * Admin → Homepage, server side (one service for the API). Reads and saves `homepage` in the catalogue documents
@@ -56,6 +57,8 @@ export async function homepageView(deps: CatalogAdminDeps, alerts?: AlertStore) 
     /** What the store shows when a part isn't customised — the editor's starting point. */
     builtIn: builtInContent(MOCK_HOMEPAGE, MOCK_DROP_HOMEPAGE),
     builtInImages: BUILTIN_IMAGES,
+    /** Built-in cut-out looks for the runway lookbook (placeholders). */
+    lookbookImages: LOOKBOOK_IMAGES,
     /** Films built by scripts/build-brand-film.py, for the film band's picker. */
     films: FILM_IDS,
     limits: HOMEPAGE_LIMITS,
@@ -71,6 +74,18 @@ export async function saveHomepage(deps: CatalogAdminDeps, body: unknown): Promi
   if (ids.length) {
     const found = deps.media ? await deps.media.existing(ids) : new Set<string>();
     if (ids.some((id) => !found.has(id))) throw new ValidationError("A photo wasn't found — upload it again.");
+  }
+  // LB-A3: a lookbook figure must be a real cut-out, whatever id a (tampered) client sends — e.g. not a hero JPEG.
+  for (const id of lookbookMediaIdsOf(homepage)) {
+    const item = deps.media ? await deps.media.get(id) : null;
+    if (!item || item.type !== "image/png") throw new ValidationError("A lookbook look needs a cut-out (PNG with a transparent background). Upload it as a cut-out.");
+    if (item.bytes.length) {
+      try {
+        checkCutout(item.bytes, item);
+      } catch (e) {
+        throw new ValidationError(e instanceof Error ? `A lookbook look: ${e.message}` : "A lookbook look isn't a usable cut-out.");
+      }
+    }
   }
   const picked = productIdsOf(homepage);
   if (picked.length) {
@@ -94,6 +109,8 @@ export async function saveHomepage(deps: CatalogAdminDeps, body: unknown): Promi
       dropIntro: homepage.drop?.intro ? homepage.drop.intro.enabled : -1,
       tapes: homepage.marquee ? homepage.marquee.enabled : -1,
       dropTapes: homepage.drop?.marquee ? homepage.drop.marquee.enabled : -1,
+      lookbook: homepage.lookbook ? (homepage.lookbook.enabled ? homepage.lookbook.looks.length : 0) : -1,
+      dropLookbook: homepage.drop?.lookbook ? (homepage.drop.lookbook.enabled ? homepage.drop.lookbook.looks.length : 0) : -1,
     },
   };
 }

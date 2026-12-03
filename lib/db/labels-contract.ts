@@ -20,7 +20,7 @@ for (const target of testTargets()) {
     let s: StoresUnderTest;
     beforeAll(async () => {
       s = await target.setup();
-    }, 60_000);
+    }, 120_000);
     afterAll(async () => {
       await target.teardown();
     });

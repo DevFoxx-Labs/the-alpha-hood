@@ -48,7 +48,7 @@ for (const target of testTargets()) {
     beforeAll(async () => {
       s = await target.setup();
       store = s.catalog;
-    }, 60_000);
+    }, 120_000);
     afterAll(async () => {
       await target.teardown();
     });

@@ -8,6 +8,7 @@ import { LimitedFinale } from "./limited-finale";
 import { ProductSpotlight } from "./product-spotlight";
 import { editionLeft } from "./signature-pieces";
 import { ExclusivePoints } from "./exclusive-points";
+import { RunwayLookbookBand } from "./runway-lookbook-band";
 import { SectionHeader } from "@/components/store/section-header";
 import { deviceClass } from "@/lib/cms/schedule";
 import type { ResolvedHomeBlock } from "@/lib/storefront";
@@ -144,6 +145,9 @@ function Block({ resolved, left, heroPriority }: { resolved: ResolvedHomeBlock; 
 
     case "brand_film":
       return <BrandFilm block={block} />;
+
+    case "runway_lookbook":
+      return "looks" in resolved ? <RunwayLookbookBand block={block} looks={resolved.looks} /> : null;
 
     case "trust_strip":
       return (

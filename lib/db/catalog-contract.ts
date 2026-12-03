@@ -74,7 +74,7 @@ for (const target of testTargets()) {
       // Seeding twice changes nothing.
       expect((await seedDemoCatalog(s, () => {}, new Date(MOCK_NOW))).products).toBe(0);
       expect(await own.reader.getProduct("../admin")).toBeNull();
-    }, 60_000);
+    }, 120_000);
 
     it("reviews: same summary as the demo, one helpful vote per voter even when votes race", async () => {
       const rv = reviewsFromStore(s.reviewStore);

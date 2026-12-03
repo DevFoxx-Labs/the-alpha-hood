@@ -5,6 +5,20 @@ import type { FooterContent, HomeBlock, ListingTile } from "./types";
  * Demo homepage + footer content (reference/01-homepage.png). Every offer, price and claim here is DEMO
  * copy — the live store must only publish offers that are actually running (PRD §14, DESIGN.md §6).
  */
+/**
+ * Runway lookbook DEMO: the placeholder cut-outs from docs/runway-lookbook.md (free Unsplash photos, to be replaced by
+ * our own shoot). No pieces are picked, so the storefront fills the rail with demo pieces from the catalogue (store) or
+ * the drop's own pieces (drop). Admin → Homepage → Runway lookbook replaces it.
+ */
+const DEMO_LOOKBOOK_LOOKS = [
+  "Red draped crepe gown with a high slit",
+  "Olive sculpted peplum dress",
+  "Black strapless jersey maxi dress",
+  "Blush knit over wide denim",
+  "Red puff-sleeve belted mini dress",
+  "Marbled print mesh gown",
+].map((alt, i) => ({ image: `/demo/lookbook/look-${i + 1}.webp`, alt, productIds: [] as string[], href: null, model: null }));
+
 export const MOCK_HOMEPAGE: HomeBlock[] = [
   // Intro film at the very top: the 31-second store walkthrough, whole 16:9 frame (its captions are burned in, so it is
   // never cropped). Its still is the LCP image; the film starts after the page has loaded. Admin → Homepage → Intro film.
@@ -129,6 +143,17 @@ export const MOCK_HOMEPAGE: HomeBlock[] = [
   },
   { id: "look-street-uniform", type: "shop_the_look", lookId: "street-uniform", lead: "Shop", title: "The look" },
   { id: "new-arrivals", type: "product_grid", lead: "Fresh", title: "New arrivals", viewAllHref: "/collections/new-in", sort: "newest", limit: 4 },
+  {
+    id: "lookbook",
+    type: "runway_lookbook",
+    title: "The lookbook",
+    blurb: "Every look on the runway, piece by piece. Scroll to walk the next one forward.",
+    ctaLabel: "Shop the look",
+    firstNumber: 1,
+    rail: true,
+    railImage: "product",
+    looks: DEMO_LOOKBOOK_LOOKS,
+  },
   // The 8-second logo film: a dark breather between the product rows and the pack. It loops seamlessly (it opens and
   // closes on the glowing eyes in the dark).
   {
@@ -292,6 +317,17 @@ export const MOCK_DROP_HOMEPAGE: HomeBlock[] = [
       { title: "Certified", text: "A certificate of authenticity ships with every order." },
       { title: "Boxed", text: "Packed in our collector's box, ready to keep or to gift." },
     ],
+  },
+  {
+    id: "lookbook-drop",
+    type: "runway_lookbook",
+    title: "The drop lookbook",
+    blurb: "How the signed pieces are worn. Scroll to walk the next look forward.",
+    ctaLabel: "Shop the look",
+    firstNumber: 1,
+    rail: true,
+    railImage: "product",
+    looks: DEMO_LOOKBOOK_LOOKS,
   },
   blockById("limited-edition"),
   blockById("alpha-club"),

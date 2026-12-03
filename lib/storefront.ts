@@ -14,6 +14,7 @@ import { applyHomepage, landingLayout } from "@/lib/cms/homepage";
 import { MOCK_DROP_HOMEPAGE } from "@/lib/cms/mock-home";
 import { storedCatalogDocs } from "@/lib/cms/stored";
 import { dropNavigation } from "@/lib/cms/drop-nav";
+import { type ResolvedLook, resolveLookbook } from "@/lib/cms/lookbook";
 import { shopAllCategories } from "@/lib/catalog/taxonomy";
 
 /**
@@ -66,7 +67,9 @@ export type ResolvedHomeBlock =
   | { block: Extract<HomeBlock, { type: "shop_the_look" }>; look: Look | null; products: Product[] }
   /** Live links for the front tape: categories (store) or the drop's spotlight pieces that are on the page. */
   | { block: Extract<HomeBlock, { type: "marquee" }>; links: MarqueeLink[] }
-  | { block: Exclude<HomeBlock, { type: "category_rail" | "product_tabs" | "product_grid" | "shop_the_look" | "ambassador" | "limited_edition" | "product_spotlight" | "marquee" }> };
+  /** Each look with its rail pieces from the catalogue. */
+  | { block: Extract<HomeBlock, { type: "runway_lookbook" }>; looks: ResolvedLook[] }
+  | { block: Exclude<HomeBlock, { type: "category_rail" | "product_tabs" | "product_grid" | "shop_the_look" | "ambassador" | "limited_edition" | "product_spotlight" | "marquee" | "runway_lookbook" }> };
 
 export interface MarqueeLink {
   label: string;
@@ -135,6 +138,16 @@ export async function getHomePage(): Promise<ResolvedHomeBlock[] | null> {
           }
           return block.type === "ambassador" ? { block, products: products.slice(0, max) } : { block, products: products.slice(0, max) };
         }
+        case "runway_lookbook": {
+          const ids = [...new Set(block.looks.flatMap((l) => l.productIds))];
+          const found = (await Promise.all(ids.map((id) => commerce.getProductById(id)))).filter((p): p is Product => !!p);
+          const byId = new Map(found.map((p) => [p.id, p]));
+          // Built-in DEMO (no admin content for this layout yet): the full store borrows catalogue pieces; the drop's
+          // demo pieces are its spotlight pieces, filled in below once those are resolved.
+          const customised = layout === "drop" ? !!docs?.homepage?.drop?.lookbook : !!docs?.homepage?.lookbook;
+          const pool = !customised && layout === "store" ? (await commerce.listProducts({ limit: 12 })).products : [];
+          return { block, looks: resolveLookbook(block, byId, pool) };
+        }
         case "shop_the_look": {
           const look = findLook(block.lookId);
           const products = look ? (await Promise.all(look.productIds.map((id) => commerce.getProductById(id)))).filter((p): p is Product => !!p) : [];
@@ -146,7 +159,13 @@ export async function getHomePage(): Promise<ResolvedHomeBlock[] | null> {
     }),
   );
   const pieces = spotlightLinks(resolved);
-  return resolved.map((r) => (r.block.type === "marquee" && r.block.links === "drop" ? { block: r.block, links: pieces } : r));
+  const dropDemo = layout === "drop" && !docs?.homepage?.drop?.lookbook;
+  const spotlightProducts = dropDemo ? resolved.flatMap((r) => (r.block.type === "product_spotlight" && "initial" in r && r.products.length ? [r.products[r.initial] ?? r.products[0]] : [])) : [];
+  return resolved.map((r): ResolvedHomeBlock => {
+    if (r.block.type === "marquee" && r.block.links === "drop") return { block: r.block, links: pieces };
+    if (r.block.type === "runway_lookbook" && dropDemo) return { block: r.block, looks: resolveLookbook(r.block, new Map(), spotlightProducts) };
+    return r;
+  });
 }
 
 // ── Listing pages (M3) ────────────────────────────────────────────────────────────────────────────

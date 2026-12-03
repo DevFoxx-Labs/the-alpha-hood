@@ -23,6 +23,8 @@ import type { CustomerDeps } from "./customers";
 import { resolveGateway } from "@/lib/payments/gateway";
 import { resolveDeposits, resolvePayments } from "./records-store";
 import type { UpiDeps } from "./upi";
+import type { ReturnDeps } from "./returns";
+import { resolvePosReturns } from "./return-store";
 
 /**
  * POS-M1a HTTP helpers. Two httpOnly, SameSite=Strict cookies:
@@ -38,13 +40,15 @@ export const posDeps = (): PosAuthDeps => ({ store: resolvePosStore(), locations
 /** POS-M1b: auth deps + the shift store. */
 export const shiftDeps = (): ShiftDeps => ({ ...posDeps(), shifts: resolveShifts() });
 /** POS-M1c: shift deps + sales, the catalogue and store stock. */
-export const walletDeps = () => ({ loyalty: resolveLoyalty(), credit: resolveCredit(), giftCards: resolveGiftCards(), orders: resolveOrders() });
+export const walletDeps = () => ({ loyalty: resolveLoyalty(), credit: resolveCredit(), giftCards: resolveGiftCards(), orders: resolveOrders(), returns: resolvePosReturns() });
 export const saleDeps = (): SaleDeps => ({ ...shiftDeps(), sales: resolveSales(), commerce, stock: resolveStockLedger(), customers: resolveCustomers(), wallet: walletDeps() });
 /** POS-M1d: sale deps + UPI QR payments and the gateway. */
 export const upiDeps = (): UpiDeps => ({ ...saleDeps(), payments: resolvePayments(), gateway: resolveGateway() });
 export const depositDeps = () => ({ deposits: resolveDeposits(), pos: posDeps() });
 /** POS-M2a: counter customers (attach by OTP, consent ledger) + the auth deps for the guard. */
 export const customerDeps = (): CustomerDeps & { pos: PosAuthDeps } => ({ customers: resolveCustomers(), ledger: resolveLedger(), pos: posDeps() });
+/** POS-M3a: sale deps + returns and the gateway (UPI QR refunds). */
+export const returnDeps = (): ReturnDeps => ({ ...saleDeps(), returns: resolvePosReturns(), gateway: resolveGateway() });
 export const deviceCookie = (request: Request): string | null => readCookie(request.headers.get("cookie"), POS_DEVICE_COOKIE) ?? null;
 export const sessionCookie = (request: Request): string | null => readCookie(request.headers.get("cookie"), POS_SESSION_COOKIE) ?? null;
 

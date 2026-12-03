@@ -180,6 +180,36 @@ export type HomeBlock = Targeting & { id: string } & (
         cta: { label: string; href: string } | null;
       }
     | {
+        /**
+         * Runway lookbook (components/store/runway-lookbook.tsx): cut-out looks queue in depth across a pinned stage;
+         * scrolling walks them forward one by one, and the rail beside the stage shows the pieces of the front look.
+         * Admin → Homepage → Runway lookbook (each layout has its own).
+         */
+        type: "runway_lookbook";
+        title: string;
+        /** Small text under the title; empty = none. */
+        blurb: string;
+        /** "Shop the look" button text. */
+        ctaLabel: string;
+        /** Number of the first look ("Look 21"). */
+        firstNumber: number;
+        /** Show the product rail beside the stage (desktop; phones never show it). */
+        rail: boolean;
+        /** Rail card picture: the product's own photo (else a crop of the look), or always a crop of the look. */
+        railImage: "product" | "look";
+        looks: {
+          /** Cut-out figure (transparent PNG / WebP): `/api/media/…` or a built-in lookbook image. */
+          image: string;
+          alt: string;
+          /** Pieces shown in the rail for this look, in order (≤ 4). */
+          productIds: string[];
+          /** "Shop the look" link; null = the first piece's page (no pieces = no button). */
+          href: string | null;
+          /** LB-C1: what the model wears, e.g. { height: "6'0\"", size: "M" }; absent / null = not shown. */
+          model?: { height: string; size: string } | null;
+        }[];
+      }
+    | {
         type: "seo";
         heading: string;
         groups: { title: string; links: NavLink[] }[];

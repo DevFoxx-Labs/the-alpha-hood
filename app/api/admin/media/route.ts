@@ -6,8 +6,9 @@ import { MEDIA_MAX_BYTES, MediaError, mediaUrl, parseMediaKind, prepareProductPh
 import { guardPublicUpload, jsonError } from "@/lib/http/guard";
 
 /**
- * POST /api/admin/media[?kind=photo|signature] — raw JPEG/PNG body (≤ 8 MB) → `{ id, url, width, height }`.
- * photo (default): 600–6000 px per side. signature: 16–6000 px (small, wide signatures). Unknown kind → 422.
+ * POST /api/admin/media[?kind=photo|signature|cutout] — raw JPEG/PNG body (≤ 8 MB) → `{ id, url, width, height }`.
+ * photo (default): 600–6000 px per side. signature: 16–6000 px (small, wide signatures). cutout: runway lookbook
+ * figure — PNG with a transparent border, tall, 1000–3000 px (lib/catalog/cutout.ts). Unknown kind → 422.
  * Staff with `catalog.write` on the own backend only. Same-origin, rate-limited (60 / hour per IP), type sniffed,
  * EXIF/GPS stripped, random id; audited. Attach the id to a product in the product form.
  */

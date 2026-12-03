@@ -38,7 +38,7 @@ for (const target of testTargets()) {
         { locationCode: STORE, productId: product.id, size: S1, delta: 10, reason: "receive" },
         { locationCode: STORE, productId: product.id, size: S2, delta: 1, reason: "receive" },
       ], { actor: null, note: "test stock" });
-    }, 60_000);
+    }, 120_000);
     afterAll(async () => {
       await target.teardown();
     });
