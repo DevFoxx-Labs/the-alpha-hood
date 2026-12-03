@@ -7,6 +7,7 @@ import { POS_SCREEN_LOCK_MS } from "@/lib/pos/auth-types";
 import { POS_ROLE_META, type PosRole } from "@/lib/pos/permissions";
 import { cn } from "@/lib/utils";
 import { api } from "./api";
+import { DepositPanel } from "./deposit-panel";
 import { SellPanel } from "./sell-panel";
 import { ShiftPanel } from "./shift-panel";
 
@@ -116,9 +117,18 @@ export function RegisterApp() {
             {me.role !== "pos_associate" ? (
               <div className="w-full max-w-lg print:hidden">
                 <ShiftPanel role={me.role} leads={people.filter((p) => p.role === "store_lead" && p.id !== me.id && !p.locked && !p.needsPin).map((p) => ({ id: p.id, name: p.name }))} onSessionEnd={() => void lock()} />
+                {me.role === "store_lead" ? (
+                  <div className="mt-6">
+                    <DepositPanel onSessionEnd={() => void lock()} />
+                  </div>
+                ) : null}
               </div>
             ) : null}
-            <SellPanel canPay={me.role !== "pos_associate"} onSessionEnd={() => void lock()} />
+            <SellPanel
+              meId={me.id}
+              team={[{ id: me.id, name: me.name }, ...people.filter((p) => p.id !== me.id && !p.locked && !p.needsPin).map((p) => ({ id: p.id, name: p.name }))]}
+              canPay={me.role !== "pos_associate"}
+              isLead={me.role === "store_lead"} leads={people.filter((p) => p.role === "store_lead" && p.id !== me.id && !p.locked && !p.needsPin).map((p) => ({ id: p.id, name: p.name }))} onSessionEnd={() => void lock()} />
           </div>
         ) : null}
       </main>

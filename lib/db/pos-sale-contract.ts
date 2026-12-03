@@ -26,7 +26,7 @@ const key = () => `test-sale-key-${String(++keyN).padStart(6, "0")}-${Math.rando
 for (const target of testTargets()) {
   describe(`POS sales contract · ${target.name}`, () => {
     let s: StoresUnderTest;
-    const deps = (): SaleDeps => ({ store: s.pos, locations: s.locations, shifts: s.shifts, sales: s.sales, commerce: s.commerce, stock: s.stock, legal });
+    const deps = (): SaleDeps => ({ store: s.pos, locations: s.locations, shifts: s.shifts, sales: s.sales, commerce: s.commerce, stock: s.stock, customers: s.customers, legal });
     const draft = (name: string, gstin: string) => ({ ...emptyDraft("store"), name, status: "active", gstin, address: { line1: "Shop 3, Bill Road", line2: "", landmark: "", city: "Pune", state: "Maharashtra", pincode: "411045" } });
     beforeAll(async () => {
       s = await target.setup();

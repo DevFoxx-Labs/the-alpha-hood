@@ -1,5 +1,5 @@
 import { formatDocumentNumber, seriesCounter } from "@/lib/orders/document-series";
-import { type CompleteSaleInput, SaleShiftClosedError, type SaleStore, saleBatchRef, saleMoveNote, saleMoves } from "@/lib/pos/sale-store";
+import { type CompleteSaleInput, SaleNotVoidableError, SaleShiftClosedError, type SaleStore, saleBatchRef, saleMoveNote, saleMoves, voidBatchRef, voidMoves } from "@/lib/pos/sale-store";
 import type { PosSale } from "@/lib/pos/sale-types";
 import type { Shift } from "@/lib/pos/shift-types";
 import { checkMoves, levelKey, moveRef, StockError } from "@/lib/stock/ledger";
@@ -78,7 +78,7 @@ export function createSqlSaleStore(db: SqlDb): SaleStore {
           const sale: PosSale = { ...input.sale, number };
           await trx
             .insertInto("pos_sales")
-            .values({ id: sale.id, number, store_code: sale.storeCode, device_id: sale.deviceId, shift_id: sale.shiftId, idem_key: sale.key, business_date: sale.businessDate, created_at: now, total: sale.totals.payable, doc: JSON.stringify(sale) })
+            .values({ id: sale.id, number, store_code: sale.storeCode, device_id: sale.deviceId, shift_id: sale.shiftId, idem_key: sale.key, business_date: sale.businessDate, created_at: now, total: sale.totals.payable, customer_id: sale.customer?.id ?? null, doc: JSON.stringify(sale) })
             .execute();
           return sale;
         });
@@ -92,6 +92,49 @@ export function createSqlSaleStore(db: SqlDb): SaleStore {
         throw e;
       }
     },
+    async void(input) {
+      const pre = await db.selectFrom("pos_sales").select("doc").where("id", "=", input.saleId).executeTakeFirst();
+      if (!pre) throw new SaleNotVoidableError();
+      const moves = checkMoves(voidBatchRef(input.saleId), voidMoves(view(pre)));
+      const now = new Date(input.entry.at);
+      return sqlTx(db, async (trx) => {
+        const row = await trx.selectFrom("pos_sales").select("doc").where("id", "=", input.saleId).forUpdate().executeTakeFirst();
+        const s = row ? view(row) : null;
+        if (!s || s.status !== "completed") throw new SaleNotVoidableError();
+        const sr = await trx.selectFrom("pos_shifts").select(["doc", "status", "version"]).where("id", "=", input.shiftId).forUpdate().executeTakeFirst();
+        if (!sr || sr.status !== "open" || s.shiftId !== input.shiftId) throw new SaleShiftClosedError();
+        for (const [i, m] of moves.entries()) {
+          const cur = await trx.selectFrom("stock_levels").select("on_hand").where("location_code", "=", m.locationCode).where("product_id", "=", m.productId).where("size", "=", m.size).forUpdate().executeTakeFirst();
+          const after = Number(cur?.on_hand ?? 0) + m.delta;
+          await trx.updateTable("stock_levels").set({ on_hand: after }).where("location_code", "=", m.locationCode).where("product_id", "=", m.productId).where("size", "=", m.size).execute();
+          await trx
+            .insertInto("stock_movements")
+            .values({ ref: moveRef(voidBatchRef(s.id), i), location_code: m.locationCode, product_id: m.productId, size: m.size, delta: m.delta, on_hand_after: after, reason: "void", actor: input.entry.by, note: `POS void ${s.number}`, created_at: now })
+            .execute();
+        }
+        const shift = fromJson<Shift>(sr.doc, null as unknown as Shift);
+        const version = Number(sr.version) + 1;
+        await trx
+          .updateTable("pos_shifts")
+          .set({ doc: JSON.stringify({ ...shift, cashSales: shift.cashSales - input.cashOut, sales: shift.sales - input.amount, version }), version })
+          .where("id", "=", input.shiftId)
+          .where("version", "=", Number(sr.version))
+          .execute();
+        const next: PosSale = { ...s, status: "voided", void: input.entry };
+        await trx.updateTable("pos_sales").set({ doc: JSON.stringify(next) }).where("id", "=", s.id).execute();
+        return next;
+      });
+    },
+    async reprint(id, entry) {
+      return sqlTx(db, async (trx) => {
+        const row = await trx.selectFrom("pos_sales").select("doc").where("id", "=", id).forUpdate().executeTakeFirst();
+        if (!row) return null;
+        const s = view(row);
+        const next: PosSale = { ...s, reprints: [...(s.reprints ?? []), entry] };
+        await trx.updateTable("pos_sales").set({ doc: JSON.stringify(next) }).where("id", "=", id).execute();
+        return next;
+      });
+    },
     async get(id) {
       const r = await db.selectFrom("pos_sales").select("doc").where("id", "=", id).executeTakeFirst();
       return r ? view(r) : null;
@@ -101,9 +144,17 @@ export function createSqlSaleStore(db: SqlDb): SaleStore {
       let sel = db.selectFrom("pos_sales").select("doc");
       if (q.storeCode) sel = sel.where("store_code", "=", q.storeCode);
       if (q.shiftId) sel = sel.where("shift_id", "=", q.shiftId);
+      if (q.customerId) sel = sel.where("customer_id", "=", q.customerId);
       if (q.from) sel = sel.where("business_date", ">=", q.from);
       if (q.to) sel = sel.where("business_date", "<=", q.to);
       return (await sel.orderBy("created_at", "desc").limit(Math.min(q.limit ?? 200, 1000)).execute()).map(view);
+    },
+    async forgetCustomer(customerId) {
+      return sqlTx(db, async (trx) => {
+        const rows = await trx.selectFrom("pos_sales").select(["id", "doc"]).where("customer_id", "=", customerId).forUpdate().execute();
+        for (const r of rows) await trx.updateTable("pos_sales").set({ customer_id: null, doc: JSON.stringify({ ...view(r), customer: null }) }).where("id", "=", r.id).execute();
+        return rows.length;
+      });
     },
   };
 }
@@ -159,12 +210,44 @@ export function createMongoSaleStore(conn: Promise<MongoConn>): SaleStore {
         throw e;
       }
     },
+    async void(input) {
+      const c = await conn;
+      const now = new Date(input.entry.at);
+      return mongoTx(c, async (session) => {
+        const sales = c.db.collection<Doc>("pos_sales");
+        const s = strip(await sales.findOne({ _id: input.saleId }, { session }));
+        if (!s || s.status !== "completed") throw new SaleNotVoidableError();
+        const shifts = c.db.collection<ShiftDoc>("pos_shifts");
+        const shift = await shifts.findOneAndUpdate({ _id: input.shiftId, status: "open" }, { $inc: { cashSales: -input.cashOut, sales: -input.amount, version: 1 } }, { session, returnDocument: "after" });
+        if (!shift || s.shiftId !== input.shiftId) throw new SaleShiftClosedError();
+        const levels = c.db.collection<LevelDoc>("stock_levels");
+        const movements = c.db.collection<MoveDoc>("stock_movements");
+        for (const [i, m] of checkMoves(voidBatchRef(s.id), voidMoves(s)).entries()) {
+          const id = levelKey(m.locationCode, m.productId, m.size);
+          const d = await levels.findOneAndUpdate({ _id: id }, { $setOnInsert: { location_code: m.locationCode, product_id: m.productId, size: m.size }, $inc: { on_hand: m.delta, v: 1 } }, { upsert: true, session, returnDocument: "after" });
+          await movements.insertOne({ _id: moveRef(voidBatchRef(s.id), i), location_code: m.locationCode, product_id: m.productId, size: m.size, delta: m.delta, on_hand_after: d?.on_hand ?? m.delta, reason: "void", actor: input.entry.by, note: `POS void ${s.number}`, created_at: now }, { session });
+        }
+        // Conditional on "completed": a parallel void write-conflicts or matches nothing.
+        const r = await sales.updateOne({ _id: s.id, status: "completed" }, { $set: { status: "voided", void: input.entry } }, { session });
+        if (r.modifiedCount !== 1) throw new SaleNotVoidableError();
+        return { ...s, status: "voided" as const, void: input.entry };
+      });
+    },
+    async forgetCustomer(customerId) {
+      const r = await (await col()).updateMany({ "customer.id": customerId }, { $set: { customer: null } });
+      return r.modifiedCount;
+    },
+    async reprint(id, entry) {
+      const d = await (await col()).findOneAndUpdate({ _id: id }, { $push: { reprints: entry } }, { returnDocument: "after" });
+      return strip(d);
+    },
     get: async (id) => strip(await (await col()).findOne({ _id: id })),
     byKey,
     async list(q) {
       const f: Record<string, unknown> = {};
       if (q.storeCode) f.storeCode = q.storeCode;
       if (q.shiftId) f.shiftId = q.shiftId;
+      if (q.customerId) f["customer.id"] = q.customerId;
       if (q.from || q.to) f.businessDate = { ...(q.from ? { $gte: q.from } : {}), ...(q.to ? { $lte: q.to } : {}) };
       return (await (await col()).find(f).sort({ createdAt: -1 }).limit(Math.min(q.limit ?? 200, 1000)).toArray()).map((d) => strip(d)!);
     },

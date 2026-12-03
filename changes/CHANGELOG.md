@@ -1,5 +1,213 @@
 # Change log
 
+## 2026-12-03 — POS-M2c: Hood Coins, store credit and gift cards at the counter (POS-PAY-05, POS-CUS-04, LOY-01)
+
+**Asked for:** "अब M2c शुरू करो". High tier: money (customer balances).
+
+**Threat model.**
+- **A cashier spends a customer's coins or credit.**
+  - A fresh code goes to the customer's own phone (OTP purpose `pos-spend`, which never works for sign-in or attach).
+  - The spend token is an HMAC bound to the register + customer + sale key, valid 10 minutes. It can't be reused on
+    the next bill or for another customer (tested).
+  - Being attached (M2a) is not enough.
+- **Over-spending.** Every amount is checked on the server:
+  - coins only for Alpha Club members, at most 20% of the items (the same rule as online);
+  - store credit up to the balance;
+  - a gift card up to its balance.
+  The ledgers refuse a negative balance; two bills racing for the same credit → one wins (tested).
+- **Gift card guessing.** The 16-character code is the proof; only its hash and last 4 are stored on the bill. Every
+  unusable card gets the same message, and tries are capped at 20 / hour per register.
+- **Half-done bills.**
+  - Wallet value is taken just before the bill's transaction with unique references (`pos-sale:<id>:<tender>:hold`).
+  - It's put back if the bill fails, or if a parallel retry of the same key made the bill.
+  - A void returns each amount to where it came from (an expired gift card → store credit) and takes back coins
+    earned on the bill.
+- **Tax.** Coins / credit / gift card are payment instruments, as online: GST stays on the full bill (tested).
+- **UPI QR + wallet** isn't allowed on one bill (the coins could be gone by the time the bank confirms).
+
+**Earning.** Members earn coins on what they paid (not on coins), pending for the 30-day member return window; a
+void reverses it. The tier comes from online spend.
+
+**Fixed while testing (online too).** Hood Coin balances: a spend could be counted against coins earned *after* it,
+which were still pending — so the "available" number came out wrong. `sumCoins` now takes a spend only from coins
+that were available at the time. Reversals and forfeits are unchanged (all loyalty tests pass).
+
+**What changed.**
+- Code:
+  - `lib/pos/wallet.ts`: spend code / token, `walletFor`, `prepareWallet`, `takeWallet`, `returnWallet`,
+    `earnOnSale`;
+  - tender types `coins` / `store_credit` / `gift_card` in `sale-types.ts`;
+  - `completeSale` / `voidSale` wired to the wallet.
+- API:
+  - `POST /api/pos/wallet` (balance for this bill);
+  - `POST /api/pos/wallet/code`;
+  - `POST /api/pos/wallet/verify`.
+  `/api/pos/sale` accepts `spendToken`. All are `pos.tender`, same-origin and rate-limited; SMS is capped per register.
+- UI: the Pay dialog shows the customer's balance with "Customer approves on their phone", plus "Gift card" (code +
+  amount). The UPI QR button hides when a wallet tender is used. The bill prints "Hood Coins (n)" and "Gift card ••last4".
+- Data: no migration (existing ledgers; tenders live in the bill document).
+- Tests:
+  - `lib/db/pos-wallet-contract.ts` (memory + MySQL): spend token binding, retry takes once, coin cap, credit cap, earn
+    + void reversal, gift card hash / last 4, void refund, credit race;
+  - an HTTP test.
+
+**Not built — needs a decision first:**
+- **Selling gift cards at the counter** (POS-SALE-11). How GST applies to vouchers, and what receipt to give, is a CA
+  question.
+- **Alpha Club join at the counter.** Optional consent must come from the customer themselves (a customer display or
+  the e-receipt link, POS-CUS-03); neither exists yet, so customers join from their account.
+
+## 2026-12-01 — POS-M2b: coupons, manual discounts / price override, salesperson (POS-SALE-04/05/07)
+
+**Asked for:** "अब M2b शुरू करो". High tier: money (discounts lower the bill).
+
+**Threat model.**
+- **A cashier gives friends a discount.**
+  - Limits per role (`POS_DISCOUNT_LIMIT_BP`): cashier 0%, store lead 10%. They're measured on the share of the bag
+    after offers, computed on the server.
+  - Above the cashier's limit, a store lead's PIN is needed — never their own, and the lead's own limit must cover it.
+  - Above 10%, nobody at the counter can approve (403).
+  - Every hand discount shows in Admin → Store today with who gave it and who approved it.
+- **A fake price.** The register sends only "x% / ₹y off / new price" plus a reason from a fixed list. The server
+  computes the amount, never above the line or the bag, and a new price is never higher than the tag price.
+  - A price override needs a store lead (`pos.override_price`) or a lead's PIN.
+  - It prints as a discount; MRP and the selling price on the bill are unchanged.
+- **Tax on the wrong amount.** Manual discounts are one new step in the ONE price engine (`priceCart`, channel "pos"
+  only — refused online), after the coupon and before GST. So GST is charged on what the customer pays. Online
+  prices are unchanged (pricing tests pass).
+- **Coupon reuse.** Once-per-customer and first-order coupons need an attached customer (OTP-proved, M2a). The use is
+  recorded after the bill commits, and a second use is refused (tested). An unknown code → 422.
+- **Commission fraud.** The salesperson per line must be active at this store; another store's person → 422.
+- **UPI QR.** The discount is approved when the QR is made, and that approval (approver id) is used when the gateway
+  confirms. The cashier can't add a discount after.
+
+**What changed.**
+- Rules `lib/pos/discounts.ts`: reasons, `parseAdjustments`, `computeManual`.
+- `priceCart`: new optional `manualDiscounts` (pos only) and `manualDiscount` per line / total.
+- `lib/pos/sale.ts`: coupon lookup, `authoriseManual`, salesperson check; the customer's order count and coupon use
+  are recorded after commit.
+- Bill: `coupon`, `manual` {total, share, items, approver}, and the salesperson per line. The receipt prints "Coupon",
+  "Store discount (approved: …)" and "Served by".
+- API: `/api/pos/bag`, `/api/pos/sale` and `/api/pos/upi` accept `coupon`, `adjustments`, `approver`.
+- UI (register):
+  - coupon box;
+  - "Add a discount" (item or whole bag; % / ₹ / new price; reason);
+  - a lead PIN in Pay when needed;
+  - "Sold by" per line.
+  Admin → Store today lists hand discounts.
+- Data: no migration — everything new is in the bill's document.
+- Tests:
+  - `lib/pos/discounts.test.ts`;
+  - `lib/db/pos-promo-contract.ts` (memory + MySQL): limits, self-approval refused, above-counter limit, override
+    rules, GST on the paid amount, coupon once, salesperson store check;
+  - an HTTP test.
+
+## 2026-12-01 — POS-M2a: customers at the counter (POS-CUS-01/02/05/06, POS-NFR-04, POS-BILL-04)
+
+**Asked for:** "start the next milestone" → POS-M2 (customers & promotions), split into M2a (customers + consent +
+B2B bill), M2b (coupons, manual discounts, salesperson) and M2c (Hood Coins / store credit / gift card at the counter).
+This is **M2a**. High tier: personal data + an account-creation path.
+
+**DPDP first (same change):**
+- The Privacy Notice (EN + HI) is now version 2026-12-11. New rows:
+  - store data: mobile, first name, purchases, card last 4; for a B2B bill, the buyer's GSTIN, name and address;
+  - the card / UPI machine provider;
+  - store bills retention: tax law; unlinked when the account is deleted.
+- The consent ledger gets `source: "pos"` and `method: "counter_otp"`. A new number at the counter records
+  `terms_privacy` only after the customer reads out the code sent to their own phone; the register shows the notice
+  text first. The cashier never ticks a consent.
+- **No optional consent is collected at the counter** (marketing, Alpha Club) — the customer chooses those in their
+  account.
+- Rights:
+  - the data export includes store bills;
+  - account deletion unlinks store bills (they stay as tax records);
+  - `GET /api/account/store-bills` lists the customer's own bills (session-scoped, trimmed view).
+- The bill footer links the Privacy Notice (POS-CUS-06).
+
+**Threat model.**
+- **A cashier learns whose number it is.** Attaching always needs the customer's own code. The answer is the same
+  for known and new numbers, and the counter sees only a first name and `98XXXXXX10`.
+- **A cashier attaches someone else to a bill** (coins, history). The bill takes the customer only from a signed
+  attach token: HMAC, bound to this register, 30 min. A client-sent id, a forged / expired / other-register token,
+  or an erased customer is refused (422), never silently attached.
+- **SMS cost abuse.**
+  - Per register: 10 per 10 min and 60 per day.
+  - The existing per-phone cooldown and hourly / daily caps still apply.
+  - Each code allows 5 tries.
+- **Counter codes used to sign in online.** Codes are scoped `pos-attach` in the hash, so a counter code fails the web
+  sign-in (tested).
+- **Fake B2B bills.** The buyer GSTIN needs both the format and the GSTN checksum; the state comes from the GSTIN.
+  Place of supply stays the store's state.
+
+**What changed.**
+- Code:
+  - `lib/pos/customers.ts`: attach by OTP, attach token, B2B buyer, GSTIN checksum;
+  - `lib/pos/sale.ts`: `counterParties` — the customer and buyer go on the bill;
+  - UPI QR keeps them from the moment the QR is made.
+- Data: migration `2026_12_11_026_pos_sales_customer` (additive): nullable `customer_id` + index, and
+  `forgetCustomer`.
+- API:
+  - `POST /api/pos/customer`;
+  - `POST /api/pos/customer/verify` (`pos.customer`).
+  `/api/pos/sale` and `/api/pos/upi` now accept `customer` (token) and `buyer`.
+- UI:
+  - Register: "Add customer" (number → read the notice → code → optional first name) and "Business bill (GSTIN)".
+  - Bill: customer (masked), "Bill to (B2B)" block, privacy line.
+- Tests:
+  - `lib/db/pos-customer-contract.ts` (memory + MySQL): consent row, no second row for an existing customer,
+    token binding / expiry / forgery, counter code refused online, B2B checksum, customer listing, erasure unlink;
+  - an HTTP test.
+
+## 2026-12-01 — POS-M1d: UPI QR, void, reprint, store day, bank deposits (POS-PAY-02, POS-BILL-05/07, POS-RPT-01, POS-SHIFT-04)
+
+**Asked for:** "M1D". High tier: money (refunds / voids / deposits) and tax records.
+
+**Threat model.**
+- **A cashier "marks UPI as paid".** The register can't send a `upi_qr` tender (422). Only the server adds it, after
+  `fetchStatus` says "succeeded" for the exact QR amount.
+  - Paid but not billable (stock gone, shift closed) → refunded at once (idempotent reference), or queued as
+    `refund_due` for the owner.
+  - The same sale key gives the same QR and the same bill.
+- **A cashier voids a real sale and keeps the cash.**
+  - Voids are allowed only on the same register and the bill's still-open shift, within 60 minutes, with a reason.
+  - A store lead's PIN is needed (not the cashier's own) unless a lead is signed in.
+  - Card / UPI-on-machine bills need the machine void confirmed. UPI QR bills can't be voided (returns refund them).
+  - Stock back + drawer cash out + bill marked VOID happen in one transaction. The number stays in the series.
+  - Parallel voids → one wins (tested).
+- **Reprints used to reissue a bill.** Every reprint is recorded on the bill (who, when) and prints "DUPLICATE COPY".
+- **Deposits faked or edited.**
+  - Once per slip number per store (UNIQUE).
+  - Dates can't be in the future; whole rupees only; store leads only.
+  - Never edited — finance marks each one matched or disputed, once, audited (`pos.deposits`: owner + finance).
+- **Found while testing:** the counter allowed 20 of a size per bill but the price engine allows 5 (a 6–20 qty became
+  a 500). The bag now uses the same cap (`STORE_CONFIG.maxQtyPerSku`).
+
+**What changed.**
+- Services:
+  - `lib/pos/sale.ts`: `voidSale`, `reprintSale`, `shiftSales`, and a server-only `confirmed.upiQr` on `completeSale`.
+  - `lib/pos/upi.ts`: `startUpiQr` / `checkUpiQr` / `cancelUpiQr`.
+  - `lib/pos/deposits.ts`: `recordDeposit`, `reviewDeposit`, `storeDay`.
+- Gateway: optional `createQrPayment` (demo implements it; on Razorpay the register refuses UPI QR until it's wired).
+- Stock: new movement reason `void` ("Bill voided (back on the shelf)").
+- Data: migration `2026_12_10_025_pos_payments_deposits` (additive): `pos_payments` (UNIQUE gateway payment id) and
+  `pos_deposits` (UNIQUE store + slip). Memory / SQL / MongoDB stores.
+- API (register):
+  - `GET /api/pos/sales`;
+  - `POST /api/pos/sale/[id]` (reprint / void);
+  - `POST /api/pos/upi`, `POST /api/pos/upi/[id]` (check / cancel);
+  - `GET/POST /api/pos/deposit`.
+- API (admin): `GET /api/admin/pos/today`, `GET /api/admin/pos/deposits`, `POST /api/admin/pos/deposits/[id]`.
+  All writes are same-origin and rate-limited per register.
+- UI:
+  - Register: a "UPI QR" button in Pay (QR, waits for the bank, stop waiting) and "This shift's bills" (reprint, void
+    with reason / lead PIN / machine confirmation). Store leads also get "Bank deposits".
+  - Bill: "DUPLICATE COPY" and "VOID — CANCELLED BILL" marks.
+  - Admin → Stores → **Store today** (5 numbers + a to-do queue) and **Bank deposits** (matched / dispute).
+- Tests:
+  - `lib/db/pos-m1d-contract.ts` (memory + MySQL);
+  - `app/api/pos-api.test.ts` (the HTTP flow, a forged UPI tender refused, audit row for the deposit review);
+  - the bag-quantity unit test.
+
 ## 2026-12-01 — POS-M1c: selling, payments, GST bills (POS-SALE-01…03/08, POS-PAY-01/03/04/06/07, POS-BILL-01…03/07)
 
 **Asked for:** "M1c". High tier: money + tax records.

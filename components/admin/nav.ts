@@ -30,6 +30,7 @@ import {
   ArrowDataTransferHorizontalIcon,
   BarCode01Icon,
   CashierIcon,
+  BankIcon,
   Invoice01Icon,
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
@@ -66,7 +67,9 @@ const ALL: NavItem[] = [
   { label: "Transfers", icon: ArrowDataTransferHorizontalIcon, route: "/admin/transfers", permission: "inventory.read" },
   { label: "Registers & POS staff", icon: CashierIcon, route: "/admin/pos", permission: "pos.manage" },
   { label: "Shifts & cash", icon: Money03Icon, route: "/admin/shifts", permission: "reports.read" },
+  { label: "Store today", icon: Store01Icon, route: "/admin/store-today", permission: "reports.read" },
   { label: "Store bills", icon: Invoice01Icon, route: "/admin/store-bills", permission: "reports.read" },
+  { label: "Bank deposits", icon: BankIcon, route: "/admin/deposits", permission: "reports.read" },
   { type: "section", label: "People" },
   { label: "Customers", icon: UserGroupIcon, route: "/admin/customers", permission: "customers.read" },
   { label: "Privacy requests", icon: Shield01Icon, route: "/admin/privacy", permission: "privacy.read", badgeKey: "privacy" },

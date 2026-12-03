@@ -36,7 +36,8 @@ describe("POS-M1c sale rules", () => {
 
   it("bag: merges repeats; refuses bad shapes and quantities", () => {
     expect(parseBag([{ productId: "p1", size: "M", qty: 1 }, { productId: "p1", size: "M", qty: 2 }])).toEqual([{ productId: "p1", size: "M", qty: 3 }]);
-    expect(() => parseBag([{ productId: "p1", size: "M", qty: 15 }, { productId: "p1", size: "M", qty: 15 }])).toThrow(/1–20/);
+    expect(() => parseBag([{ productId: "p1", size: "M", qty: 3 }, { productId: "p1", size: "M", qty: 3 }])).toThrow(/At most 5/);
+    expect(() => parseBag([{ productId: "p1", size: "M", qty: 6 }])).toThrow(/1–5/);
     expect(() => parseBag([{ productId: "<script>", size: "M", qty: 1 }])).toThrow(SaleInputError);
     expect(() => parseBag("x")).toThrow(SaleInputError);
   });

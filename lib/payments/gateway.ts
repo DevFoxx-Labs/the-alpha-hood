@@ -34,6 +34,12 @@ export interface PaymentGateway {
    * more than was captured in total. Returns the gateway refund id.
    */
   refund(paymentId: string, amount: Paise, reference: string): Promise<{ refundId: string }>;
+  /**
+   * POS-PAY-02 store counter: a single-use UPI QR for an exact amount. The sale completes only when `fetchStatus`
+   * says "succeeded" for that amount — the cashier can never mark it paid. Absent = not available on this gateway
+   * (the register refuses UPI QR).
+   */
+  createQrPayment?(input: { reference: string; amount: Paise; expiresAt: Date }): Promise<{ paymentId: string; qr: string }>;
 }
 
 export const WEBHOOK_TOLERANCE_MS = 5 * 60_000;
@@ -107,6 +113,13 @@ export function createDemoGateway(secret = randomBytes(32).toString("hex")): Dem
       const refundId = `rfnd_${hex(12)}`;
       refunds.set(reference, refundId);
       return { refundId };
+    },
+    async createQrPayment({ reference, amount }) {
+      const paymentId = `pay_${hex(12)}`;
+      payments.set(paymentId, { orderNumber: reference, amount, method: "upi_qr", status: "pending", refunded: 0 });
+      // DEMO payload — not a real merchant VPA. A real gateway returns its own QR string.
+      const qr = `upi://pay?pa=demo-merchant@upi&pn=${encodeURIComponent("DEMO - do not pay")}&am=${(amount / 100).toFixed(2)}&tr=${paymentId}&cu=INR`;
+      return { paymentId, qr };
     },
     describe(paymentId) {
       if (!PAYMENT_ID_RE.test(paymentId)) return null;

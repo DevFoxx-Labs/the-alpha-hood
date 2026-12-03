@@ -52,6 +52,11 @@ export interface PricingInput {
   now?: Date;
   /** Overridable for tests. */
   rules?: { combos?: Combo[]; automatic?: AutomaticDiscount[]; looks?: Look[] };
+  /**
+   * Channel "pos" only (POS-SALE-05): manual discount per line (paise), applied after the coupon and before GST, so the
+   * tax is on what the customer really pays. The POS service computes and authorises it; never more than the line.
+   */
+  manualDiscounts?: Record<string, Paise>;
 }
 
 export interface PricedLine {
@@ -64,6 +69,8 @@ export interface PricedLine {
   lookDiscount: Paise;
   couponDiscount: Paise;
   prepaidDiscount: Paise;
+  /** Store counter: manual discount / price override (POS-SALE-05). 0 online. */
+  manualDiscount: Paise;
   /** What the customer pays for this line (tax inclusive). */
   net: Paise;
   gstRate: number;
@@ -82,6 +89,7 @@ export interface PriceBreakdown {
   lookDiscount: Paise;
   couponDiscount: Paise;
   prepaidDiscount: Paise;
+  manualDiscount: Paise;
   goodsTotal: Paise;
   shipping: Paise;
   expressFee: Paise;
@@ -109,6 +117,7 @@ export function priceCart(input: PricingInput): PriceBreakdown {
   const channel: SalesChannel = input.channel ?? "web";
   const pos = channel === "pos";
   if (pos && !input.storeState) throw new Error("A store sale needs the store's state");
+  if (input.manualDiscounts && !pos) throw new Error("Manual discounts exist only at a store counter");
   const automatic = forChannel(input.rules?.automatic ?? AUTOMATIC_DISCOUNTS, channel);
   const combos = forChannel(input.rules?.combos ?? COMBOS, channel);
   const looks = forChannel(input.rules?.looks ?? LOOKS, channel);
@@ -166,7 +175,17 @@ export function priceCart(input: PricingInput): PriceBreakdown {
     }
   }
 
-  const afterCoupon = afterCombo.map((l) => ({ ...l, value: l.value - (couponAlloc.get(l.lineId) ?? 0) }));
+  // 3b. Store counter: manual discount (authorised by the POS service), never below zero.
+  const manual = new Map<string, Paise>();
+  for (const [lineId, d] of Object.entries(input.manualDiscounts ?? {})) {
+    if (!Number.isSafeInteger(d) || d < 0) throw new Error("Invalid manual discount");
+    if (d > 0) manual.set(lineId, d);
+  }
+  const afterCoupon = afterCombo.map((l) => {
+    const value = l.value - (couponAlloc.get(l.lineId) ?? 0) - (manual.get(l.lineId) ?? 0);
+    if (value < 0) throw new Error("Manual discount is more than the line");
+    return { ...l, value };
+  });
   const goodsBeforePrepaid = afterCoupon.reduce((n, l) => n + l.value, 0);
 
   // 4. Prepaid offer.
@@ -205,6 +224,7 @@ export function priceCart(input: PricingInput): PriceBreakdown {
       lookDiscount: look.lineDiscounts.get(l.lineId) ?? 0,
       couponDiscount: couponAlloc.get(l.lineId) ?? 0,
       prepaidDiscount: prepaidAlloc.get(l.lineId) ?? 0,
+      manualDiscount: manual.get(l.lineId) ?? 0,
       net,
       gstRate: rate,
       gst: tax,
@@ -219,7 +239,7 @@ export function priceCart(input: PricingInput): PriceBreakdown {
   const shipping = pos || !hasItems || goodsBeforePrepaid >= STORE_CONFIG.freeShippingThreshold ? 0 : SHIPPING_FEE;
   const expressFee = !pos && hasItems && input.speed === "express" && input.expressFee ? input.expressFee : 0;
   const codFee = !pos && hasItems && payment === "cod" ? COD_FEE : 0;
-  const sum = (k: keyof Pick<PricedLine, "automaticDiscount" | "comboDiscount" | "lookDiscount" | "couponDiscount">) => lines.reduce((n, l) => n + l[k], 0);
+  const sum = (k: keyof Pick<PricedLine, "automaticDiscount" | "comboDiscount" | "lookDiscount" | "couponDiscount" | "manualDiscount">) => lines.reduce((n, l) => n + l[k], 0);
 
   const breakdown: PriceBreakdown = {
     lines,
@@ -232,6 +252,7 @@ export function priceCart(input: PricingInput): PriceBreakdown {
     lookDiscount: sum("lookDiscount"),
     couponDiscount: sum("couponDiscount"),
     prepaidDiscount,
+    manualDiscount: sum("manualDiscount"),
     goodsTotal,
     shipping,
     expressFee,
@@ -246,6 +267,6 @@ export function priceCart(input: PricingInput): PriceBreakdown {
     freeShippingRemaining: pos ? 0 : hasItems ? Math.max(0, STORE_CONFIG.freeShippingThreshold - goodsBeforePrepaid) : STORE_CONFIG.freeShippingThreshold,
   };
   breakdown.savings =
-    breakdown.saleDiscount + breakdown.automaticDiscount + breakdown.comboDiscount + breakdown.lookDiscount + breakdown.couponDiscount + breakdown.prepaidDiscount;
+    breakdown.saleDiscount + breakdown.automaticDiscount + breakdown.comboDiscount + breakdown.lookDiscount + breakdown.couponDiscount + breakdown.prepaidDiscount + breakdown.manualDiscount;
   return breakdown;
 }

@@ -472,4 +472,32 @@ export const MONGO_MIGRATIONS: MongoMigration[] = [
       if (await db.listCollections({ name: "pos_sales" }, { nameOnly: true }).hasNext()) await db.collection("pos_sales").drop();
     },
   },
+  {
+    name: "2026_12_10_025_pos_payments_deposits",
+    async up(db) {
+      await ensureCollection(db, "pos_payments");
+      await db.collection("pos_payments").createIndexes([
+        { key: { paymentId: 1 }, name: "pos_payments_payment_uq", unique: true },
+        { key: { deviceId: 1, key: 1 }, name: "pos_payments_key_idx" },
+        { key: { storeCode: 1, status: 1 }, name: "pos_payments_store_idx" },
+      ]);
+      await ensureCollection(db, "pos_deposits");
+      await db.collection("pos_deposits").createIndexes([
+        { key: { storeCode: 1, slipNo: 1 }, name: "pos_deposits_slip_uq", unique: true },
+        { key: { storeCode: 1, businessDate: 1 }, name: "pos_deposits_store_idx" },
+      ]);
+    },
+    async down(db) {
+      for (const n of ["pos_deposits", "pos_payments"]) if (await db.listCollections({ name: n }, { nameOnly: true }).hasNext()) await db.collection(n).drop();
+    },
+  },
+  {
+    name: "2026_12_11_026_pos_sales_customer",
+    async up(db) {
+      await db.collection("pos_sales").createIndex({ "customer.id": 1 }, { name: "pos_sales_customer_idx", sparse: true });
+    },
+    async down(db) {
+      if (await db.listCollections({ name: "pos_sales" }, { nameOnly: true }).hasNext()) await db.collection("pos_sales").dropIndex("pos_sales_customer_idx").catch(() => undefined);
+    },
+  },
 ];

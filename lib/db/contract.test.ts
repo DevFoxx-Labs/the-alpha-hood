@@ -294,6 +294,14 @@ import "./pos-auth-contract";
 import "./pos-shift-contract";
 // ── POS-M1c: selling & bills ──────────────────────────────────────────────────────────────────────
 import "./pos-sale-contract";
+// ── POS-M1d: void, reprint, UPI QR, deposits ──────────────────────────────────────────────────────
+import "./pos-m1d-contract";
+// ── POS-M2a: customers at the counter ─────────────────────────────────────────────────────────────
+import "./pos-customer-contract";
+// ── POS-M2b: coupons, manual discounts, salesperson ───────────────────────────────────────────────
+import "./pos-promo-contract";
+// ── POS-M2c: Hood Coins, store credit, gift cards at the counter ──────────────────────────────────
+import "./pos-wallet-contract";
 
 // ── Guard: database code must never reach the browser bundle ─────────────────────────────────────
 import { existsSync as fileExists, readFileSync as readSource, readdirSync, statSync } from "node:fs";

@@ -1,3 +1,6 @@
+import { STORE_CONFIG } from "@/lib/config/store";
+import type { AppliedAdjustment } from "./discounts";
+
 /**
  * POS-M1c selling (POS.md POS-SALE-01…03/08, POS-PAY-01/03/04/06/07, POS-BILL-01…03/07). Pure — shared by the server
  * and the register screen. Money is integer paise; every amount the bill uses is computed on the server.
@@ -11,6 +14,8 @@ export interface BagLineInput {
   productId: string;
   size: string;
   qty: number;
+  /** POS-SALE-07: who sold it (commission). Absent = the signed-in person. Checked on the server. */
+  salespersonId?: string;
 }
 
 /** A priced line on a bill (snapshot: the bill never changes when the catalogue does). */
@@ -26,6 +31,11 @@ export interface SaleLine {
   unitPrice: number;
   /** Every discount on the line (sale price below MRP is shown separately as "MRP savings"). */
   discount: number;
+  /** POS-SALE-05: the part of `discount` given by hand at the counter (manual discount / price override). */
+  manualDiscount?: number;
+  /** POS-SALE-07 */
+  salespersonId?: string;
+  salespersonName?: string;
   /** What the customer pays for the line, tax inclusive. */
   net: number;
   gstRate: number;
@@ -50,14 +60,39 @@ export interface SaleTotals {
   payable: number;
 }
 
-export type TenderType = "cash" | "card" | "upi_edc";
-export const TENDER_LABEL: Record<TenderType, string> = { cash: "Cash", card: "Card (machine)", upi_edc: "UPI (machine)" };
+export type TenderType = "cash" | "card" | "upi_edc" | "upi_qr" | "coins" | "store_credit" | "gift_card";
+export const TENDER_LABEL: Record<TenderType, string> = { cash: "Cash", card: "Card (machine)", upi_edc: "UPI (machine)", upi_qr: "UPI QR", coins: "Hood Coins", store_credit: "Store credit", gift_card: "Gift card" };
+/** POS-PAY-05 wallet tenders: paid from our own ledgers (payment instruments, not discounts — GST stays on the full bill). */
+export const WALLET_TENDERS = ["coins", "store_credit", "gift_card"] as const;
 
 /** Stored tenders. Card: only the last 4 digits and the terminal's references — never the full card number. */
 export type Tender =
   | { type: "cash"; amount: number; tendered: number; change: number }
   | { type: "card"; amount: number; rrn: string; approval: string; last4: string }
-  | { type: "upi_edc"; amount: number; rrn: string };
+  | { type: "upi_edc"; amount: number; rrn: string }
+  /** POS-PAY-02: confirmed by the payment gateway (never by the cashier). */
+  | { type: "upi_qr"; amount: number; paymentId: string }
+  /** POS-PAY-05: 1 coin = ₹1 (amount = coins × 100). */
+  | { type: "coins"; amount: number; coins: number }
+  | { type: "store_credit"; amount: number }
+  /** The card's one-way hash (never the code) + its last 4 for the bill. */
+  | { type: "gift_card"; amount: number; hash: string; last4: string };
+
+/** POS-BILL-07: a voided bill keeps its number in the series ("cancelled"); stock and drawer cash were reversed. */
+export interface SaleVoid {
+  by: string;
+  byName: string;
+  approverId: string | null;
+  reason: string;
+  at: string;
+}
+
+/** POS-BILL-05: every reprint ("DUPLICATE COPY") is recorded. */
+export interface SaleReprint {
+  by: string;
+  byName: string;
+  at: string;
+}
 
 export interface SaleSeller {
   legalName: string;
@@ -67,6 +102,8 @@ export interface SaleSeller {
   gstin: string;
   phone: string;
   grievance: string | null;
+  /** POS-CUS-06: the Privacy Notice link printed on the bill. */
+  privacyUrl?: string;
 }
 
 export interface PosSale {
@@ -82,13 +119,39 @@ export interface PosSale {
   key: string;
   businessDate: string;
   createdAt: string;
-  status: "completed";
+  status: "completed" | "voided";
   seller: SaleSeller;
   placeOfSupply: string;
   lines: SaleLine[];
   totals: SaleTotals;
   tenders: Tender[];
+  void?: SaleVoid | null;
+  reprints?: SaleReprint[];
+  /** POS-CUS-01: the customer who proved their number at the counter (first name + masked number only). */
+  customer?: SaleCustomer | null;
+  /** POS-CUS-05: B2B bill — buyer's GSTIN, legal name, address, state. */
+  buyer?: SaleBuyer | null;
+  /** POS-SALE-04: the coupon applied (server-checked). */
+  coupon?: { code: string; discount: number } | null;
+  /** POS-SALE-05: manual discounts / overrides, who gave them and who approved. */
+  manual?: { total: number; shareBp: number; items: AppliedAdjustment[]; byId: string; approverId: string | null; approverName: string | null } | null;
 }
+
+export interface SaleCustomer {
+  id: string;
+  firstName: string | null;
+  maskedPhone: string;
+}
+
+export interface SaleBuyer {
+  gstin: string;
+  legalName: string;
+  address: string;
+  state: string;
+}
+
+/** A bill can be voided within this time, on the same open shift (before the customer leaves). */
+export const VOID_WINDOW_MS = 60 * 60_000;
 
 export class SaleInputError extends Error {
   constructor(message: string) {
@@ -98,6 +161,8 @@ export class SaleInputError extends Error {
 }
 
 export const BAG_MAX_LINES = 50;
+/** Per product + size on one bill: the same cap as the online bag (one price engine, `STORE_CONFIG.maxQtyPerSku`). */
+export const BAG_MAX_QTY = STORE_CONFIG.maxQtyPerSku;
 export const SALE_KEY_RE = /^[A-Za-z0-9-]{16,64}$/;
 export const SALE_ID_RE = /^sale_[a-f0-9]{20}$/;
 
@@ -119,18 +184,28 @@ export function parseBag(raw: unknown): BagLineInput[] {
     const productId = typeof o.productId === "string" ? o.productId : "";
     const size = typeof o.size === "string" ? o.size : "";
     const qty = o.qty;
+    const salespersonId = o.salespersonId === undefined || o.salespersonId === null ? undefined : typeof o.salespersonId === "string" && /^[A-Za-z0-9_-]{4,64}$/.test(o.salespersonId) ? o.salespersonId : null;
+    if (salespersonId === null) throw new SaleInputError("Unknown salesperson.");
     if (!PRODUCT_ID_RE.test(productId) || !SIZE_RE.test(size)) throw new SaleInputError("A bag line is not a product + size.");
-    if (typeof qty !== "number" || !Number.isInteger(qty) || qty < 1 || qty > 20) throw new SaleInputError("Quantity: 1–20.");
+    if (typeof qty !== "number" || !Number.isInteger(qty) || qty < 1 || qty > BAG_MAX_QTY) throw new SaleInputError(`Quantity: 1–${BAG_MAX_QTY}.`);
     const k = `${productId}::${size}`;
     const prev = merged.get(k);
-    merged.set(k, { productId, size, qty: (prev?.qty ?? 0) + qty });
+    merged.set(k, { productId, size, qty: (prev?.qty ?? 0) + qty, ...((prev?.salespersonId ?? salespersonId) ? { salespersonId: prev?.salespersonId ?? salespersonId } : {}) });
   }
-  for (const l of merged.values()) if (l.qty > 20) throw new SaleInputError("Quantity: 1–20.");
+  for (const l of merged.values()) if (l.qty > BAG_MAX_QTY) throw new SaleInputError(`At most ${BAG_MAX_QTY} of one size per bill.`);
   return [...merged.values()];
 }
 
 /** Tenders as the register sends them (amounts in paise). */
-export type TenderInput = { type: "cash"; tendered: number } | { type: "card"; amount: number; rrn: string; approval: string; last4: string } | { type: "upi_edc"; amount: number; rrn: string };
+export type TenderInput =
+  | { type: "cash"; tendered: number }
+  | { type: "card"; amount: number; rrn: string; approval: string; last4: string }
+  | { type: "upi_edc"; amount: number; rrn: string }
+  /** Never from the register: added by the server once the gateway confirms the payment. */
+  | { type: "upi_qr"; amount: number; paymentId: string }
+  | { type: "coins"; coins: number }
+  | { type: "store_credit"; amount: number }
+  | { type: "gift_card"; code: string; amount: number };
 
 const RRN_RE = /^\d{12}$/;
 const APPROVAL_RE = /^[A-Z0-9]{6}$/;
@@ -156,10 +231,22 @@ export function parseTenders(raw: unknown): TenderInput[] {
       if (!money(o.amount)) throw new SaleInputError("UPI amount: more than ₹0.");
       if (!RRN_RE.test(s("rrn"))) throw new SaleInputError("UPI: the 12-digit RRN / UTR from the machine slip.");
       out.push({ type: "upi_edc", amount: o.amount as number, rrn: s("rrn") });
-    } else throw new SaleInputError("Payment: cash, card or UPI on the machine.");
+    } else if (o.type === "coins") {
+      if (typeof o.coins !== "number" || !Number.isSafeInteger(o.coins) || o.coins < 1 || o.coins > 1_000_000) throw new SaleInputError("Hood Coins: a whole number.");
+      out.push({ type: "coins", coins: o.coins });
+    } else if (o.type === "store_credit") {
+      if (!money(o.amount)) throw new SaleInputError("Store credit: more than ₹0.");
+      out.push({ type: "store_credit", amount: o.amount as number });
+    } else if (o.type === "gift_card") {
+      const code = typeof o.code === "string" ? o.code.toUpperCase().replace(/[\s-]/g, "") : "";
+      if (!/^[A-HJ-NP-Z2-9]{16}$/.test(code)) throw new SaleInputError("That gift card code isn't valid.");
+      if (!money(o.amount)) throw new SaleInputError("Gift card amount: more than ₹0.");
+      out.push({ type: "gift_card", code, amount: o.amount as number });
+    } else throw new SaleInputError("Payment: cash, card, UPI, Hood Coins, store credit or a gift card.");
   }
+  for (const t of ["coins", "store_credit", "gift_card"] as const) if (out.filter((x) => x.type === t).length > 1) throw new SaleInputError("One payment of each kind per bill.");
   if (out.filter((t) => t.type === "cash").length > 1) throw new SaleInputError("One cash payment per bill.");
-  const rrns = out.flatMap((t) => (t.type === "cash" ? [] : [t.rrn]));
+  const rrns = out.flatMap((t) => (t.type === "card" || t.type === "upi_edc" ? [t.rrn] : []));
   if (new Set(rrns).size !== rrns.length) throw new SaleInputError("The same machine slip was added twice.");
   return out;
 }
@@ -174,10 +261,12 @@ export function settle(total: number, tenders: TenderInput[]): { roundOff: numbe
   const payable = cash ? Math.round(total / 100) * 100 : total;
   const roundOff = payable - total;
   const others = tenders.filter((t) => t.type !== "cash") as Exclude<TenderInput, { type: "cash" }>[];
-  const nonCash = others.reduce((n, t) => n + t.amount, 0);
+  const amountOf = (t: Exclude<TenderInput, { type: "cash" }>) => (t.type === "coins" ? t.coins * 100 : t.amount);
+  const nonCash = others.reduce((n, t) => n + amountOf(t), 0);
   if (nonCash > payable) throw new SaleInputError("Card / UPI is more than the bill. Card payments can't give change.");
   const cashDue = payable - nonCash;
-  const out: Tender[] = others.map((t) => ({ ...t }));
+  if (cash && others.some((t) => t.type === "upi_qr")) throw new SaleInputError("UPI QR can't be combined with cash on one bill.");
+  const out: Tender[] = others.map((t): Tender => (t.type === "coins" ? { type: "coins", coins: t.coins, amount: t.coins * 100 } : t.type === "gift_card" ? { type: "gift_card", amount: t.amount, hash: "", last4: "" } : { ...t }));
   if (cash) {
     if (cashDue === 0) throw new SaleInputError("Card / UPI already cover the bill — remove the cash payment.");
     if (cash.tendered < cashDue) throw new SaleInputError("Not enough cash for the rest of the bill.");

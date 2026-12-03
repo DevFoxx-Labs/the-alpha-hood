@@ -1,4 +1,5 @@
 import { resolveSubmissions } from "@/lib/submissions/store";
+import { resolveSales } from "@/lib/pos/sale-store";
 import { resolveSocialIdentities } from "@/lib/auth/social-identities";
 import { resolveCredentials } from "@/lib/auth/passwords";
 import { resolveOutbox } from "@/lib/notify/outbox";
@@ -165,12 +166,24 @@ export async function exportData(customerId: string) {
       refunds: o.refunds.map((r) => ({ amount: r.amount, to: r.to, status: r.status, createdAt: r.createdAt })),
     })),
     returns: returns.map(publicReturn),
+    // POS-M2a: bills from our stores where you gave your number (no payment card details are stored).
+    storeBills: (await resolveSales().list({ customerId, limit: 1000 })).map((b) => ({
+      number: b.number,
+      store: b.seller.storeName,
+      createdAt: b.createdAt,
+      status: b.status,
+      items: b.lines.map((l) => ({ title: l.title, size: l.size, quantity: l.qty, paid: l.net })),
+      total: b.totals.payable,
+      paidBy: b.tenders.map((t) => t.type),
+      businessBuyer: b.buyer ? { gstin: b.buyer.gstin, legalName: b.buyer.legalName } : null,
+    })),
     storeCredit: { balance: await credit.balance(customerId), history: await credit.history(customerId) },
     consents: (await getPreferences(customerId)).history,
     sharedWith: [
       "Payment partner (payments and refunds)",
       "Courier partners (delivery address and phone for delivery and pickups)",
       "SMS / email providers (order updates; offers only if you opted in)",
+      "Our stores' card / UPI machine provider (only the payment, never your number)",
     ],
   };
 }
@@ -217,6 +230,7 @@ export async function deleteAccount(customerId: string, ctx: RequestContext, now
     );
   }
   await deps.customers.erase(customerId, now);
+  await resolveSales().forgetCustomer(customerId); // store bills stay as tax records, without the link to you
   await resolveLoyalty().erase(customerId);
   await resolveAlerts().erase(customerId);
   await resolveUgc().erase(customerId);

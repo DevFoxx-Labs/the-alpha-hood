@@ -194,8 +194,43 @@
   field for it yet (add with POS-M2 store-only offers).
 
 ## POS — M1a registers & sign-in (2026-12-01)
-- 🟠 **POS-M1 is mostly built.** M1a (sign-in), M1b (shifts and cash) and M1c (selling, cash / card / UPI-on-machine,
-  GST bills) are done. M1d is still to come: UPI QR, void, reprint, dashboard.
+- 🟢 **POS-M1 is built** (M1a–M1d): sign-in, shifts and cash, selling and GST bills, UPI QR, void, reprint, store day,
+  bank deposits.
+- 🟡 POS customers (M2a):
+  - The customer can't grant optional purposes at the counter, by design — there's no customer display or
+    e-receipt link yet (POS-CUS-03 / POS-BILL-04), so they do it in their account.
+  - There's no account UI for store bills yet: the API and the data export have them.
+  - There's no Alpha Club QR scan to attach; the code is the only way.
+  - The B2B buyer GSTIN is only format- and checksum-checked, not looked up (P1).
+  - The register's notice text is read out by the cashier. A printed counter sign with the same text (POS-CUS-06)
+    is an owner task.
+- 🟡 POS discounts (M2b):
+  - **The limits are proposals** (cashier 0%, store lead 10%), and "above 10% = owner" has no counter path. Owner to
+    confirm (POS.md §13 Q7).
+  - The reasons list is fixed in code.
+  - There's no exceptions report or alert threshold yet (POS-RPT-04) — hand discounts show in Store today only.
+  - Coupons use the demo coupon list (online and store share it). There are no store-only offers in the admin yet.
+  - Gift card sale and Alpha Club join at the counter (POS-SALE-11) and spending coins / credit / gift cards
+    (POS-PAY-05) are M2c.
+- 🟡 POS wallet (M2c):
+  - Gift card sale at the counter and Alpha Club join at the counter aren't built (CA / consent decisions, see
+    owner TODO).
+  - Store bills don't count towards the Alpha Club tier yet (tier = online spend).
+  - Wallet tenders can't be combined with UPI QR.
+  - A void returns wallet value straight away; a refund after the shift (a return) is M3.
+- 🟠 **UPI QR works only with the demo gateway.** Razorpay's QR API isn't wired yet (`createQrPayment` is absent, so
+  the register refuses UPI QR). Use the card / UPI machine.
+- 🟠 **UPI QR is confirmed by polling only** (every 3 s while the QR is on screen). There's no webhook, and "Stop
+  waiting" doesn't close the QR at the gateway, so a payment made after that isn't picked up automatically. When the
+  real gateway is wired: close the QR on cancel, add the signed webhook, and add a daily settlement check.
+- 🟡 "Paid but not billed" UPI payments that couldn't be refunded automatically show as `refund_due` in Store today.
+  Someone has to refund them in the gateway dashboard.
+- 🟡 Void:
+  - the window is fixed at 60 minutes, with no setting;
+  - there's no exceptions report (POS-RPT-04) and no owner alert for voids;
+  - card / UPI-on-machine voids rely on the cashier confirming that the machine void was done.
+- 🟡 Bank deposits: no slip photo. Deposits vs Z cash are compared by eye (Store today shows "cash taken by shifts").
+- 🟡 Store today: transfers waiting to be received aren't in the queue yet; it reads up to 1,000 bills per day.
 - 🟠 **Store GSTIN / state, EDC provider, hardware, store return policy are unanswered** (POS.md §13). M1c refuses
   to bill for a store without a GSTIN.
 - 🟡 Admins can unlock / reset PINs. "Store lead unlocks at the register" (POS-AUTH-02) comes with approvals in M2.
@@ -220,7 +255,7 @@
   - The receipt prints with the browser's print dialog. Printer setup is still to come (owner to name the printer).
   - The admin bills list shows the latest 500 rows per filter, with no paging or GST export (POS-RPT-05).
   - Bill prefixes come from the store code (2 letters + 2 digits). Two stores that would clash are refused.
-- 🔴 `/security-review` for the POS-M1a + M1b + M1c work (High tier: auth + cash) is not done yet. Run it before the store goes
+- 🔴 `/security-review` for the POS-M1a–M1d work (High tier: auth + cash) is not done yet. Run it before the store goes
   live.
 - 🟡 POS PostgreSQL / MongoDB paths are covered by the contract tests but weren't run locally.
 

@@ -3,7 +3,7 @@ import { BackendUnavailableError, devSingleton, type Env, mockDataAllowed } from
 import { formatDocumentNumber, seriesCounter } from "@/lib/orders/document-series";
 import { resolveStockLedger, type StockLedger } from "@/lib/stock/ledger";
 import type { StockMove } from "@/lib/stock/types";
-import type { PosSale } from "./sale-types";
+import type { PosSale, SaleReprint, SaleVoid } from "./sale-types";
 import { resolveShifts, type ShiftStore } from "./shift-store";
 
 /**
@@ -20,11 +20,27 @@ export interface CompleteSaleInput {
   shift: { id: string; cashIn: number; amount: number };
 }
 
+/** POS-BILL-07 void: one transaction — bill still "completed" + its shift still open → stock back, drawer down. */
+export interface VoidSaleInput {
+  saleId: string;
+  shiftId: string;
+  entry: SaleVoid;
+  /** Cash that leaves the drawer again, and the bill amount. */
+  cashOut: number;
+  amount: number;
+}
+
 export interface SaleStore {
   complete(input: CompleteSaleInput): Promise<{ sale: PosSale; replay: boolean }>;
+  /** Throws SaleNotVoidableError when the bill is no longer "completed", SaleShiftClosedError when the shift closed. */
+  void(input: VoidSaleInput): Promise<PosSale>;
+  /** Appends a reprint record (the bill itself never changes). */
+  reprint(id: string, entry: SaleReprint): Promise<PosSale | null>;
   get(id: string): Promise<PosSale | null>;
   byKey(deviceId: string, key: string): Promise<PosSale | null>;
-  list(q: { storeCode?: string; shiftId?: string; from?: string; to?: string; limit?: number }): Promise<PosSale[]>;
+  list(q: { storeCode?: string; shiftId?: string; customerId?: string; from?: string; to?: string; limit?: number }): Promise<PosSale[]>;
+  /** DPDP erasure: removes the customer link from their bills (the tax record itself stays). Returns how many. */
+  forgetCustomer(customerId: string): Promise<number>;
 }
 
 export class SaleShiftClosedError extends Error {
@@ -34,9 +50,18 @@ export class SaleShiftClosedError extends Error {
   }
 }
 
+export class SaleNotVoidableError extends Error {
+  constructor() {
+    super("The bill is already voided");
+    this.name = "SaleNotVoidableError";
+  }
+}
+
 export const saleBatchRef = (saleId: string) => `pos-sale:${saleId}`;
 export const saleMoves = (s: Pick<PosSale, "storeCode" | "lines">): StockMove[] => s.lines.map((l) => ({ locationCode: s.storeCode, productId: l.productId, size: l.size, delta: -l.qty, reason: "sale" }));
 export const saleMoveNote = (s: Pick<PosSale, "id">) => `POS sale ${s.id}`;
+export const voidBatchRef = (saleId: string) => `pos-void:${saleId}`;
+export const voidMoves = (s: Pick<PosSale, "storeCode" | "lines">): StockMove[] => s.lines.map((l) => ({ locationCode: s.storeCode, productId: l.productId, size: l.size, delta: l.qty, reason: "void" }));
 
 export function createMemorySaleStore(ledger: StockLedger, shifts: ShiftStore): SaleStore {
   const rows = new Map<string, PosSale>();
@@ -70,11 +95,45 @@ export function createMemorySaleStore(ledger: StockLedger, shifts: ShiftStore): 
         rows.set(sale.id, structuredClone(sale));
         return { sale, replay: false };
       }),
+    void: (input) =>
+      serial(async () => {
+        const s = rows.get(input.saleId);
+        if (!s || s.status !== "completed") throw new SaleNotVoidableError();
+        const shift = await shifts.get(input.shiftId);
+        if (!shift || shift.status !== "open" || s.shiftId !== shift.id) throw new SaleShiftClosedError();
+        await ledger.apply(voidBatchRef(s.id), voidMoves(s), { actor: input.entry.by, note: `POS void ${s.number}` }, new Date(input.entry.at));
+        for (let i = 0; i < 10; i++) {
+          const cur = await shifts.get(input.shiftId);
+          if (!cur) break;
+          if (await shifts.update(cur.id, cur, { ...cur, cashSales: cur.cashSales - input.cashOut, sales: cur.sales - input.amount, version: cur.version + 1 })) break;
+        }
+        const next: PosSale = { ...s, status: "voided", void: input.entry };
+        rows.set(s.id, structuredClone(next));
+        return copy(next)!;
+      }),
+    reprint: (id, entry) =>
+      serial(async () => {
+        const s = rows.get(id);
+        if (!s) return null;
+        const next: PosSale = { ...s, reprints: [...(s.reprints ?? []), entry] };
+        rows.set(id, structuredClone(next));
+        return copy(next);
+      }),
+    forgetCustomer: (customerId) =>
+      serial(async () => {
+        let n = 0;
+        for (const [id, s] of rows) {
+          if (s.customer?.id !== customerId) continue;
+          rows.set(id, { ...s, customer: null });
+          n++;
+        }
+        return n;
+      }),
     get: async (id) => copy(rows.get(id) ?? null),
     byKey: async (d, k) => copy(await byKey(d, k)),
     list: async (q) =>
       [...rows.values()]
-        .filter((s) => (!q.storeCode || s.storeCode === q.storeCode) && (!q.shiftId || s.shiftId === q.shiftId) && (!q.from || s.businessDate >= q.from) && (!q.to || s.businessDate <= q.to))
+        .filter((s) => (!q.storeCode || s.storeCode === q.storeCode) && (!q.shiftId || s.shiftId === q.shiftId) && (!q.customerId || s.customer?.id === q.customerId) && (!q.from || s.businessDate >= q.from) && (!q.to || s.businessDate <= q.to))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .slice(0, Math.min(q.limit ?? 200, 1000))
         .map((s) => copy(s)!),
@@ -88,5 +147,5 @@ export function resolveSales(env: Env = process.env): SaleStore {
   const fail = async (): Promise<never> => {
     throw new BackendUnavailableError("POS sales");
   };
-  return { complete: fail, get: fail, byKey: fail, list: fail };
+  return { complete: fail, void: fail, reprint: fail, get: fail, byKey: fail, list: fail, forgetCustomer: fail };
 }

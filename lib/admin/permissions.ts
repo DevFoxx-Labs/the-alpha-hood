@@ -36,6 +36,7 @@ export const PERMISSIONS = [
   "catalog.labels", // CODE-30: print barcode labels (capped per job / day, audited, locks the SKUs)
   "orders.pack_override", // CODE-41: pack without a full scan when scanning is required — with a reason, audited
   "pos.manage", // POS-M1a: registers (enrol / revoke) and POS staff (create, stores, unlock, PIN reset) — audited
+  "pos.deposits", // POS-M1d: reconcile / dispute store bank deposits (finance, owner) — audited
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -53,7 +54,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   support: ["dashboard", "orders.read", "orders.write", "returns.read", "refunds.issue", "customers.read", "privacy.read", "privacy.write", "feedback.manage"],
   warehouse: ["dashboard", "orders.read", "orders.ship", "returns.read", "returns.qc", "inventory.read", "inventory.write", "locations.read", "catalog.labels"],
   marketing: ["dashboard", "catalog.read", "promotions.read", "reports.read", "ugc.moderate", "subscribers.read", "feedback.manage"],
-  finance: ["dashboard", "orders.read", "returns.read", "refunds.issue", "customers.read", "reports.read", "giftcards.issue", "locations.read"],
+  finance: ["dashboard", "orders.read", "returns.read", "refunds.issue", "customers.read", "reports.read", "giftcards.issue", "locations.read", "pos.deposits"],
 };
 
 /** Money limits per action (paise). Above the limit the action needs an owner or finance. */

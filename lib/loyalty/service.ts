@@ -99,8 +99,12 @@ export function sumCoins(entries: CoinEntry[], now = new Date()) {
     let need = -n.coins;
     const at = Date.parse(n.createdAt);
     const target = n.reference.startsWith("earn-reverse:") ? `earn:${n.reference.split(":")[1]}` : n.reference.startsWith("referral-reverse:") ? `referral:${n.reference.split(":")[1]}` : null;
+    // A spend ("redeemed") can only use coins that already existed and were available at that moment — never coins
+    // still pending in a return window (otherwise a spend made before an earn would eat the earn later).
+    // Reversals, forfeits and adjustments may take any lot, pending ones included.
+    const spend = n.kind === "redeemed";
     const order = [...lots]
-      .filter((l) => l.left > 0 && l.expiresAt > at)
+      .filter((l) => l.left > 0 && l.expiresAt > at && (!spend || (l.availableAt <= at && Date.parse(l.createdAt) <= at)))
       .sort((a, b) => Number(b.ref === target) - Number(a.ref === target) || a.expiresAt - b.expiresAt || a.availableAt - b.availableAt);
     for (const l of order) {
       if (need === 0) break;

@@ -7,8 +7,8 @@ import type { Notice } from "../types";
  */
 export const PRIVACY_NOTICE: Notice = {
   slug: "privacy",
-  version: "2026-12-04",
-  lastUpdated: "2026-12-04",
+  version: "2026-12-11",
+  lastUpdated: "2026-12-11",
   text: {
     en: {
       title: "Privacy Notice",
@@ -48,6 +48,7 @@ export const PRIVACY_NOTICE: Notice = {
                 ["Product reviews you write (rating, title, text, fit, size bought) and up to 3 photos you add", "Shown on the product page after a check, with your first name and last initial and a “Verified buyer” badge. Photos stay private (only you and our moderators see them) until the review is approved; location and camera details are removed when you upload. We may post a public reply under your review and email you when it is published, not published (with the reason) or replied to. You can edit or delete a review any time — its public copy and photos come off the page straight away", "Your consent when you submit a review"],
                 ["Messages you send us (Help & feedback) and our replies", "Answer your question (our team replies in your account and emails you that a reply is waiting) and improve the store", "Our legitimate use: answering you"],
                 ["Order details: items, sizes, amounts, coupons, payment status and payment reference", "Fulfil orders, issue GST invoices, handle cancellations, returns and refunds", "Your consent; and keeping records required by tax and consumer law"],
+                ["In our stores: your mobile number (you read out a code we send to it), first name, what you bought and how you paid (for cards only the last 4 digits and the machine's reference). For a business (B2B) bill: the business's GSTIN, legal name and address", "Make your GST bill, keep it in your account so you can return or exchange without the paper bill, and give Hood Coins later if you are an Alpha Club member. Store staff see only your first name and a masked number. We never ask you to agree to offers at the counter — you choose those yourself in your account", "Your consent when you read out the code (we show you this notice first); and keeping records required by tax law"],
                 ["Order, return and delivery history; address quality signals", "Prevent fraud and Cash on Delivery misuse (for example, limiting COD for repeated refused deliveries)", "Your consent when you check out; preventing fraud"],
                 ["Return and exchange requests, including photos you upload", "Assess and complete returns and exchanges", "Your consent when you raise the request"],
                 ["UPI ID you give for a cash-on-delivery refund", "Send that refund to you", "Your consent when you choose a UPI refund"],
@@ -85,6 +86,7 @@ export const PRIVACY_NOTICE: Notice = {
               rows: [
                 ["E-commerce platform and hosting", "Run the store, your account, cart and orders", "To be confirmed before launch"],
                 ["Payment gateway", "Take payments and refunds (UPI, cards, netbanking, wallets). We send only the order number and amount; you enter payment details on the gateway's own page", "Razorpay Software Private Limited, India (when online payment is switched on)"],
+                ["Card / UPI machine provider at our stores", "Take card and UPI payments at the counter. The machine gets only the amount — never your mobile number or name", "To be confirmed before the store opens"],
                 ["Courier and logistics partners", "Deliver orders, pick up returns, show tracking. When you check a pincode on a product page or at checkout, only that pincode (with our pickup pincode and a parcel weight) is sent to check delivery — never your name, phone or address", "Shiprocket (legal entity to be confirmed), once switched on; the couriers it assigns"],
                 ["SMS, email and WhatsApp providers", "OTPs and order updates; offers only if you opted in", "To be confirmed before launch"],
                 ["Error monitoring", "Find and fix technical faults: the error text, the page path and the release. No payment data, cookies, IP addresses or phone numbers", "Sentry (used once switched on)"],
@@ -129,6 +131,7 @@ export const PRIVACY_NOTICE: Notice = {
               rows: [
                 ["Account profile and saved addresses", "While your account is active. Deleted within 30 days of you deleting your account, except the records below. If an account is unused for 3 years we will tell you 48 hours before deleting it."],
                 ["Orders, invoices and payment references", "As long as tax and accounting law requires (GST records: at least 72 months from the due date of the annual return for that year)."],
+                ["Store bills (including a business buyer's GSTIN, name and address)", "As long as tax law requires (GST records: at least 72 months). If you delete your account, the bills stay as tax records but are no longer linked to you."],
                 ["Return/exchange photos", "Until the return is closed, then up to 180 days for disputes."],
                 ["UPI ID for a COD refund", "Until the refund is paid, then up to 180 days for disputes."],
                 ["Store credit", "While your account is active; unused credit ends when you delete your account."],
@@ -295,6 +298,7 @@ export const PRIVACY_NOTICE: Notice = {
                 ["आपके लिखे प्रोडक्ट रिव्यू (रेटिंग, शीर्षक, टेक्स्ट, फ़िट, खरीदा गया साइज़) और आपकी जोड़ी गई अधिकतम 3 फ़ोटो", "जाँच के बाद प्रोडक्ट पेज पर, आपके पहले नाम और उपनाम के पहले अक्षर और “Verified buyer” के साथ दिखाए जाते हैं। रिव्यू स्वीकृत होने तक फ़ोटो निजी रहती हैं (केवल आप और हमारे मॉडरेटर देख सकते हैं); अपलोड करते समय लोकेशन और कैमरे की जानकारी हटा दी जाती है। हम आपके रिव्यू के नीचे सार्वजनिक जवाब दे सकते हैं और रिव्यू प्रकाशित होने, प्रकाशित न होने (कारण सहित) या जवाब मिलने पर आपको ईमेल करते हैं। आप रिव्यू कभी भी बदल या हटा सकते हैं — उसकी सार्वजनिक कॉपी और फ़ोटो तुरंत पेज से हट जाती हैं", "रिव्यू भेजते समय आपकी सहमति"],
                 ["आपके भेजे संदेश (मदद और फ़ीडबैक) और हमारे जवाब", "आपके सवाल का जवाब देना (हमारी टीम आपके खाते में जवाब देती है और ईमेल से बताती है कि जवाब आ गया है) और स्टोर बेहतर बनाना", "हमारा वैध उपयोग: आपको जवाब देना"],
                 ["ऑर्डर का विवरण: सामान, साइज़, राशि, कूपन, भुगतान की स्थिति और भुगतान संदर्भ", "ऑर्डर पूरा करना, GST चालान देना, रद्दीकरण, रिटर्न और रिफ़ंड", "आपकी सहमति; और कर व उपभोक्ता कानून के तहत आवश्यक रिकॉर्ड"],
+                ["हमारे स्टोर में: आपका मोबाइल नंबर (आप उस पर भेजा गया कोड बताते हैं), पहला नाम, आपने क्या ख़रीदा और कैसे भुगतान किया (कार्ड के केवल आख़िरी 4 अंक और मशीन का संदर्भ)। व्यवसाय (B2B) बिल के लिए: व्यवसाय का GSTIN, कानूनी नाम और पता", "आपका GST बिल बनाना, उसे आपके खाते में रखना ताकि आप काग़ज़ी बिल के बिना भी रिटर्न या एक्सचेंज कर सकें, और Alpha Club सदस्य हों तो बाद में Hood Coins देना। स्टोर स्टाफ़ केवल आपका पहला नाम और छिपा हुआ नंबर देखता है। काउंटर पर हम कभी ऑफ़र के लिए सहमति नहीं माँगते — वह आप ख़ुद अपने खाते में चुनते हैं", "कोड बताने पर आपकी सहमति (पहले हम यह सूचना दिखाते हैं); और कर कानून के तहत आवश्यक रिकॉर्ड"],
                 ["ऑर्डर, रिटर्न और डिलीवरी का इतिहास; पते की गुणवत्ता के संकेत", "धोखाधड़ी और कैश ऑन डिलीवरी के दुरुपयोग को रोकना", "चेकआउट के समय आपकी सहमति; धोखाधड़ी की रोकथाम"],
                 ["रिटर्न/एक्सचेंज अनुरोध, आपके द्वारा अपलोड की गई तस्वीरों सहित", "रिटर्न और एक्सचेंज की जाँच और उन्हें पूरा करना", "अनुरोध करते समय आपकी सहमति"],
                 ["कैश ऑन डिलीवरी रिफ़ंड के लिए आपके द्वारा दी गई UPI ID", "वह रिफ़ंड आपको भेजना", "UPI रिफ़ंड चुनते समय आपकी सहमति"],
@@ -332,6 +336,7 @@ export const PRIVACY_NOTICE: Notice = {
               rows: [
                 ["ई-कॉमर्स प्लेटफ़ॉर्म और होस्टिंग", "स्टोर, आपका खाता, कार्ट और ऑर्डर चलाना", "लॉन्च से पहले तय किया जाएगा"],
                 ["पेमेंट गेटवे", "भुगतान और रिफ़ंड (UPI, कार्ड, नेटबैंकिंग, वॉलेट)। हम केवल ऑर्डर नंबर और राशि भेजते हैं; भुगतान विवरण आप गेटवे के अपने पेज पर भरते हैं", "Razorpay Software Private Limited, भारत (ऑनलाइन भुगतान चालू होने पर)"],
+                ["हमारे स्टोर की कार्ड / UPI मशीन प्रदाता", "काउंटर पर कार्ड और UPI भुगतान लेना। मशीन को केवल राशि मिलती है — आपका मोबाइल नंबर या नाम कभी नहीं", "स्टोर खुलने से पहले तय होगा"],
                 ["कूरियर और लॉजिस्टिक्स साझेदार", "ऑर्डर पहुँचाना, रिटर्न उठाना, ट्रैकिंग दिखाना। जब आप प्रोडक्ट पेज या चेकआउट पर पिनकोड जाँचते हैं, तो डिलीवरी जाँचने के लिए केवल वह पिनकोड (हमारे पिकअप पिनकोड और पार्सल वज़न के साथ) भेजा जाता है — आपका नाम, फ़ोन या पता कभी नहीं", "Shiprocket (कानूनी नाम की पुष्टि बाकी), चालू होने पर; और जिन कूरियर को वह सौंपता है"],
                 ["SMS, ईमेल और WhatsApp प्रदाता", "OTP और ऑर्डर अपडेट; ऑफ़र केवल तब जब आपने सहमति दी हो", "लॉन्च से पहले तय किया जाएगा"],
                 ["एरर मॉनिटरिंग", "तकनीकी खराबियाँ ढूँढना और ठीक करना: एरर का टेक्स्ट, पेज का पाथ और रिलीज़। भुगतान डेटा, कुकीज़, IP पता या फ़ोन नंबर नहीं", "Sentry (चालू होने पर उपयोग)"],
@@ -376,6 +381,7 @@ export const PRIVACY_NOTICE: Notice = {
               rows: [
                 ["खाता प्रोफ़ाइल और सहेजे गए पते", "जब तक आपका खाता सक्रिय है। खाता हटाने के 30 दिनों के भीतर हटा दिया जाता है, नीचे दिए गए रिकॉर्ड को छोड़कर। यदि कोई खाता 3 वर्ष तक उपयोग नहीं होता, तो हटाने से 48 घंटे पहले हम आपको सूचित करेंगे।"],
                 ["ऑर्डर, चालान और भुगतान संदर्भ", "जब तक कर और लेखा कानून के अनुसार आवश्यक हो (GST रिकॉर्ड: उस वर्ष के वार्षिक रिटर्न की नियत तिथि से कम से कम 72 महीने)।"],
+                ["स्टोर बिल (व्यवसायी ख़रीदार का GSTIN, नाम और पता सहित)", "जब तक कर कानून आवश्यक बताए (GST रिकॉर्ड: कम से कम 72 महीने)। खाता हटाने पर बिल कर रिकॉर्ड के रूप में रहते हैं, पर आपसे जुड़े नहीं रहते।"],
                 ["रिटर्न/एक्सचेंज की तस्वीरें", "रिटर्न बंद होने तक, फिर विवादों के लिए अधिकतम 180 दिन।"],
                 ["COD रिफ़ंड के लिए UPI ID", "रिफ़ंड का भुगतान होने तक, फिर विवादों के लिए अधिकतम 180 दिन।"],
                 ["स्टोर क्रेडिट", "जब तक आपका खाता सक्रिय है; खाता हटाने पर बचा हुआ क्रेडिट समाप्त हो जाता है।"],

@@ -13,6 +13,16 @@ import { commerce } from "@/lib/commerce";
 import { resolveStockLedger } from "@/lib/stock/ledger";
 import type { SaleDeps } from "./sale";
 import { resolveSales } from "./sale-store";
+import { resolveLoyalty } from "@/lib/loyalty/store";
+import { resolveCredit } from "@/lib/wallet/store-credit";
+import { resolveGiftCards } from "@/lib/giftcards/store";
+import { resolveOrders } from "@/lib/orders/store";
+import { resolveCustomers } from "@/lib/customers/store";
+import { resolveLedger } from "@/lib/consent/ledger";
+import type { CustomerDeps } from "./customers";
+import { resolveGateway } from "@/lib/payments/gateway";
+import { resolveDeposits, resolvePayments } from "./records-store";
+import type { UpiDeps } from "./upi";
 
 /**
  * POS-M1a HTTP helpers. Two httpOnly, SameSite=Strict cookies:
@@ -28,7 +38,13 @@ export const posDeps = (): PosAuthDeps => ({ store: resolvePosStore(), locations
 /** POS-M1b: auth deps + the shift store. */
 export const shiftDeps = (): ShiftDeps => ({ ...posDeps(), shifts: resolveShifts() });
 /** POS-M1c: shift deps + sales, the catalogue and store stock. */
-export const saleDeps = (): SaleDeps => ({ ...shiftDeps(), sales: resolveSales(), commerce, stock: resolveStockLedger() });
+export const walletDeps = () => ({ loyalty: resolveLoyalty(), credit: resolveCredit(), giftCards: resolveGiftCards(), orders: resolveOrders() });
+export const saleDeps = (): SaleDeps => ({ ...shiftDeps(), sales: resolveSales(), commerce, stock: resolveStockLedger(), customers: resolveCustomers(), wallet: walletDeps() });
+/** POS-M1d: sale deps + UPI QR payments and the gateway. */
+export const upiDeps = (): UpiDeps => ({ ...saleDeps(), payments: resolvePayments(), gateway: resolveGateway() });
+export const depositDeps = () => ({ deposits: resolveDeposits(), pos: posDeps() });
+/** POS-M2a: counter customers (attach by OTP, consent ledger) + the auth deps for the guard. */
+export const customerDeps = (): CustomerDeps & { pos: PosAuthDeps } => ({ customers: resolveCustomers(), ledger: resolveLedger(), pos: posDeps() });
 export const deviceCookie = (request: Request): string | null => readCookie(request.headers.get("cookie"), POS_DEVICE_COOKIE) ?? null;
 export const sessionCookie = (request: Request): string | null => readCookie(request.headers.get("cookie"), POS_SESSION_COOKIE) ?? null;
 

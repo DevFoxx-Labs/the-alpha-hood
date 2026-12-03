@@ -1,28 +1,43 @@
 "use client";
 
-import { Cancel01Icon, CreditCardIcon, Delete02Icon, MinusSignIcon, PlusSignIcon, PrinterIcon, Search01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, CreditCardIcon, Delete02Icon, MinusSignIcon, PlusSignIcon, PrinterIcon, QrCodeIcon, Search01Icon } from "@hugeicons/core-free-icons";
+import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { scanFeedback, useBarcodeScanner } from "@/components/admin/scan/use-barcode-scanner";
 import { AButton, AIcon, AInput, FormDialog } from "@/components/admin/ui";
 import { formatINR } from "@/lib/format";
-import { type PosSale, type SaleLine, type SaleTotals, TENDER_LABEL, type TenderType } from "@/lib/pos/sale-types";
+import { BAG_MAX_QTY, type PosSale, type SaleLine, type SaleTotals, TENDER_LABEL, type TenderType } from "@/lib/pos/sale-types";
 import { api } from "./api";
+import { BillsPanel } from "./bills-panel";
+import { NO_WALLET, type WalletChoice, WalletTenders, walletTenders, walletTotal } from "./wallet-tenders";
+import { type AdjustmentDraft, DiscountPanel } from "./discount-panel";
+import { type Attached, type Buyer, CustomerPanel } from "./customer-panel";
 import { Receipt } from "./receipt";
+import { type Approver, ApproverFields } from "./shift-panel";
 
 /**
  * POS-M1c selling on the register: scan a tag → line in the bag → the server prices it (the screen never computes a
  * price) → Pay (cash / card or UPI on the machine / split) → bill → print. A sale key is made per bag, so a retried
  * "Complete" after a network drop returns the same bill instead of a second one.
+ * POS-M1d: UPI QR (the bill is made only when the payment gateway confirms — the screen only waits), and this shift's
+ * bills with reprint ("DUPLICATE COPY") and void.
  */
-type BagItem = { productId: string; size: string; qty: number };
-type Priced = { lines: SaleLine[]; totals: Omit<SaleTotals, "roundOff" | "payable">; stock: { productId: string; size: string; here: number }[] };
+type UpiState = { id: string; amount: number; qr: string | null; status: string; note: string; expiresAt: string };
+type BagItem = { productId: string; size: string; qty: number; salespersonId?: string };
+type Priced = {
+  lines: SaleLine[];
+  totals: Omit<SaleTotals, "roundOff" | "payable">;
+  stock: { productId: string; size: string; here: number }[];
+  coupon: { code: string; ok: boolean; discount: number; reason?: string } | null;
+  manual: { total: number; shareBp: number; needsApproval: boolean; overCounterLimit: boolean } | null;
+};
 type Lookup = { kind: "unit"; productId: string; size: string; title: string; here: number } | { kind: "colour"; title: string } | { kind: "retired" | "unknown"; code: string | null };
-type MachineTender = { id: number; type: Exclude<TenderType, "cash">; amount: string; rrn: string; approval: string; last4: string };
+type MachineTender = { id: number; type: Exclude<TenderType, "cash" | "upi_qr">; amount: string; rrn: string; approval: string; last4: string };
 
 const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`);
 const rupeesToPaise = (v: string) => (/^\d{1,7}(\.\d{1,2})?$/.test(v.trim()) ? Math.round(Number(v.trim()) * 100) : 0);
 
-export function SellPanel({ canPay, onSessionEnd }: { canPay: boolean; onSessionEnd: () => void }) {
+export function SellPanel({ canPay, isLead, leads, team, meId, onSessionEnd }: { canPay: boolean; isLead: boolean; leads: Approver[]; team: Approver[]; meId: string; onSessionEnd: () => void }) {
   const [bag, setBag] = useState<BagItem[]>([]);
   const [priced, setPriced] = useState<Priced | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +47,19 @@ export function SellPanel({ canPay, onSessionEnd }: { canPay: boolean; onSession
   const [machine, setMachine] = useState<MachineTender[]>([]);
   const [busy, setBusy] = useState(false);
   const [sale, setSale] = useState<PosSale | null>(null);
-  const key = useRef<string>(newKey());
+  const [duplicate, setDuplicate] = useState(false);
+  const [upi, setUpi] = useState<UpiState | null>(null);
+  const [billsTick, setBillsTick] = useState(0);
+  const [customer, setCustomer] = useState<Attached | null>(null);
+  const [buyer, setBuyer] = useState<Buyer | null>(null);
+  const [coupon, setCoupon] = useState("");
+  const [adjustments, setAdjustments] = useState<AdjustmentDraft[]>([]);
+  const [wallet, setWallet] = useState<WalletChoice>(NO_WALLET);
+  const [lead, setLead] = useState("");
+  const [leadPin, setLeadPin] = useState("");
+  // One sale key per bag (a retried "complete" returns the same bill; the customer's spend code is bound to it).
+  const [saleKey, setSaleKey] = useState<string>(newKey);
+  const key = useRef<string>(saleKey);
   const seq = useRef(0);
 
   const fail = useCallback(
@@ -51,7 +78,7 @@ export function SellPanel({ canPay, onSessionEnd }: { canPay: boolean; onSession
       return () => clearTimeout(id);
     }
     const id = setTimeout(async () => {
-      const r = await api<{ bag: Priced }>("/api/pos/bag", "POST", { lines: bag });
+      const r = await api<{ bag: Priced }>("/api/pos/bag", "POST", { lines: bag, ...(coupon ? { coupon } : {}), ...(adjustments.length ? { adjustments } : {}), ...(customer ? { customer: customer.token } : {}) });
       if (n !== seq.current) return;
       if (r.ok) {
         setPriced(r.data.bag);
@@ -59,7 +86,7 @@ export function SellPanel({ canPay, onSessionEnd }: { canPay: boolean; onSession
       } else fail(r);
     }, 120);
     return () => clearTimeout(id);
-  }, [bag, fail]);
+  }, [bag, coupon, adjustments, customer, fail]);
 
   const add = useCallback(
     async (raw: string) => {
@@ -81,36 +108,96 @@ export function SellPanel({ canPay, onSessionEnd }: { canPay: boolean; onSession
       setBag((b) => {
         const i = b.findIndex((l) => l.productId === x.productId && l.size === x.size);
         if (i < 0) return [...b, { productId: x.productId, size: x.size, qty: 1 }];
-        return b.map((l, j) => (j === i ? { ...l, qty: Math.min(20, l.qty + 1) } : l));
+        return b.map((l, j) => (j === i ? { ...l, qty: Math.min(BAG_MAX_QTY, l.qty + 1) } : l));
       });
     },
     [fail],
   );
   useBarcodeScanner((c) => void add(c), !paying);
 
-  const setQty = (i: number, qty: number) => setBag((b) => (qty <= 0 ? b.filter((_, j) => j !== i) : b.map((l, j) => (j === i ? { ...l, qty: Math.min(20, qty) } : l))));
+  const setQty = (i: number, qty: number) => setBag((b) => (qty <= 0 ? b.filter((_, j) => j !== i) : b.map((l, j) => (j === i ? { ...l, qty: Math.min(BAG_MAX_QTY, qty) } : l))));
   const total = priced?.totals.total ?? 0;
-  const machineTotal = machine.reduce((n, m) => n + rupeesToPaise(m.amount), 0);
+  const machineTotal = machine.reduce((n, m) => n + rupeesToPaise(m.amount), 0) + walletTotal(wallet);
   // Display only (the server rounds and checks): cash bills round to the rupee.
   const cashDue = Math.max(0, (cash || machine.length === 0 ? Math.round(total / 100) * 100 : total) - machineTotal);
   const cashIn = rupeesToPaise(cash);
 
-  async function complete() {
-    setBusy(true);
-    const tenders = [
-      ...machine.map((m) => (m.type === "card" ? { type: "card", amount: rupeesToPaise(m.amount), rrn: m.rrn, approval: m.approval, last4: m.last4 } : { type: "upi_edc", amount: rupeesToPaise(m.amount), rrn: m.rrn })),
-      ...(cash ? [{ type: "cash", tendered: cashIn }] : []),
-    ];
-    const r = await api<{ sale: PosSale }>("/api/pos/sale", "POST", { key: key.current, lines: bag, tenders });
-    setBusy(false);
-    if (!r.ok) return fail(r);
-    setSale(r.data.sale);
+  const parties = () => ({
+    ...(customer ? { customer: customer.token } : {}),
+    ...(buyer ? { buyer } : {}),
+    ...(coupon ? { coupon } : {}),
+    ...(adjustments.length ? { adjustments } : {}),
+    ...(priced?.manual?.needsApproval && lead ? { approver: { staffId: lead, pin: leadPin } } : {}),
+    ...(wallet.spendToken ? { spendToken: wallet.spendToken } : {}),
+  });
+
+  function finished(s: PosSale) {
+    setSale(s);
+    setDuplicate(false);
     setPaying(false);
+    setUpi(null);
     setBag([]);
     setCash("");
     setMachine([]);
     setError(null);
-    key.current = newKey();
+    setCustomer(null);
+    setBuyer(null);
+    setCoupon("");
+    setAdjustments([]);
+    setWallet(NO_WALLET);
+    setLead("");
+    setLeadPin("");
+    setBillsTick((t) => t + 1);
+    const next = newKey();
+    key.current = next;
+    setSaleKey(next);
+  }
+
+  const machineTenders = () => machine.map((m) => (m.type === "card" ? { type: "card", amount: rupeesToPaise(m.amount), rrn: m.rrn, approval: m.approval, last4: m.last4 } : { type: "upi_edc", amount: rupeesToPaise(m.amount), rrn: m.rrn }));
+
+  async function startUpi() {
+    setBusy(true);
+    const r = await api<{ payment: UpiState }>("/api/pos/upi", "POST", { key: key.current, lines: bag, tenders: machineTenders(), ...parties() });
+    setBusy(false);
+    if (!r.ok) return fail(r);
+    setError(null);
+    setUpi(r.data.payment);
+  }
+
+  // POS-PAY-02: ask the server every 3 s while the QR is up; the server asks the gateway.
+  const upiId = upi?.status === "pending" ? upi.id : null;
+  useEffect(() => {
+    if (!upiId) return;
+    let stop = false;
+    const tick = async () => {
+      const r = await api<{ payment: UpiState; sale: PosSale | null }>(`/api/pos/upi/${upiId}`, "POST", { action: "check" });
+      if (stop) return;
+      if (!r.ok) return fail(r);
+      if (r.data.sale && r.data.payment.status === "completed") return finished(r.data.sale);
+      setUpi(r.data.payment);
+    };
+    const id = setInterval(() => void tick(), 3000);
+    return () => {
+      stop = true;
+      clearInterval(id);
+    };
+  }, [upiId, fail]);
+
+  async function cancelUpi() {
+    if (!upi) return;
+    const r = await api<{ payment: UpiState; sale: PosSale | null }>(`/api/pos/upi/${upi.id}`, "POST", { action: "cancel" });
+    if (!r.ok) return fail(r);
+    if (r.data.sale && r.data.payment.status === "completed") return finished(r.data.sale);
+    setUpi(null);
+  }
+
+  async function complete() {
+    setBusy(true);
+    const tenders = [...machineTenders(), ...walletTenders(wallet), ...(cash ? [{ type: "cash", tendered: cashIn }] : [])];
+    const r = await api<{ sale: PosSale }>("/api/pos/sale", "POST", { key: key.current, lines: bag, tenders, ...parties() });
+    setBusy(false);
+    if (!r.ok) return fail(r);
+    finished(r.data.sale);
   }
 
   const quick = [...new Set([Math.ceil(cashDue / 100) * 100, Math.ceil(cashDue / 10_000) * 10_000, Math.ceil(cashDue / 50_000) * 50_000, Math.ceil(cashDue / 200_000) * 200_000])].filter((v) => v > 0).slice(0, 4);
@@ -140,8 +227,8 @@ export function SellPanel({ canPay, onSessionEnd }: { canPay: boolean; onSession
         <section className="space-y-3" aria-label="Last bill">
           <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
             <p className="text-sm">
-              Bill <b className="font-mono">{sale.number}</b> done.
-              {sale.tenders.find((t) => t.type === "cash" && t.change > 0) ? (
+              Bill <b className="font-mono">{sale.number}</b> {sale.status === "voided" ? "voided." : duplicate ? "— duplicate copy." : "done."}
+              {!duplicate && sale.status === "completed" && sale.tenders.find((t) => t.type === "cash" && t.change > 0) ? (
                 <>
                   {" "}
                   Give change: <b className="text-lg">{formatINR((sale.tenders.find((t) => t.type === "cash") as { change: number }).change)}</b>
@@ -152,13 +239,13 @@ export function SellPanel({ canPay, onSessionEnd }: { canPay: boolean; onSession
               <AButton variant="outline" onClick={() => window.print()}>
                 <AIcon icon={PrinterIcon} /> Print bill
               </AButton>
-              <AButton variant="ghost" onClick={() => setSale(null)} aria-label="Close the bill">
+              <AButton variant="ghost" onClick={() => (setSale(null), setDuplicate(false))} aria-label="Close the bill">
                 <AIcon icon={Cancel01Icon} />
               </AButton>
             </div>
           </div>
           <div className="rounded-xl border border-border bg-white p-2 print:border-0 print:p-0">
-            <Receipt sale={sale} />
+            <Receipt sale={sale} duplicate={duplicate} />
           </div>
         </section>
       ) : null}
@@ -178,7 +265,22 @@ export function SellPanel({ canPay, onSessionEnd }: { canPay: boolean; onSession
                     <p className="text-xs text-muted-foreground">
                       {p?.colour} · Size {l.size}
                       {here !== undefined && here < l.qty ? <span className="ml-1 font-semibold text-red-600">· only {here} here</span> : null}
+                      {p?.manualDiscount ? <span className="ml-1 text-red-600">· −{formatINR(p.manualDiscount)} by hand</span> : null}
                     </p>
+                    {team.length > 1 ? (
+                      <select
+                        className="mt-1 h-8 rounded-md border border-input bg-background px-2 text-xs"
+                        aria-label={`Sold by (${p?.title ?? "item"})`}
+                        value={l.salespersonId ?? meId}
+                        onChange={(e) => setBag((b) => b.map((x, j) => (j === i ? { ...x, salespersonId: e.target.value === meId ? undefined : e.target.value } : x)))}
+                      >
+                        {team.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            Sold by {t.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : null}
                   </div>
                   <div className="flex items-center gap-1">
                     <AButton variant="outline" size="sm" onClick={() => setQty(i, l.qty - 1)} aria-label={`One less ${p?.title ?? ""}`}>
@@ -200,6 +302,21 @@ export function SellPanel({ canPay, onSessionEnd }: { canPay: boolean; onSession
             })}
           </ul>
         )}
+        {bag.length > 0 ? (
+          <div className="space-y-3 border-t border-border p-4">
+            <CustomerPanel customer={customer} buyer={buyer} onCustomer={setCustomer} onBuyer={setBuyer} onSessionEnd={onSessionEnd} />
+            <DiscountPanel
+              items={bag.map((l) => ({ productId: l.productId, size: l.size, title: priced?.lines.find((x) => x.productId === l.productId && x.size === l.size)?.title ?? l.productId }))}
+              coupon={coupon}
+              couponInfo={priced?.coupon ?? null}
+              adjustments={adjustments}
+              manualTotal={priced?.manual?.total ?? 0}
+              onCoupon={setCoupon}
+              onAdjustments={setAdjustments}
+            />
+            {priced?.manual?.overCounterLimit ? <p className="text-sm text-destructive">This discount is above what anyone at the counter can approve — lower it.</p> : null}
+          </div>
+        ) : null}
         {priced ? (
           <div className="space-y-2 border-t border-border p-4">
             <div className="flex items-baseline justify-between text-sm">
@@ -231,6 +348,14 @@ export function SellPanel({ canPay, onSessionEnd }: { canPay: boolean; onSession
       </section>
 
       <FormDialog open={paying} onOpenChange={setPaying} title={`Payment · ${formatINR(total)}`} description="Card / UPI: take the payment on the machine first, then type the slip details." submitLabel={busy ? "Completing…" : "Complete sale"} onSubmit={() => void complete()}>
+        <WalletTenders
+          customerToken={customer?.token ?? null}
+          saleKey={saleKey}
+          quoteBody={{ lines: bag, ...(coupon ? { coupon } : {}), ...(adjustments.length ? { adjustments } : {}) }}
+          value={wallet}
+          onChange={setWallet}
+          onSessionEnd={onSessionEnd}
+        />
         {machine.map((m, i) => (
           <fieldset key={m.id} className="space-y-2 rounded-lg border border-border p-3">
             <legend className="flex items-center gap-2 px-1 text-sm font-medium">
@@ -260,6 +385,11 @@ export function SellPanel({ canPay, onSessionEnd }: { canPay: boolean; onSession
             ))}
           </div>
         ) : null}
+        {!cash && walletTotal(wallet) === 0 ? (
+          <AButton type="button" variant="outline" className="w-full" loading={busy} onClick={() => void startUpi()}>
+            <AIcon icon={QrCodeIcon} /> UPI QR for {formatINR(Math.max(0, total - machineTotal))}
+          </AButton>
+        ) : null}
         <div className="space-y-2">
           <label className="block space-y-1 text-sm">
             <span className="font-medium">Cash received (₹){cashDue > 0 ? ` · due ${formatINR(cashDue)}` : ""}</span>
@@ -280,12 +410,48 @@ export function SellPanel({ canPay, onSessionEnd }: { canPay: boolean; onSession
             </p>
           ) : null}
         </div>
+        {priced?.manual?.needsApproval ? (
+          <div className="space-y-2 rounded-lg border border-border p-3">
+            <p className="text-sm font-medium">Discount above your limit — a store lead approves it</p>
+            <ApproverFields leads={leads} id={lead} pin={leadPin} onId={setLead} onPin={setLeadPin} />
+          </div>
+        ) : null}
         {error ? (
           <p className="text-sm text-destructive" role="alert">
             {error}
           </p>
         ) : null}
       </FormDialog>
+
+      <FormDialog open={upi !== null} onOpenChange={(o) => (o ? null : void cancelUpi())} title={`UPI · ${formatINR(upi?.amount ?? 0)}`} description="Ask the customer to scan with any UPI app. The bill is made as soon as the bank confirms." submitLabel="Stop waiting" onSubmit={() => void cancelUpi()}>
+        {upi?.status === "pending" && upi.qr ? (
+          <div className="flex flex-col items-center gap-2">
+            <div className="bg-white p-3">
+              <QRCodeSVG value={upi.qr} size={220} level="M" marginSize={2} title={`UPI QR for ${formatINR(upi.amount)}`} />
+            </div>
+            <p className="text-sm text-muted-foreground" role="status">
+              Waiting for the payment… (expires {new Date(upi.expiresAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })})
+            </p>
+          </div>
+        ) : upi ? (
+          <p className="text-sm" role="alert">
+            {upi.note || "This QR is no longer valid."} Close and try again.
+          </p>
+        ) : null}
+      </FormDialog>
+
+      {canPay ? (
+        <BillsPanel
+          refresh={billsTick}
+          isLead={isLead}
+          leads={leads}
+          onShow={(s, dup) => {
+            setSale(s);
+            setDuplicate(dup);
+          }}
+          onSessionEnd={onSessionEnd}
+        />
+      ) : null}
     </div>
   );
 }

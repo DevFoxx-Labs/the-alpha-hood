@@ -49,6 +49,8 @@ import type { ShiftStore } from "@/lib/pos/shift-store";
 import { createMongoShiftStore, createSqlShiftStore } from "./stores/shifts";
 import type { SaleStore } from "@/lib/pos/sale-store";
 import { createMongoSaleStore, createSqlSaleStore } from "./stores/sales";
+import type { DepositStore, PaymentStore } from "@/lib/pos/records-store";
+import { createMongoDepositStore, createMongoPaymentStore, createSqlDepositStore, createSqlPaymentStore } from "./stores/pos-records";
 import { createMongoAudit, createMongoRateCounters, createMongoStaffStore, createSqlAudit, createSqlRateCounters, createSqlStaffStore } from "./stores/admin";
 import {
   createMongoAlertStore,
@@ -154,6 +156,9 @@ export interface DbStores {
   shifts: ShiftStore;
   /** POS-M1c: counter bills. */
   sales: SaleStore;
+  /** POS-M1d: UPI QR payments and bank deposits. */
+  posPayments: PaymentStore;
+  deposits: DepositStore;
   maintenance: Maintenance;
   /** COMMERCE_PROVIDER=own: catalogue, bag and stock all on this database (built once, cached). */
   own(): OwnCommerce;
@@ -237,6 +242,8 @@ export function createDbStores(cfg: DbConfig): DbStores {
       pos: createMongoPosStore(conn),
       shifts: createMongoShiftStore(conn),
       sales: createMongoSaleStore(conn),
+      posPayments: createMongoPaymentStore(conn),
+      deposits: createMongoDepositStore(conn),
       maintenance: createMongoMaintenance(conn),
       ...catalogParts(createMongoCatalogStore(conn, p), createMongoReviewStore(conn), (catalog) => ({ repo: createMongoCartRepo(conn), inventory: createMongoInventory(conn, p, catalog) })),
     };
@@ -280,6 +287,8 @@ export function createDbStores(cfg: DbConfig): DbStores {
     pos: createSqlPosStore(db),
     shifts: createSqlShiftStore(db),
     sales: createSqlSaleStore(db),
+    posPayments: createSqlPaymentStore(db),
+    deposits: createSqlDepositStore(db),
     maintenance: createSqlMaintenance(db),
     ...catalogParts(createSqlCatalogStore(db, p), createSqlReviewStore(db), (catalog) => ({ repo: createSqlCartRepo(db), inventory: createSqlInventory(db, p, catalog) })),
   };

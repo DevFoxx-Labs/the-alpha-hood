@@ -1108,6 +1108,63 @@ export function sqlMigrations(d: Driver): Record<string, Migration> {
         await db.schema.dropTable("pos_sales").ifExists().execute();
       },
     },
+
+    "2026_12_10_025_pos_payments_deposits": {
+      async up(db: AnyDb) {
+        // POS-M1d (POS-PAY-02 UPI QR, POS-SHIFT-04 bank deposits). New tables only.
+        await db.schema
+          .createTable("pos_payments")
+          .ifNotExists()
+          .addColumn("id", "varchar(40)", (col) => col.primaryKey())
+          .addColumn("device_id", "varchar(40)", (col) => col.notNull())
+          .addColumn("store_code", "varchar(8)", (col) => col.notNull())
+          .addColumn("idem_key", "varchar(64)", (col) => col.notNull())
+          .addColumn("payment_id", "varchar(64)", (col) => col.notNull())
+          .addColumn("status", "varchar(16)", (col) => col.notNull())
+          .addColumn("created_at", c.ts, (col) => col.notNull())
+          .addColumn("version", "integer", (col) => col.notNull())
+          .addColumn("doc", "text", (col) => col.notNull())
+          .modifyEnd(mysqlTable(d))
+          .execute();
+        await createIndex(db, d, "pos_payments_payment_uq", "pos_payments", ["payment_id"], true);
+        await createIndex(db, d, "pos_payments_key_idx", "pos_payments", ["device_id", "idem_key"]);
+        await createIndex(db, d, "pos_payments_store_idx", "pos_payments", ["store_code", "status"]);
+        await db.schema
+          .createTable("pos_deposits")
+          .ifNotExists()
+          .addColumn("id", "varchar(40)", (col) => col.primaryKey())
+          .addColumn("store_code", "varchar(8)", (col) => col.notNull())
+          .addColumn("slip_no", "varchar(40)", (col) => col.notNull())
+          .addColumn("business_date", "varchar(10)", (col) => col.notNull())
+          .addColumn("status", "varchar(12)", (col) => col.notNull())
+          .addColumn("amount", "bigint", (col) => col.notNull())
+          .addColumn("recorded_at", c.ts, (col) => col.notNull())
+          .addColumn("version", "integer", (col) => col.notNull())
+          .addColumn("doc", "text", (col) => col.notNull())
+          .addCheckConstraint("pos_deposits_amount_ck", sql`amount > 0`)
+          .modifyEnd(mysqlTable(d))
+          .execute();
+        await createIndex(db, d, "pos_deposits_slip_uq", "pos_deposits", ["store_code", "slip_no"], true);
+        await createIndex(db, d, "pos_deposits_store_idx", "pos_deposits", ["store_code", "business_date"]);
+      },
+      async down(db: AnyDb) {
+        for (const t of ["pos_deposits", "pos_payments"]) await db.schema.dropTable(t).ifExists().execute();
+      },
+    },
+
+    "2026_12_11_026_pos_sales_customer": {
+      async up(db: AnyDb) {
+        // POS-M2a: which customer a counter bill belongs to (account "store bills", data export, erasure). Nullable.
+        if (!(await hasColumn(db, d, "pos_sales", "customer_id"))) await db.schema.alterTable("pos_sales").addColumn("customer_id", "varchar(64)").execute();
+        await createIndex(db, d, "pos_sales_customer_idx", "pos_sales", ["customer_id"]);
+      },
+      async down(db: AnyDb) {
+        if (await hasColumn(db, d, "pos_sales", "customer_id")) {
+          await sql`DROP INDEX pos_sales_customer_idx ${sql.raw(d === "postgres" ? "" : "ON pos_sales")}`.execute(db);
+          await db.schema.alterTable("pos_sales").dropColumn("customer_id").execute();
+        }
+      },
+    },
   };
 }
 

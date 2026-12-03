@@ -2,6 +2,37 @@
 
 Items only the owner can do. Never ticked off without the owner's confirmation.
 
+## 2026-12-03 (after POS-M2c: coins, credit and gift cards at the counter)
+- [ ] Ask the CA: selling gift cards at the counter — when GST applies (at sale or at use) and what receipt the
+      buyer gets. Until then gift cards are only issued from Admin → Gift cards.
+- [ ] Confirm the Hood Coin rules for stores: the same as online (1 coin = ₹1, at most 20% of the items, earn 5 / 7 /
+      10% by tier, usable after 30 days).
+- [ ] The customer-approval SMS for spending uses the OTP DLT template. Check that the wording fits ("code to approve
+      a payment") with the SMS provider.
+
+## 2026-12-01 (after POS-M2b: discounts at the counter)
+- [ ] Confirm the hand-discount limits: cashier 0% (always needs a store lead), store lead up to 10%, nothing above
+      that at the counter. Also confirm the reasons list: damaged, display / last piece, price match, regular
+      customer, our mistake, bulk order.
+- [ ] Decide which coupons run in the store as well as online. Today every demo coupon runs on both.
+
+## 2026-12-01 (after POS-M2a: customers at the counter)
+- [ ] Have the lawyer check the updated Privacy Notice (version 2026-12-11, English + Hindi): the store-purchase rows,
+      the card / UPI machine provider, and store bills retention.
+- [ ] Put a small sign at the counter with the same words the register shows: we send a code to your phone; telling
+      us the code means you agree to the Terms and Privacy Notice; the number is used for the bill, returns and your
+      account, not offers.
+- [ ] SMS: the counter code uses the OTP DLT template. Make sure the live SMS provider has it approved before the
+      store opens.
+
+## 2026-12-01 (after POS-M1d: UPI QR, void, deposits)
+- [ ] Decide the payment gateway's UPI QR (Razorpay QR codes, or another provider) — until it is wired, the register
+      takes UPI only on the card / UPI machine.
+- [ ] Confirm the void rule: same shift, within 60 minutes, store lead approval. Tell me if you want a different
+      window, or an owner alert for every void.
+- [ ] Give finance (Admin → Staff) the "Finance" role so they can mark bank deposits as matched or disputed.
+- [ ] Run `/security-review` on the POS work (M1a–M1d) before the store goes live.
+
 ## 2026-12-01 (after POS-M1c: selling & bills)
 - [ ] Before the first real bill, fill in Settings → Legal: the company legal name and registered office address.
       Then fill in Stores & locations: the store's **GSTIN** (it must match the store's state). The register refuses

@@ -514,10 +514,40 @@ export interface PosSalesTable {
   business_date: string;
   created_at: Date;
   total: number;
+  /** POS-M2a: the attached customer (null for walk-ins; cleared on account erasure). */
+  customer_id: string | null;
+  doc: string;
+}
+
+/** POS-M1d: UPI QR payments waiting for the gateway. UNIQUE payment_id. */
+export interface PosPaymentsTable {
+  id: string;
+  device_id: string;
+  store_code: string;
+  idem_key: string;
+  payment_id: string;
+  status: string;
+  created_at: Date;
+  version: number;
+  doc: string;
+}
+
+/** POS-M1d: bank deposits of store cash. UNIQUE (store_code, slip_no). */
+export interface PosDepositsTable {
+  id: string;
+  store_code: string;
+  slip_no: string;
+  business_date: string;
+  status: string;
+  amount: number;
+  recorded_at: Date;
+  version: number;
   doc: string;
 }
 
 export interface Database {
+  pos_payments: PosPaymentsTable;
+  pos_deposits: PosDepositsTable;
   pos_sales: PosSalesTable;
   pos_shifts: PosShiftsTable;
   pos_staff: PosStaffTable;

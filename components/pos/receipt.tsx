@@ -12,7 +12,7 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { dateStyle:
 /** Everything below MRP on a line: sale price + offers (shown as discount, never as a lowered MRP). */
 const discountOf = (l: PosSale["lines"][number]) => (l.unitMrp - l.unitPrice) * l.qty + l.discount;
 
-export function Receipt({ sale }: { sale: PosSale }) {
+export function Receipt({ sale, duplicate = false }: { sale: PosSale; duplicate?: boolean }) {
   const t = sale.totals;
   const cash = sale.tenders.find((x) => x.type === "cash");
   return (
@@ -24,6 +24,12 @@ export function Receipt({ sale }: { sale: PosSale }) {
         {sale.seller.phone ? <p>Phone {sale.seller.phone}</p> : null}
         <p className="font-bold">GSTIN {sale.seller.gstin}</p>
         <p className="mt-1 border-y border-dashed border-black py-0.5 font-bold">TAX INVOICE</p>
+        {duplicate ? <p className="mt-1 border border-black py-0.5 font-bold">DUPLICATE COPY</p> : null}
+        {sale.status === "voided" ? (
+          <p className="mt-1 border-2 border-black py-0.5 text-[13px] font-bold">
+            VOID — CANCELLED BILL{sale.void ? ` (${sale.void.reason})` : ""}
+          </p>
+        ) : null}
       </header>
       <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2">
         <dt>Bill no.</dt>
@@ -36,7 +42,32 @@ export function Receipt({ sale }: { sale: PosSale }) {
         <dd className="text-right">No</dd>
         <dt>Cashier</dt>
         <dd className="text-right">{sale.cashierName}</dd>
+        {[...new Set(sale.lines.map((l) => l.salespersonName).filter(Boolean))].filter((n) => n !== sale.cashierName).length ? (
+          <>
+            <dt>Served by</dt>
+            <dd className="text-right">{[...new Set(sale.lines.map((l) => l.salespersonName).filter(Boolean))].join(", ")}</dd>
+          </>
+        ) : null}
+        {sale.customer ? (
+          <>
+            <dt>Customer</dt>
+            <dd className="text-right">
+              {sale.customer.firstName ? `${sale.customer.firstName} · ` : ""}
+              {sale.customer.maskedPhone}
+            </dd>
+          </>
+        ) : null}
       </dl>
+      {sale.buyer ? (
+        <div className="mt-1 border-t border-dashed border-black pt-1">
+          <p className="font-bold">Bill to (B2B)</p>
+          <p className="break-words">{sale.buyer.legalName}</p>
+          <p className="break-words">{sale.buyer.address}</p>
+          <p>
+            GSTIN {sale.buyer.gstin} · {sale.buyer.state}
+          </p>
+        </div>
+      ) : null}
       <table className="mt-1 w-full border-t border-dashed border-black">
         <thead>
           <tr className="text-left">
@@ -74,6 +105,18 @@ export function Receipt({ sale }: { sale: PosSale }) {
         <dd className="text-right">{formatINR(t.cgst)}</dd>
         <dt>SGST</dt>
         <dd className="text-right">{formatINR(t.sgst)}</dd>
+        {sale.coupon ? (
+          <>
+            <dt>Coupon {sale.coupon.code}</dt>
+            <dd className="text-right">−{formatINR(sale.coupon.discount)}</dd>
+          </>
+        ) : null}
+        {sale.manual ? (
+          <>
+            <dt>Store discount{sale.manual.approverName ? ` (approved: ${sale.manual.approverName})` : ""}</dt>
+            <dd className="text-right">−{formatINR(sale.manual.total)}</dd>
+          </>
+        ) : null}
         {t.roundOff ? (
           <>
             <dt>Rounded off</dt>
@@ -89,7 +132,7 @@ export function Receipt({ sale }: { sale: PosSale }) {
           <div key={i} className="contents">
             <dt>
               {TENDER_LABEL[x.type]}
-              {x.type === "card" ? ` ••${x.last4} · RRN ${x.rrn}` : x.type === "upi_edc" ? ` · RRN ${x.rrn}` : ""}
+              {x.type === "card" ? ` ••${x.last4} · RRN ${x.rrn}` : x.type === "upi_edc" ? ` · RRN ${x.rrn}` : x.type === "upi_qr" ? " · confirmed by the bank" : x.type === "gift_card" ? ` ••${x.last4}` : x.type === "coins" ? ` (${x.coins})` : ""}
             </dt>
             <dd className="text-right">{formatINR(x.type === "cash" ? x.tendered : x.amount)}</dd>
           </div>
@@ -110,6 +153,9 @@ export function Receipt({ sale }: { sale: PosSale }) {
         <p>For {sale.seller.legalName} · Authorised signatory</p>
         {sale.seller.grievance ? <p>Questions or complaints: {sale.seller.grievance}</p> : null}
         <p>Keep this bill for returns and exchanges.</p>
+        <p>
+          {sale.customer ? "Your number is used for this bill, returns and your account. " : ""}How we use personal data: {sale.seller.privacyUrl ?? "/privacy"}
+        </p>
       </footer>
     </article>
   );

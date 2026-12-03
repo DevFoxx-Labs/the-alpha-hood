@@ -46,7 +46,7 @@ function CashCounter({ value, onChange }: { value: Draft; onChange: (d: Draft) =
   );
 }
 
-function ApproverFields({ leads, id, pin, onId, onPin }: { leads: Approver[]; id: string; pin: string; onId: (v: string) => void; onPin: (v: string) => void }) {
+export function ApproverFields({ leads, id, pin, onId, onPin }: { leads: Approver[]; id: string; pin: string; onId: (v: string) => void; onPin: (v: string) => void }) {
   if (leads.length === 0) return <p className="text-sm text-destructive">No store lead is set up on this register. Ask the owner to add one.</p>;
   return (
     <div className="grid gap-3 sm:grid-cols-2">

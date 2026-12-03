@@ -20,8 +20,13 @@ export async function POST(request: Request) {
     const rl = await rateLimiter.hit(`pos-sale:device:${ctx.device.id}`, 30, 60_000);
     if (!rl.ok) return jsonError(429, "rate_limited", "Too many tries. Wait a moment.");
     const body = asObject(g.body);
-    rejectUnknownFields(body, ["key", "lines", "tenders"]);
-    const { sale, replay } = await completeSale(deps, ctx, { key: body.key, lines: body.lines, tenders: body.tenders });
+    rejectUnknownFields(body, ["key", "lines", "tenders", "customer", "buyer", "coupon", "adjustments", "approver", "spendToken"]);
+    // Gift cards are bearer codes: limit tries per register (stops code guessing at the counter).
+    if (Array.isArray(body.tenders) && body.tenders.some((t) => t && typeof t === "object" && (t as { type?: unknown }).type === "gift_card")) {
+      const gift = await rateLimiter.hit(`pos-gift:device:${ctx.device.id}`, 20, 60 * 60_000);
+      if (!gift.ok) return jsonError(429, "rate_limited", "Too many gift card tries on this register. Wait an hour.");
+    }
+    const { sale, replay } = await completeSale(deps, ctx, { key: body.key, lines: body.lines, tenders: body.tenders, customer: body.customer, buyer: body.buyer, coupon: body.coupon, adjustments: body.adjustments, approver: body.approver, spendToken: body.spendToken });
     return Response.json({ sale, replay }, { status: replay ? 200 : 201, headers: PRIVATE_NO_STORE });
   } catch (error) {
     return posError(error);

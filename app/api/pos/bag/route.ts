@@ -19,8 +19,8 @@ export async function POST(request: Request) {
     const rl = await rateLimiter.hit(`pos-bag:device:${ctx.device.id}`, 120, 60_000);
     if (!rl.ok) return jsonError(429, "rate_limited", "Too many updates. Wait a moment.");
     const body = asObject(g.body);
-    rejectUnknownFields(body, ["lines"]);
-    return Response.json({ bag: await quoteBag(deps, ctx, { lines: body.lines }) }, { headers: PRIVATE_NO_STORE });
+    rejectUnknownFields(body, ["lines", "coupon", "adjustments", "customer"]);
+    return Response.json({ bag: await quoteBag(deps, ctx, { lines: body.lines, coupon: body.coupon, adjustments: body.adjustments, customer: body.customer }) }, { headers: PRIVATE_NO_STORE });
   } catch (error) {
     return posError(error);
   }

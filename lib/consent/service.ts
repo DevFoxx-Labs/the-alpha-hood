@@ -157,7 +157,7 @@ export async function recordAccountConsent(
     ctx: RequestContext;
     now?: Date;
     /** "checkbox" = the sign-up form's unticked box was ticked (validated on the server); default: the one-tap notice. */
-    method?: "checkbox" | "signup_notice";
+    method?: "checkbox" | "signup_notice" | "counter_otp";
   },
 ): Promise<ConsentRecord> {
   const [record] = await ledger.append(
