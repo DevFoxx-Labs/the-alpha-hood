@@ -64,7 +64,7 @@ export function capturedAmount(o: Order): number {
 
 export function refundedAmount(o: Order): number {
   // Cash back to the customer (gateway source or UPI payout) — wallet refunds are tracked separately.
-  return o.refunds.filter((r) => r.to === "source" || r.to === "upi").reduce((n, r) => n + r.amount, 0);
+  return o.refunds.filter((r) => r.to === "source" || r.to === "upi" || r.to === "store_cash").reduce((n, r) => n + r.amount, 0);
 }
 
 export async function advanceFulfilment(deps: CheckoutDeps, orderNumber: string, to: FulfilmentStatus, now = new Date()): Promise<Order> {

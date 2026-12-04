@@ -1,5 +1,61 @@
 # Change log
 
+## 2026-12-04 — POS-M3c: online orders returned at a store (POS-RET-05, BORIS) + owner's return decisions
+
+**Asked for (owner decisions, 4 Dec 2026):**
+- No bill and no bill on the customer's number → **no return** (already refused; now recorded as the rule).
+- An online **cash-on-delivery** order returned at a store → **store credit** by default. UPI and cash are managed by
+  the admin, who can change it any time.
+
+**What changed.**
+- **One return service for both channels.** `lib/returns/service.ts`:
+  - the QC-passed settlement moved into `completeReturn()` (the online flow is unchanged — its tests pass);
+  - new `createCounterReturn()`: same window, hygiene and units-left rules, and the same return record as an online
+    return, but no pickup — the item is checked at the counter and the return completes at once;
+  - optional restock / cash hooks and a `dedupe` key checked under the order lock;
+  - new refund target `store_cash` (an order refund in cash at a store, counted as refunded).
+- **POS adapter** `lib/pos/boris.ts`:
+  - `findOnlineOrder` / `returnOnlineOrder`;
+  - fine pieces go into THIS store's stock (reason "Returned at the counter"); damaged ones don't;
+  - cash refunds raise the shift's `cashRefunds`, so the Z report expects them.
+- **Admin setting** `POS_COD_RETURN_REFUND` (Settings → Warehouse checks): "Store credit only (default)" / "Store
+  credit or UPI payout" / "Store credit or cash from the drawer" / "all". Unset or unknown → store credit only
+  (fail closed). Prepaid online orders always go back to the original payment or to store credit — never cash.
+- API: `POST /api/pos/online-order` and `POST /api/pos/online-return` (`pos.return_receipt`, same-origin, per-register
+  limits).
+- UI: Returns → "Online order" (customer's code → order number → pieces + condition → reason → refund as allowed).
+- Docs:
+  - `docs/features/pos-returns-and-exchanges.md` updated in place;
+  - the M3c section added to `docs/alpha-hood-store-kit/POS-BUILD-NOTES.md`.
+
+**Threat model.**
+- **Returning someone else's order.** Only after the customer's own code (register-bound attach token). Orders of
+  other customers → 404.
+- **Returning a piece twice (online + store).** The same `returnedQty` on the order, checked under the order lock
+  (tested both ways).
+- **Cash fraud on COD.** Cash is off unless the admin turns it on. When on, it's recorded on the order
+  (`store_cash`) and in the drawer's expected cash. Prepaid → never cash.
+- **Retries.** The same key → the same return; credit isn't added twice (tested).
+- Tests: `lib/pos/boris.test.ts` (setting options, COD store credit, store stock, key replay, online↔store
+  double-return blocked, cash with the shift, prepaid → source); an HTTP test (no session, no customer code, unknown
+  fields, cross-origin).
+
+## 2026-12-04 — POS feature flow docs (docs only)
+
+**Asked for:** keep the end-of-milestone explanations as documents (repeat of the M3b request). Following the global
+"Feature Flow Docs" rule, the POS now has four living English docs in `docs/features/`, listed in
+`docs/features/README.md`:
+- `pos-registers-and-sign-in.md`;
+- `pos-shifts-and-cash.md`;
+- `pos-selling-and-bills.md`;
+- `pos-returns-and-exchanges.md`.
+
+Each covers what and why, who uses it, the step-by-step flow with a diagram, switches, rules and limits, data kept
+(DPDP), a manual test checklist, gaps, key files / routes / tests and history.
+
+They describe the POS as it is today and are updated in place with every POS change. The Hindi milestone story stays
+in `docs/alpha-hood-store-kit/POS-BUILD-NOTES.md`. `CLAUDE.md` points to both. No code changes.
+
 ## 2026-12-05 — Runway lookbook fixes: counts in the database, order attribution, stable look keys, all-or-nothing add, PNG and photo-cache fixes
 
 **Asked for:** "ये सारे फिक्स करो" (the lookbook gaps list).

@@ -41,7 +41,7 @@ export interface Refund {
   reference: string;
   amount: Paise;
   /** `coins` / `gift_card` = value returned to the instrument it was paid with (M9 part 2 tenders). */
-  to: "source" | "upi" | "store_credit" | "coins" | "gift_card";
+  to: "source" | "upi" | "store_credit" | "coins" | "gift_card" | "store_cash";
   status: "processing" | "completed" | "payout_pending";
   createdAt: string;
 }

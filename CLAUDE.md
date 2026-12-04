@@ -9,6 +9,8 @@ Build one milestone at a time (PRD §12). Reference requirement IDs (e.g. `CARD-
 **After a task:** add a `changes/CHANGELOG.md` entry; update `docs/known-gaps.md` / `docs/owner-todo.md`.
 After each POS milestone also append its section (Hindi, owner-readable: क्या बना / कैसे काम करता है / आपके लिए) to
 `docs/alpha-hood-store-kit/POS-BUILD-NOTES.md` — never rewrite earlier sections.
+Feature flow docs (global rule): `docs/features/<area>-<feature>.md` + `docs/features/README.md`, updated in place in
+the same change (POS: `pos-registers-and-sign-in`, `pos-shifts-and-cash`, `pos-selling-and-bills`, `pos-returns-and-exchanges`).
 **Done =** `pnpm verify` (typecheck, lint, test, build) passes and UI is checked at 1440 / 390 / 360 px.
 
 ## Stack

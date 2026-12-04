@@ -245,9 +245,11 @@
   - Wallet tenders can't be combined with UPI QR.
   - A void returns wallet value straight away; a refund after the shift (a return) is M3.
 - 🟠 POS returns (M3a + M3b done, M3c to come):
-  - No online orders returned in store (POS-RET-05, BORIS) — M3c.
-  - Without a bill, only the customer's own bills (by their code) can be returned. Credit without any bill isn't
-    built (owner decision).
+  - Online orders returned in store (BORIS, M3c) are built. Exchange of an online order at the store isn't —
+    return it, then sell.
+  - Without a bill and without a bill on the customer's number there is no return (owner's rule, 4 Dec 2026).
+  - A UPI payout for a COD return made at a store is queued like an online one (`payout_pending`; the payout API is
+    M7).
   - Leftover exchange credit (a new bill voided after an exchange) stays on that credit note and can only be spent at
     this store with a new exchange. There's no "pay out the leftover" action yet.
   - Same store only.

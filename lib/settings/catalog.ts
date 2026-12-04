@@ -109,6 +109,18 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
     fields: [
       { env: "PACK_SCAN_REQUIRED", label: "Scan every piece before packing", type: "bool", help: "An order can be marked packed only after each piece is scanned and matches. Staff with the pack-override permission can pack without it, with a reason (audited)." },
       { env: "POS_VARIANCE_LIMIT_INR", label: "Cash difference allowed at shift close (₹)", type: "int", range: { min: 0, max: 100_000, def: 100, unit: "₹" }, help: "A bigger difference between counted and expected cash needs a store lead's PIN and a note. Default ₹100." },
+      {
+        env: "POS_COD_RETURN_REFUND",
+        label: "Cash-on-delivery orders returned at a store are refunded as",
+        type: "select",
+        options: [
+          { value: "store_credit", label: "Store credit only (default)" },
+          { value: "store_credit_upi", label: "Store credit or UPI payout" },
+          { value: "store_credit_cash", label: "Store credit or cash from the drawer" },
+          { value: "all", label: "Store credit, UPI payout or cash" },
+        ],
+        help: "Not set = store credit only. Prepaid online orders always go back to the original payment (or store credit).",
+      },
       { env: "POS_ENABLED", label: "Point of sale (store registers)", type: "bool", help: "Registers can enrol and staff can sign in at /pos. Off = every register stops at once (kill switch)." },
       { env: "RETURN_SCAN_REQUIRED", label: "Scan returned pieces at quality check", type: "bool", help: "A return passes QC only after the returned pieces are scanned and match the return. A wrong item is refused and recorded." },
     ],

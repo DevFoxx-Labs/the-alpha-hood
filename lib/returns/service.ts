@@ -41,7 +41,7 @@ export interface ReturnRequest {
   comment: string;
   photoIds: string[];
   resolution: Resolution;
-  refundTo: "source" | "upi" | "store_credit" | null;
+  refundTo: "source" | "upi" | "store_credit" | "store_cash" | null;
   /** Masked for display; the full id is kept only for the payout (encrypt at rest with a DB). */
   upiId: string | null;
   pickup: { addressId: string; pincode: string; city: string; date: string; slot: "morning" | "afternoon"; courier: string; awb: string };
@@ -147,7 +147,7 @@ export interface CreateReturnInput {
   comment: string;
   photoIds: string[];
   resolution: Resolution;
-  refundTo: "source" | "upi" | "store_credit" | null;
+  refundTo: "source" | "upi" | "store_credit" | "store_cash" | null;
   upiId: string | null;
   addressId: string;
   date: string;
@@ -358,12 +358,32 @@ export async function advanceReturn(deps: ReturnDeps, returnNumber: string, to: 
       });
     }
 
+    return completeReturn(deps, r, order, now);
+  });
+}
+
+/**
+ * QC passed (by the warehouse, or at a store counter — POS-RET-05): returned units go back to stock and the money /
+ * exchange is settled exactly once (`return:<number>` references). Runs under the order lock.
+ * `opts.restock` replaces the warehouse restock (a store puts sellable pieces into ITS stock); `opts.cashPaid` is
+ * called when a store pays cash from its drawer.
+ */
+export async function completeReturn(
+  deps: ReturnDeps,
+  r: ReturnRequest,
+  order: Order,
+  now: Date,
+  opts: { restock?: (items: { productId: string; size: string; quantity: number }[]) => Promise<void>; cashPaid?: (amount: Paise) => Promise<void> } = {},
+) {
+  const returnNumber = r.number;
+  const at = now.toISOString();
     // QC passed: returned units go back to stock; money / exchange is settled exactly once.
     const returnedItems = r.items.map((it) => {
       const line = order.lines.find((l) => l.lineId === it.lineId)!;
       return { productId: line.productId, size: line.size, quantity: it.quantity };
     });
-    await deps.commerce.inventory.restock(`return:${returnNumber}`, returnedItems);
+    if (opts.restock) await opts.restock(returnedItems);
+    else await deps.commerce.inventory.restock(`return:${returnNumber}`, returnedItems);
     const reference = `return:${returnNumber}`;
     let note = "";
 
@@ -389,6 +409,15 @@ export async function advanceReturn(deps: ReturnDeps, returnNumber: string, to: 
       }
       await recordTenderRefunds(deps, order, split, reference, now);
       note = split.coins || split.wallet ? "Refund started — paid by card/UPI back to source, coins and wallet back to your account." : "Refund started to your original payment method.";
+    } else if (r.refundTo === "store_cash") {
+      // POS-RET-05: a COD order returned at a store, refunded in cash from the drawer (only if the admin allows it).
+      const split = splitRefund(order, r.amounts.payable, refundedAmount(order));
+      if (split.source > 0) {
+        await recordRefund(deps, order, reference, split.source, "store_cash", "completed", now);
+        if (opts.cashPaid) await opts.cashPaid(split.source);
+      }
+      await recordTenderRefunds(deps, order, split, reference, now);
+      note = "Refunded in cash at the store.";
     } else if (r.refundTo === "upi") {
       // COD refund payout to the customer's UPI ID — needs the payout API (M7); queued for ops.
       const split = splitRefund(order, r.amounts.payable, refundedAmount(order));
@@ -410,10 +439,9 @@ export async function advanceReturn(deps: ReturnDeps, returnNumber: string, to: 
       await onReturnSettled(order, returnNumber, r.amounts.payable, allReturned, deps.loyalty ?? resolveLoyalty());
     }
     await notify(r.customerId, "return_completed", { orderNumber: order.number, returnNumber });
-    return deps.returns.update(returnNumber, (x) => {
-      x.status = "completed";
-      x.timeline.push({ status: "completed", at, note });
-    });
+  return deps.returns.update(returnNumber, (x) => {
+    x.status = "completed";
+    x.timeline.push({ status: "completed", at, note });
   });
 }
 
@@ -422,7 +450,7 @@ async function recordRefund(
   order: Order,
   reference: string,
   amount: Paise,
-  to: "source" | "upi" | "store_credit",
+  to: "source" | "upi" | "store_credit" | "store_cash",
   status: "processing" | "completed" | "payout_pending",
   now: Date,
   id = `rf_${randomBytes(8).toString("hex")}`,
@@ -432,7 +460,7 @@ async function recordRefund(
     if (o.refunds.some((x) => x.reference === reference)) return;
     added = true;
     o.refunds.push({ id, reference, amount, to, status, createdAt: now.toISOString() });
-    o.timeline.push({ status: "refund", at: now.toISOString(), note: to === "store_credit" ? "Store credit issued" : to === "upi" ? "Refund to UPI queued" : "Refund to original payment method" });
+    o.timeline.push({ status: "refund", at: now.toISOString(), note: to === "store_credit" ? "Store credit issued" : to === "upi" ? "Refund to UPI queued" : to === "store_cash" ? "Refunded in cash at a store" : "Refund to original payment method" });
   });  if (added) queueRefund(order, amount, reference);
 }
 
@@ -461,5 +489,74 @@ async function recordTenderRefunds(deps: ReturnDeps, order: Order, split: { coin
   await deps.orders.update(order.number, (o) => {
     for (const r of rows) if (!o.refunds.some((x) => x.reference === r.reference)) o.refunds.push(r);
     if (rows.length) o.timeline.push({ status: "refund", at: now.toISOString(), note: "Coins / wallet part returned to your account" });
+  });
+}
+
+
+/**
+ * POS-RET-05 (BORIS): an online order returned at a store counter. Same rules and the same record as an online return
+ * (window, hygiene categories, units left — so a piece can't be returned twice, online and in store), but the item is
+ * checked at the counter (no pickup) and the return completes at once. Prepaid orders go back to the original payment
+ * (or store credit); COD orders get store credit, or UPI / cash only when the admin allows it.
+ */
+export async function createCounterReturn(
+  deps: ReturnDeps,
+  customerId: string,
+  input: { orderNumber: string; items: { lineId: string; quantity: number }[]; reason: ReturnReason; refundTo: "source" | "store_credit" | "upi" | "store_cash"; upiId: string | null; store: { code: string; city: string; pincode: string }; staff: string; dedupe?: string },
+  opts: { restock: (items: { productId: string; size: string; quantity: number }[]) => Promise<void>; cashPaid?: (amount: Paise) => Promise<void> },
+  now = new Date(),
+): Promise<ReturnRequest> {
+  return deps.locks.run(`order:${input.orderNumber}`, async () => {
+    const order = await deps.orders.get(input.orderNumber);
+    if (!order || order.customerId !== customerId) throw new ReturnError("order_not_found", "Order not found.", 404);
+    // Same request again (register retry): the return it already made, nothing twice. Checked under the order lock.
+    if (input.dedupe) {
+      const prior = (await deps.returns.listByOrder(order.number)).find((x) => x.comment.includes(input.dedupe!));
+      if (prior) return prior;
+    }
+    const elig = returnEligibility(order, deps.categoryOf, now);
+    if (!elig.open) throw new ReturnError("not_returnable", elig.reason ?? "This order can't be returned.", 409);
+    if (input.items.length === 0 || input.items.length > 20 || new Set(input.items.map((i) => i.lineId)).size !== input.items.length) throw new ReturnError("invalid_items", "Choose each item once.", 422);
+    for (const it of input.items) {
+      const e = elig.lines.find((l) => l.lineId === it.lineId);
+      if (!e || !Number.isInteger(it.quantity) || it.quantity < 1 || it.quantity > e.returnableQty) throw new ReturnError("invalid_items", e?.reason ?? "You can't return that many of this item.", 422);
+    }
+    const cod = order.paymentMethod === "cod";
+    if (!cod && input.refundTo !== "source" && input.refundTo !== "store_credit") throw new ReturnError("invalid_refund_target", "Prepaid orders go back to the original payment or to store credit.", 422);
+    if (input.refundTo === "upi" && (!input.upiId || !UPI_RE.test(input.upiId))) throw new ReturnError("invalid_refund_target", "Enter a valid UPI ID, e.g. name@bank.", 422);
+
+    const fault = FAULT_REASONS.includes(input.reason);
+    const itemsValue = input.items.reduce((n, it) => n + unitsValue(order.lines.find((l) => l.lineId === it.lineId)!, it.quantity, order.returnedQty[it.lineId] ?? 0), 0);
+    const previous = (await deps.returns.listByCustomer(customerId)).filter((x) => x.status !== "cancelled" && x.status !== "qc_failed").length;
+    const fee = fault || previous === 0 ? 0 : Math.min(RETURN_RULES.returnFee, itemsValue);
+    const bonus = input.refundTo === "store_credit" ? Math.floor(((itemsValue - fee) * RETURN_RULES.storeCreditBonusPercent) / 100) : 0;
+    const number = `RT${randomBytes(5).toString("hex").toUpperCase()}`;
+    const at = now.toISOString();
+    const created = await deps.returns.create({
+      number,
+      orderNumber: order.number,
+      customerId,
+      items: input.items,
+      reason: input.reason,
+      comment: `Returned at store ${input.store.code}${input.dedupe ? ` · ${input.dedupe}` : ""}`,
+      photoIds: [],
+      resolution: input.refundTo === "store_credit" ? "store_credit" : "refund",
+      refundTo: input.refundTo,
+      upiId: input.upiId,
+      pickup: { addressId: "", pincode: input.store.pincode, city: input.store.city, date: at.slice(0, 10), slot: "morning", courier: `store:${input.store.code}`, awb: "" },
+      amounts: { itemsValue, fee, bonus, payable: itemsValue - fee },
+      status: "picked_up",
+      timeline: [
+        { status: "requested", at, note: `At store ${input.store.code}` },
+        { status: "picked_up", at, note: `Checked at the counter by ${input.staff}` },
+      ],
+      createdAt: at,
+    });
+    await deps.orders.update(order.number, (o) => {
+      for (const it of input.items) o.returnedQty[it.lineId] = (o.returnedQty[it.lineId] ?? 0) + it.quantity;
+      o.timeline.push({ status: "return_requested", at, note: `${number} at store ${input.store.code}` });
+    });
+    const fresh = (await deps.orders.get(order.number))!;
+    return (await completeReturn(deps, created, fresh, now, opts)) ?? created;
   });
 }

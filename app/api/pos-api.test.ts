@@ -53,6 +53,8 @@ import { POST as returnPOST } from "./pos/return/route";
 import { GET as adminReturnsGET } from "./admin/pos/returns/route";
 import { POST as exchangePOST } from "./pos/exchange/route";
 import { POST as customerBillsPOST } from "./pos/customer-bills/route";
+import { POST as onlineOrderPOST } from "./pos/online-order/route";
+import { POST as onlineReturnPOST } from "./pos/online-return/route";
 import { bumpSettingsVersion } from "@/lib/settings/version";
 import { resolveStockLedger } from "@/lib/stock/ledger";
 
@@ -561,5 +563,21 @@ describe("POS-M3b exchange + no-bill returns over HTTP", () => {
     expect(r.sale.lines[0]).toMatchObject({ productId: product.id, size: b });
     expect(r.sale.tenders.map((t: { type: string }) => t.type)).toEqual(["exchange"]);
     expect((await exchangePOST(req("/api/pos/exchange", "POST", body, { cookie }))).status).toBe(200);
+  });
+});
+
+describe("POS-M3c online orders at the counter over HTTP", () => {
+  it("needs a register session and the customer's own code; unknown fields refused", async () => {
+    const body = { orderNumber: "AH1A2B3C4D", customer: "not-a-token" };
+    expect((await onlineOrderPOST(req("/api/pos/online-order", "POST", body))).status).toBe(401);
+    const { pairingCode } = await (await devicesPOST(req("/api/admin/pos/devices", "POST", { storeCode: "PAP-01", name: "M3c till" }, { cookie: owner }))).json();
+    const dev = cookieOf(await enrolPOST(req("/api/pos/enrol", "POST", { code: pairingCode })), "ah_pos_dev")!;
+    const { staff, setupCode } = await (await posStaffPOST(req("/api/admin/pos/staff", "POST", { name: "M3c cashier", assignments: [{ storeCode: "PAP-01", role: "pos_cashier" }] }, { cookie: owner }))).json();
+    await pinPOST(req("/api/pos/pin", "POST", { staffId: staff.id, setupCode, pin: "482910" }, { cookie: dev }));
+    const cookie = `${dev}; ${cookieOf(await sessionPOST(req("/api/pos/session", "POST", { staffId: staff.id, pin: "482910" }, { cookie: dev })), "ah_pos")}`;
+    expect((await onlineOrderPOST(req("/api/pos/online-order", "POST", body, { cookie }))).status).toBe(422);
+    expect((await onlineOrderPOST(req("/api/pos/online-order", "POST", { ...body, customerId: "x" }, { cookie }))).status).toBe(422);
+    expect((await onlineReturnPOST(req("/api/pos/online-return", "POST", { ...body, key: "http-m3c-key-0000000001", items: [], reason: "too_small", refundTo: "store_cash" }, { cookie }))).status).toBe(422);
+    expect((await onlineOrderPOST(req("/api/pos/online-order", "POST", body, { cookie, headers: { origin: "https://evil.example" } }))).status).toBe(403);
   });
 });

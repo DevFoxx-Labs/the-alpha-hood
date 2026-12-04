@@ -19,11 +19,15 @@ Items only the owner can do. Never ticked off without the owner's confirmation.
 - [ ] Until then: keep the placeholder looks only on a preview, or switch the section off in both layouts.
 - [ ] Decide the lookbook font: Lexend Zetta (from the brief) or our Anton.
 
+## 2026-12-04 (after POS-M3c: online orders returned at a store)
+- [ ] Optional: Settings → Warehouse checks → "Cash-on-delivery orders returned at a store are refunded as". It's
+      store credit only now (your choice); change it here if you ever want UPI or cash too.
+- [ ] Update the Refund & Cancellation Policy (lawyer review): online orders can be returned at our stores, and COD
+      orders returned there are refunded as store credit.
+
 ## 2026-12-03 (after POS-M3b: exchange, returns without the bill)
-- [ ] Decide returns with no bill at all (the customer has no bill and no number on file): refuse, or store credit
-      at the lowest recent price with a store lead's approval (POS.md RET-07).
-- [ ] For online orders returned in a store (next step, M3c): how should a cash-on-delivery order be refunded at the
-      counter — cash from the drawer, UPI payout, or store credit only?
+- [x] Decide returns with no bill at all → **refuse** (owner, 4 Dec 2026).
+- [x] COD orders returned in a store → **store credit by default**, UPI / cash switchable by the admin (owner, 4 Dec 2026).
 
 ## 2026-12-03 (after POS-M3a: returns at the counter)
 - [ ] Confirm the store return policy:

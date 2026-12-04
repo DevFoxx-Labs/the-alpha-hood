@@ -9,6 +9,7 @@ import type { PosSale } from "@/lib/pos/sale-types";
 import { Receipt } from "./receipt";
 import { api } from "./api";
 import { CreditNote } from "./credit-note";
+import { OnlineReturnDialog } from "./online-return-dialog";
 import { type Approver, ApproverFields } from "./shift-panel";
 
 /**
@@ -132,6 +133,7 @@ export function ReturnPanel({ isLead, leads, onSessionEnd }: { isLead: boolean; 
         <h2 id="ret-title" className="text-lg font-semibold">
           Returns
         </h2>
+        <OnlineReturnDialog onSessionEnd={onSessionEnd} />
         <AButton
           variant="outline"
           size="sm"
