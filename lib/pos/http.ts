@@ -26,6 +26,7 @@ import type { UpiDeps } from "./upi";
 import type { ReturnDeps } from "./returns";
 import type { BorisDeps } from "./boris";
 import type { InventoryDeps } from "./inventory";
+import type { ReportDeps } from "./reports";
 import { resolveTransfers } from "@/lib/stock/transfers";
 import { codeIndexFor } from "@/lib/codes/resolve";
 import { dbStores } from "@/lib/db";
@@ -70,6 +71,8 @@ export const inventoryDeps = (): InventoryDeps & { pos: PosAuthDeps } => {
     pos: posDeps(),
   };
 };
+/** POS-M5: store reports (read-only). */
+export const reportDeps = (): ReportDeps => ({ sales: resolveSales(), returns: resolvePosReturns(), shifts: resolveShifts(), deposits: resolveDeposits(), commerce, webOrders: () => resolveOrders().listRecent(10_000) });
 export const deviceCookie = (request: Request): string | null => readCookie(request.headers.get("cookie"), POS_DEVICE_COOKIE) ?? null;
 export const sessionCookie = (request: Request): string | null => readCookie(request.headers.get("cookie"), POS_SESSION_COOKIE) ?? null;
 

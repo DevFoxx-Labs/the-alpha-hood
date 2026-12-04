@@ -3,6 +3,7 @@ import { rateLimiter } from "@/lib/http/rate-limit";
 import { posContext } from "@/lib/pos/auth";
 import { deviceCookie, posError, saleDeps, sessionCookie } from "@/lib/pos/http";
 import { reprintSale, voidSale } from "@/lib/pos/sale";
+import { alertLater } from "@/lib/pos/alerts";
 import { asObject, rejectUnknownFields } from "@/lib/validation";
 
 /**
@@ -23,7 +24,11 @@ export async function POST(request: Request, { params }: RouteContext<"/api/pos/
     const body = asObject(g.body);
     rejectUnknownFields(body, ["action", "reason", "approver", "machineVoided"]);
     if (body.action === "reprint") return Response.json({ sale: await reprintSale(deps, ctx, id), duplicate: true }, { headers: PRIVATE_NO_STORE });
-    if (body.action === "void") return Response.json({ sale: await voidSale(deps, ctx, { id, reason: body.reason, approver: body.approver, machineVoided: body.machineVoided }) }, { headers: PRIVATE_NO_STORE });
+    if (body.action === "void") {
+      const sale = await voidSale(deps, ctx, { id, reason: body.reason, approver: body.approver, machineVoided: body.machineVoided });
+      alertLater("void", ctx.storeCode, { id: ctx.staff.id, name: ctx.staff.name });
+      return Response.json({ sale }, { headers: PRIVATE_NO_STORE });
+    }
     return jsonError(422, "invalid_input", "Unknown action.", PRIVATE_NO_STORE);
   } catch (error) {
     return posError(error);

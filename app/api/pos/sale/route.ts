@@ -3,6 +3,7 @@ import { rateLimiter } from "@/lib/http/rate-limit";
 import { posContext } from "@/lib/pos/auth";
 import { deviceCookie, posError, saleDeps, sessionCookie } from "@/lib/pos/http";
 import { completeSale } from "@/lib/pos/sale";
+import { alertLater } from "@/lib/pos/alerts";
 import { asObject, rejectUnknownFields } from "@/lib/validation";
 
 /**
@@ -27,6 +28,7 @@ export async function POST(request: Request) {
       if (!gift.ok) return jsonError(429, "rate_limited", "Too many gift card tries on this register. Wait an hour.");
     }
     const { sale, replay } = await completeSale(deps, ctx, { key: body.key, lines: body.lines, tenders: body.tenders, customer: body.customer, buyer: body.buyer, coupon: body.coupon, adjustments: body.adjustments, approver: body.approver, spendToken: body.spendToken });
+    if (!replay && sale.manual) alertLater("discount", ctx.storeCode, { id: ctx.staff.id, name: ctx.staff.name });
     return Response.json({ sale, replay }, { status: replay ? 200 : 201, headers: PRIVATE_NO_STORE });
   } catch (error) {
     return posError(error);

@@ -59,6 +59,8 @@ import { GET as stockGET } from "./pos/stock/route";
 import { POST as stockTransferPOST } from "./pos/stock/transfer/route";
 import { POST as stockCountPOST } from "./pos/stock/count/route";
 import { POST as stockScanPOST } from "./pos/stock/scan/route";
+import { GET as adminPosReportsGET } from "./admin/pos/reports/route";
+import { GET as adminPosGstGET } from "./admin/pos/gst/route";
 import { bumpSettingsVersion } from "@/lib/settings/version";
 import { resolveStockLedger } from "@/lib/stock/ledger";
 
@@ -607,5 +609,22 @@ describe("POS-M4 store inventory over HTTP", () => {
     expect((await stockTransferPOST(req("/api/pos/stock/transfer", "POST", { action: "request", toCode: "WH-01" }, { cookie: lead }))).status).toBe(422);
     expect((await stockTransferPOST(req("/api/pos/stock/transfer", "POST", { action: "request", fromCode: "PAP-01", lines: [] }, { cookie: lead }))).status).toBe(422);
     expect((await stockCountPOST(req("/api/pos/stock/count", "POST", { scanned: [], preview: true }, { cookie: lead, headers: { origin: "https://evil.example" } }))).status).toBe(403);
+  });
+});
+
+describe("POS-M5 store reports over HTTP", () => {
+  it("reports need reports.read; GST CSV is audited and formula-safe; bad store / month refused", async () => {
+    expect((await adminPosReportsGET(req("/api/admin/pos/reports?kind=sales", "GET"))).status).toBe(401);
+    const sales = await adminPosReportsGET(req("/api/admin/pos/reports?kind=sales&store=QSR-06", "GET", undefined, { cookie: owner }));
+    expect(sales.status).toBe(200);
+    expect((await sales.json()).totals).toBeTruthy();
+    for (const kind of ["cash", "exceptions", "commission"]) expect((await adminPosReportsGET(req(`/api/admin/pos/reports?kind=${kind}`, "GET", undefined, { cookie: owner }))).status).toBe(200);
+    expect((await adminPosGstGET(req("/api/admin/pos/gst?store=bad&month=2026-12", "GET", undefined, { cookie: owner }))).status).toBe(422);
+    const month = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 7);
+    const csv = await adminPosGstGET(req(`/api/admin/pos/gst?store=QSR-06&month=${month}&format=csv`, "GET", undefined, { cookie: owner }));
+    expect(csv.status).toBe(200);
+    expect(csv.headers.get("content-type")).toContain("text/csv");
+    expect((await csv.text()).split(String.fromCharCode(13, 10))[0]).toContain("section");
+    expect((await resolveAudit().list({ target: "store:QSR-06" })).map((a) => a.action)).toContain("report.pos_gst_csv");
   });
 });

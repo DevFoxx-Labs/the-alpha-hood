@@ -1,5 +1,43 @@
 # Change log
 
+## 2026-12-05 — POS-M5: store reports & loss-prevention alerts (POS-RPT-02…06)
+
+**Asked for:** "अब POS-M5 शुरू करो".
+
+**What changed.**
+- **Reports** (`lib/pos/reports.ts`, one place, read-only):
+  - **sales** — by store / register / cashier / salesperson / hour / category / product / size; payment mix; online
+    sales in the same days; customer attach rate. Voided bills are left out; returns are subtracted;
+  - **cash** — difference per cashier; cash taken vs bank deposits per store and day;
+  - **exceptions** — hand discounts, price changes, voids, drawer opened without a sale, returns, "return of own
+    sale", big cash refund; with the time, person, approver, amount and reference, plus totals per person;
+  - **commission** — sales minus returns of each salesperson's lines;
+  - **GST month** per store GSTIN — B2C by rate, B2B invoice-wise, HSN, credit notes, and the document series
+    (first / last / count / cancelled) — plus a **GSTR-1 helper CSV** (formula-safe, audited).
+- **Alerts** (`lib/pos/alerts.ts`): after a void, a hand-discount sale, a no-sale drawer open or a return, the server
+  checks the person's total today. Above the admin-set level (defaults: 3 voids, ₹2,000 discount, 5 no-sales,
+  5 returns; 0 = off), every active owner gets **one** email per person, kind, store and day.
+  - It runs after the response (`after()`), never blocks the register, and is logged as a security event.
+  - The email has no customer data.
+- **API:** `GET /api/admin/pos/reports?kind=…` (`reports.read`, 60/min) and `GET /api/admin/pos/gst?store&month[&format=csv]`
+  (CSV 10/h, audited).
+- **UI:** Admin → Stores → **Store reports** (`/admin/store-reports`).
+- **Settings:** four alert levels under Settings → Warehouse checks.
+- **Docs:**
+  - new `docs/features/pos-reports-and-alerts.md`;
+  - the M5 section in `POS-BUILD-NOTES.md`.
+
+**Threat model.**
+- **Staff reading reports.** `reports.read` only, rate-limited; CSV exports are audited and capped.
+- **CSV injection.** Every cell goes through `csvCell` (tested with `=HYPERLINK`).
+- **Alert spam / cost.** One email per person, kind, store and day (shared limiter as the dedupe); levels are
+  admin-only; 0 turns a kind off.
+- **Alerts slowing or breaking the till.** They run after the response; errors are swallowed.
+
+Tests: `lib/db/pos-report-contract.ts` (memory + MySQL: a full store day — sales, B2B, discount, void, return, no-sale,
+close short ₹50, deposit), `lib/pos/alerts.test.ts`, and an HTTP test (401, CSV audited, bad store / month 422).
+No migration.
+
 ## 2026-12-04 — POS-M4: store inventory at the register (POS-STK-03…05, POS-STK-07)
 
 **Asked for:** "start implementing POS-M4".

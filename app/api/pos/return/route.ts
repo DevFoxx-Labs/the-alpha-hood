@@ -3,6 +3,7 @@ import { rateLimiter } from "@/lib/http/rate-limit";
 import { posContext } from "@/lib/pos/auth";
 import { deviceCookie, posError, returnDeps, sessionCookie } from "@/lib/pos/http";
 import { createReturn } from "@/lib/pos/returns";
+import { alertLater } from "@/lib/pos/alerts";
 import { asObject, rejectUnknownFields } from "@/lib/validation";
 
 /**
@@ -21,6 +22,7 @@ export async function POST(request: Request) {
     const body = asObject(g.body);
     rejectUnknownFields(body, ["saleId", "key", "lines", "reason", "to", "approver", "machineRefunded"]);
     const { ret, replay } = await createReturn(deps, ctx, { saleId: body.saleId, key: body.key, lines: body.lines, reason: body.reason, to: body.to, approver: body.approver, machineRefunded: body.machineRefunded });
+    if (!replay) alertLater("return", ctx.storeCode, { id: ctx.staff.id, name: ctx.staff.name });
     return Response.json({ ret, replay }, { status: replay ? 200 : 201, headers: PRIVATE_NO_STORE });
   } catch (error) {
     return posError(error);

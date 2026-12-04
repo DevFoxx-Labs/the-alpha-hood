@@ -321,6 +321,8 @@ import "./pos-return-contract";
 import "./pos-exchange-contract";
 // ── POS-M4: store inventory at the register ───────────────────────────────────────────────────────
 import "./pos-inventory-contract";
+// ── POS-M5: reports & loss prevention ─────────────────────────────────────────────────────────────
+import "./pos-report-contract";
 
 // ── Guard: database code must never reach the browser bundle ─────────────────────────────────────
 import { existsSync as fileExists, readFileSync as readSource, readdirSync, statSync } from "node:fs";

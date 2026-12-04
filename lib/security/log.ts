@@ -9,6 +9,7 @@ export type SecurityEvent =
   | "otp_locked"
   | "login"
   | "payment_signature_invalid"
+  | "pos_exception_threshold"
   | "payment_amount_mismatch"
   | "payment_late_success"
   | "order_placed"

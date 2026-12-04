@@ -266,6 +266,13 @@
   - The low-stock level is fixed at ≤ 2.
   - The count preview shows product ids, not names.
   - Inter-state transfers need a delivery challan / e-way bill (CA).
+- 🟡 POS reports (M5):
+  - Lines removed from a bag before payment and unknown-barcode scans aren't recorded (the bag lives on the register
+    until payment).
+  - No card / UPI machine settlement reconciliation (POS-RPT-07) — needs the provider's file format.
+  - Reports read up to 1,000 documents per query; there's no paging.
+  - The GSTR-1 mapping (B2CS / B2CL, sections) needs the CA.
+  - Alerts go by email only (no SMS / WhatsApp), and only when an email provider is live.
 - 🟠 **UPI QR works only with the demo gateway.** Razorpay's QR API isn't wired yet (`createQrPayment` is absent, so
   the register refuses UPI QR). Use the card / UPI machine.
 - 🟠 **UPI QR is confirmed by polling only** (every 3 s while the QR is on screen). There's no webhook, and "Stop

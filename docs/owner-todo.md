@@ -19,6 +19,14 @@ Items only the owner can do. Never ticked off without the owner's confirmation.
 - [ ] Until then: keep the placeholder looks only on a preview, or switch the section off in both layouts.
 - [ ] Decide the lookbook font: Lexend Zetta (from the brief) or our Anton.
 
+## 2026-12-05 (after POS-M5: store reports & alerts)
+- [ ] Set the alert levels (Settings → Warehouse checks). The defaults are: more than 3 voids, ₹2,000 of hand
+      discounts, 5 drawer opens without a sale, or 5 returns by one person in a day.
+- [ ] Make sure an email provider is live (Admin → Email providers), or the alerts are only logged.
+- [ ] Show the CA a GST month CSV: are the B2C / B2B / HSN / credit-note / document sections right for your GSTR-1?
+- [ ] Tell me your card / UPI machine provider and send a sample settlement file, so the reconciliation (POS-RPT-07)
+      can be built.
+
 ## 2026-12-04 (after POS-M4: store inventory at the register)
 - [ ] Print rack labels (Admin → Labels → location labels) for each store's racks, so counts can be grouped by rack.
 - [ ] Decide how often stores count (e.g. one rack a day, full count each month) and tell the store leads.

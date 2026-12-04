@@ -4,6 +4,7 @@ import { posContext } from "@/lib/pos/auth";
 import { deviceCookie, posError, sessionCookie, shiftDeps } from "@/lib/pos/http";
 import { shiftView } from "@/lib/pos/shift-types";
 import { moveCash } from "@/lib/pos/shifts";
+import { alertLater } from "@/lib/pos/alerts";
 import { asObject, rejectUnknownFields } from "@/lib/validation";
 
 /**
@@ -22,6 +23,7 @@ export async function POST(request: Request) {
     const body = asObject(g.body);
     rejectUnknownFields(body, ["type", "amount", "reason", "approver"]);
     const s = await moveCash(deps, ctx, { type: body.type, amount: body.amount, reason: body.reason, approver: body.approver });
+    if (body.type === "no_sale") alertLater("no_sale", ctx.storeCode, { id: ctx.staff.id, name: ctx.staff.name });
     return Response.json({ shift: shiftView(s, new Date()) }, { headers: PRIVATE_NO_STORE });
   } catch (error) {
     return posError(error);
