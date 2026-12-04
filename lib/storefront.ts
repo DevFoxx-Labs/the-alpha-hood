@@ -14,7 +14,10 @@ import { applyHomepage, type LandingLayout, landingLayout } from "@/lib/cms/home
 import { MOCK_DROP_HOMEPAGE } from "@/lib/cms/mock-home";
 import { storedCatalogDocs } from "@/lib/cms/stored";
 import { dropNavigation } from "@/lib/cms/drop-nav";
-import { dropBadges, type ResolvedLook, resolveLookbook, withBadges } from "@/lib/cms/lookbook";
+import { dropBadges, type ResolvedLook, resolveLookbook, withBadges, withBundles, withUgc } from "@/lib/cms/lookbook";
+import { publicUgc, resolveUgc } from "@/lib/ugc/service";
+import { liveLookbook, lookbookBundleLooks } from "@/lib/cms/lookbook-bundle";
+import { type LookbookStatus, shownEntry, withLibrarySources } from "@/lib/cms/lookbook-library";
 import { shopAllCategories } from "@/lib/catalog/taxonomy";
 
 /**
@@ -89,7 +92,9 @@ export async function getHomePage(): Promise<ResolvedHomeBlock[] | null> {
 
   // Admin → Homepage content (hero, campaign band, SEO block) replaces the built-in parts it covers.
   // Landing page layout (Admin → Homepage): the full store, or the "Exclusive drop" page for a few signed pieces.
-  const [storeBlocks, docs] = await Promise.all([cms.getHomepage(), storedCatalogDocs()]);
+  const [storeBlocks, rawDocs] = await Promise.all([cms.getHomepage(), storedCatalogDocs()]);
+  // LB-D3: a homepage lookbook that shows a library lookbook (`source`) gets that lookbook's published looks.
+  const docs = rawDocs ? { ...rawDocs, homepage: withLibrarySources(rawDocs.homepage, rawDocs.lookbooks) } : rawDocs;
   const layout = landingLayout(docs?.homepage);
   const builtIn = layout === "drop" ? MOCK_DROP_HOMEPAGE : storeBlocks;
   const blocks = liveBlocks(applyHomepage(builtIn, docs?.homepage, layout), new Date());
@@ -146,7 +151,9 @@ export async function getHomePage(): Promise<ResolvedHomeBlock[] | null> {
           // demo pieces are its spotlight pieces, filled in below once those are resolved.
           const customised = layout === "drop" ? !!docs?.homepage?.drop?.lookbook : !!docs?.homepage?.lookbook;
           const pool = !customised && layout === "store" ? (await commerce.listProducts({ limit: 12 })).products : [];
-          return { block, looks: resolveLookbook(block, byId, pool), layout };
+          // LB-B4: the same offers the cart prices with (kill switch + schedule inside).
+          const offers = lookbookBundleLooks(liveLookbook(docs?.homepage, layout), layout);
+          return { block, looks: withBundles(resolveLookbook(block, byId, pool), offers, layout), layout };
         }
         case "shop_the_look": {
           const look = findLook(block.lookId);
@@ -166,11 +173,13 @@ export async function getHomePage(): Promise<ResolvedHomeBlock[] | null> {
     layout === "drop"
       ? dropBadges(resolved.flatMap((r) => (r.block.type === "product_spotlight" && "initial" in r && r.products.length ? [{ signedBy: r.block.signedBy, editionSize: r.block.editionSize, productIds: r.products.map((p) => p.id) }] : [])))
       : new Map<string, string>();
+  // LB-C4: customer photos only when the lookbook asks for them.
+  const ugcPosts = resolved.some((r) => r.block.type === "runway_lookbook" && r.block.ugc) ? await lookbookUgc() : [];
   return resolved.map((r): ResolvedHomeBlock => {
     if (r.block.type === "marquee" && r.block.links === "drop") return { block: r.block, links: pieces };
     if (r.block.type === "runway_lookbook" && "looks" in r) {
       const looks = dropDemo ? resolveLookbook(r.block, new Map(), spotlightProducts) : r.looks;
-      return { block: r.block, looks: withBadges(looks, badges), layout };
+      return { block: r.block, looks: withUgc(withBadges(looks, badges), r.block.ugc ? ugcPosts : []), layout };
     }
     return r;
   });
@@ -189,6 +198,57 @@ export async function getLookPage(n: number): Promise<{ block: Extract<HomeBlock
     if (look) return { block: r.block, look, layout: r.layout };
   }
   return null;
+}
+
+/** LB-C4: approved, customer-published #WearTheHood posts for lookbooks (none when the store isn't available). */
+async function lookbookUgc() {
+  try {
+    return await publicUgc(resolveUgc(), 200);
+  } catch {
+    return [];
+  }
+}
+
+/** LB-D3 `/lookbook`: published lookbooks first (newest first), then the archive. Drafts never appear. */
+export async function getLookbookIndex(): Promise<{ slug: string; title: string; blurb: string; cover: string | null; looks: number; status: LookbookStatus; publishedAt: string | null }[] | null> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(CATALOG_TAG);
+  if (!storefrontAvailable()) return null;
+  const docs = await storedCatalogDocs();
+  return (docs?.lookbooks?.entries ?? [])
+    .filter((e) => e.published && (e.status === "published" || e.status === "archived") && e.published.enabled)
+    .sort((a, b) => (a.status === b.status ? (b.publishedAt ?? "").localeCompare(a.publishedAt ?? "") : a.status === "published" ? -1 : 1))
+    .map((e) => ({ slug: e.slug, title: e.published!.title, blurb: e.published!.blurb, cover: e.published!.looks[0]?.image ?? null, looks: e.published!.looks.length, status: e.status, publishedAt: e.publishedAt }));
+}
+
+/**
+ * LB-D3 `/lookbook/[slug]`: a published (or archived) library lookbook, resolved like the homepage one — pieces from
+ * the catalogue, server prices, stock, rating, colours, and the discount for published ones. Null = no such page.
+ */
+export async function getLookbookPage(slug: string): Promise<{ block: Extract<HomeBlock, { type: "runway_lookbook" }>; looks: ResolvedLook[]; archived: boolean; publishedAt: string | null } | null> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(CATALOG_TAG);
+  if (!storefrontAvailable() || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 50) return null;
+  const docs = await storedCatalogDocs();
+  const entry = shownEntry(docs?.lookbooks, slug);
+  if (!entry?.published || !entry.published.enabled) return null;
+  const { enabled: _e, ...content } = entry.published;
+  void _e;
+  const block = { id: `lookbook-${slug}`, type: "runway_lookbook" as const, ...content };
+  const ids = [...new Set(block.looks.flatMap((l) => l.productIds))];
+  const found = (await Promise.all(ids.map((id) => commerce.getProductById(id)))).filter((p): p is Product => !!p);
+  const key = `lb-${slug}` as const;
+  const offers = entry.status === "published" ? lookbookBundleLooks(entry.published, key) : [];
+  const posts = block.ugc ? await lookbookUgc() : [];
+  return { block, looks: withUgc(withBundles(resolveLookbook(block, new Map(found.map((p) => [p.id, p]))), offers, key), posts), archived: entry.status === "archived", publishedAt: entry.publishedAt };
+}
+
+/** Build-time params for `/lookbook/[slug]` (at least one). */
+export async function lookbookParams(): Promise<{ slug: string }[]> {
+  const list = (await getLookbookIndex()) ?? [];
+  return list.length ? list.map((l) => ({ slug: l.slug })) : [{ slug: "none" }];
 }
 
 /** Build-time params for `/look/[n]` (Cache Components needs at least one). */

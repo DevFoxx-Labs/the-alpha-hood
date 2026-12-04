@@ -116,6 +116,8 @@ export async function quote(deps: CheckoutDeps, input: QuoteInput) {
     shipState: address?.state ?? null,
     customer: { orderCount: customer.orderCount, couponUses: customer.couponUses },
     now: input.now,
+    // LB-B4: the same lookbook offers the cart view was priced with.
+    looks: view.looks,
   } as const;
   const pricing = priceLines(view.purchasable, coupon, ctx);
   // COD eligibility is judged on the COD total (incl. COD fee).
@@ -224,6 +226,7 @@ export async function placeOrder(deps: CheckoutDeps, input: PlaceInput): Promise
       shipState: address.state,
       customer: { orderCount: customer.orderCount, couponUses: customer.couponUses },
       now: input.now,
+      looks: q.view.looks,
     });
     if (pricing.coupon && !pricing.coupon.ok) throw new CheckoutError("coupon_invalid", pricing.coupon.reason ?? "This coupon can't be used.", 409);
     if (!Number.isSafeInteger(pricing.total) || pricing.total <= 0) throw new CheckoutError("cart_empty", "Nothing to pay for.", 409);

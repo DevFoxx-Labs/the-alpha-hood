@@ -138,3 +138,4 @@ a.rwl-shop { text-decoration: none; }
 
 /* Phones: the foot spans the stage so the action row (with Pieces) has the full width to wrap in. */
 .rwl-track[data-narrow] .rwl-foot { right: clamp(16px, 3.4vw, 44px); }
+.rwl-off { color: var(--color-accent); }

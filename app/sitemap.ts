@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 import { contentPageList } from "@/lib/content/pages";
 import { noticeIndex } from "@/lib/legal";
 import { siteUrl } from "@/lib/seo/site";
-import { getSitemapData } from "@/lib/storefront";
+import { getLookbookIndex, getSitemapData } from "@/lib/storefront";
 import { getPublicStores } from "@/lib/locations/public";
 
 /**
@@ -25,6 +25,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const stores = await getPublicStores();
   if (stores.length) {
     fixed.push({ url: siteUrl("/stores"), changeFrequency: "weekly", priority: 0.5 }, ...stores.map((st) => ({ url: siteUrl(`/stores/${st.slug}`), changeFrequency: "weekly" as const, priority: 0.5 })));
+  }
+  // LB-D3: the lookbook list and every published / archived lookbook page.
+  const lookbooks = (await getLookbookIndex()) ?? [];
+  if (lookbooks.length) {
+    fixed.push({ url: siteUrl("/lookbook"), changeFrequency: "weekly", priority: 0.6 }, ...lookbooks.map((l) => ({ url: siteUrl(`/lookbook/${l.slug}`), changeFrequency: "weekly" as const, priority: l.status === "published" ? 0.6 : 0.3 })));
   }
   const data = await getSitemapData();
   if (!data) return fixed;

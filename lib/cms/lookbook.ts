@@ -1,5 +1,6 @@
 import type { Product } from "@/lib/commerce/types";
 import { formatINR } from "@/lib/format";
+import { getFilm } from "@/lib/brand/films";
 import { ratingChip } from "@/lib/reviews/chip";
 import type { HomeBlock } from "./types";
 
@@ -52,6 +53,22 @@ export interface ResolvedLook {
   /** LB-C1: "Model is 6'0" · wears M"; null = none. */
   model: string | null;
   pieces: LookbookPiece[];
+  /**
+   * LB-B4: "buy the whole look" % — the same offer the cart prices with (lib/cms/lookbook-bundle.ts); null = none.
+   * Display only: the bag and checkout compute the discount themselves.
+   */
+  bundlePercent: number | null;
+  /** LB-C4: approved #WearTheHood photos of this look's pieces (first name, caption, photo); empty = none. */
+  ugc: { id: string; name: string; caption: string; photo: string }[];
+  /** LB-D6: the look's film (portrait 4:5 when built, else 16:9); null = no video. Played only when asked. */
+  film: { poster: string; webm: string; mp4: string; width: number; height: number } | null;
+}
+
+/** LB-D6: the files of a built film (allow-listed id), portrait when there is a 4:5 cut. */
+export function lookFilm(id: string | undefined): ResolvedLook["film"] {
+  const f = id ? getFilm(id) : null;
+  const shape = f?.["4x5"] ?? f?.["16x9"];
+  return shape ? { poster: shape.poster.src, webm: shape.webm.src, mp4: shape.mp4.src, width: shape.width, height: shape.height } : null;
 }
 
 /** At most this many colour swatches on a rail card. */
@@ -78,6 +95,29 @@ export function dropBadges(spotlights: { signedBy: string | null; editionSize: n
     for (const id of s.productIds) out.set(id, parts.join(" · "));
   }
   return out;
+}
+
+/** LB-B4: shows each look's live offer % (from the cart's own offer list), so page and bag agree. */
+export function withBundles(looks: ResolvedLook[], offers: readonly { productIds: string[]; percent: number; id: string }[], layout: string): ResolvedLook[] {
+  if (!offers.length) return looks;
+  const byId = new Map(offers.map((o) => [o.id, o.percent]));
+  return looks.map((l) => ({ ...l, bundlePercent: byId.get(`lookbook-${layout}-${l.number}`) ?? null }));
+}
+
+/** LB-C4: at most this many customer photos per look. */
+const MAX_UGC_PER_LOOK = 12;
+
+/**
+ * LB-C4: approved customer posts (already consented and moderated — lib/ugc) tagged with any piece of a look. A post
+ * shows under every look it matches. Off unless the lookbook has `ugc` on.
+ */
+export function withUgc(looks: ResolvedLook[], posts: readonly { id: string; displayName: string; caption: string; productIds: string[]; photo: string }[]): ResolvedLook[] {
+  if (!posts.length) return looks;
+  return looks.map((l) => {
+    const ids = new Set(l.pieces.map((p) => p.id));
+    const ugc = posts.filter((p) => p.productIds.some((id) => ids.has(id))).slice(0, MAX_UGC_PER_LOOK).map((p) => ({ id: p.id, name: p.displayName, caption: p.caption, photo: p.photo }));
+    return { ...l, ugc };
+  });
 }
 
 /** Puts the drop's badges on the lookbook pieces that are spotlight pieces. */
@@ -132,6 +172,9 @@ export function resolveLookbook(block: LookbookBlock, byId: ReadonlyMap<string, 
       href: look.href ?? pieces[0]?.href ?? null,
       model,
       pieces,
+      bundlePercent: null,
+      film: lookFilm(look.film),
+      ugc: [],
     };
   });
 }

@@ -4,6 +4,7 @@ import { ValidationError } from "@/lib/http/guard";
 import { asObject, cleanText, rejectUnknownFields } from "@/lib/validation";
 import type { NavLink } from "./mock";
 import { MOCK_DROP_HOMEPAGE, MOCK_HOMEPAGE } from "./mock-home";
+import { LOOK_BUNDLE_DEFAULT_PERCENT, LOOK_BUNDLE_MAX_PERCENT } from "./lookbook-bundle";
 import type { Device, FigureLook, HeroSlide, HomeBlock } from "./types";
 
 /**
@@ -16,7 +17,7 @@ import type { Device, FigureLook, HeroSlide, HomeBlock } from "./types";
  * own media store (`/api/media/med_…`, checked to exist) or one of the built-in brand images (allow-list). Nothing
  * here is ever fetched from a URL an admin typed.
  */
-export const HOMEPAGE_LIMITS = { slides: 6, headlineLines: 3, seoGroups: 3, seoLinks: 24, seoParagraphs: 3, ambassadorProducts: 4, limitedProducts: 3, editionMax: 100_000, spotlights: 6, spotlightDetails: 5, points: 4, tapeWords: 8, tapeWordLength: 32, lookbookLooks: 8, lookbookPieces: 4, lookbookFirstNumber: 999 } as const;
+export const HOMEPAGE_LIMITS = { slides: 6, headlineLines: 3, seoGroups: 3, seoLinks: 24, seoParagraphs: 3, ambassadorProducts: 4, limitedProducts: 3, editionMax: 100_000, spotlights: 6, spotlightDetails: 5, points: 4, tapeWords: 8, tapeWordLength: 32, lookBundleMax: LOOK_BUNDLE_MAX_PERCENT, lookBundleDefault: LOOK_BUNDLE_DEFAULT_PERCENT, lookbookLooks: 8, lookbookPieces: 4, lookbookFirstNumber: 999 } as const;
 
 export interface StoredHeroSlide {
   id: string;
@@ -141,6 +142,10 @@ export interface StoredLookbookLook {
   crops?: Record<string, LookbookCrop>;
   /** LB-B7: a tappable dot on the figure per piece, as fractions of the figure (keyed by product id). */
   hotspots?: Record<string, LookbookHotspot>;
+  /** LB-B4: this look's own "buy the whole look" %; absent / null = the lookbook's default. 0 = none for this look. */
+  bundlePercent?: number | null;
+  /** LB-D6: a short film of this look — an id in lib/brand/films.json (built by scripts/build-brand-film.py), never a URL. */
+  film?: string;
 }
 
 /** A point on the figure: `x` across, `y` down, both fractions 0–1 of the cut-out image. */
@@ -186,6 +191,18 @@ export interface StoredLookbook {
   theme?: LookbookTheme;
   /** LB-A8: id of the homepage section the lookbook follows; absent = its built-in place. */
   after?: string;
+  /** LB-B4: "buy the whole look" discount; absent = off. Also needs LOOKBOOK_BUNDLES_ENABLED=true (kill switch). */
+  bundle?: { enabled: boolean; defaultPercent: number };
+  /**
+   * LB-D3: homepage only — show this published library lookbook (its slug) instead of the looks saved here. The
+   * homepage keeps its own on/off, place, devices and schedule. Absent / not published = the looks saved here.
+   */
+  source?: string;
+  /**
+   * LB-C4: show customers' own #WearTheHood photos of each look's pieces (only approved posts the customer chose to
+   * publish). Absent / false = off.
+   */
+  ugc?: boolean;
 }
 
 export type LandingLayout = "store" | "drop";
@@ -595,6 +612,20 @@ function lookbookTheme(v: unknown, where: string): LookbookTheme | undefined {
   return stage === "light" && font === "lexend" && speed === "normal" ? undefined : { stage, font, speed };
 }
 
+/** LB-B4: a whole-number % from 0 to the cap in code (LOOK_BUNDLE_MAX_PERCENT) — never a client-chosen amount. */
+function bundlePercent(v: unknown, where: string): number {
+  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0 || v > LOOK_BUNDLE_MAX_PERCENT) throw new ValidationError(`${where}: a whole number from 0 to ${LOOK_BUNDLE_MAX_PERCENT}%.`);
+  return v;
+}
+
+function lookBundle(v: unknown, where: string): StoredLookbook["bundle"] | undefined {
+  if (v === null || v === undefined) return undefined;
+  const o = asObject(v);
+  rejectUnknownFields(o, ["enabled", "defaultPercent"]);
+  // No default sent = the owner's default (20%); 0 is a valid choice (only looks with their own % get a discount).
+  return { enabled: o.enabled === true, defaultPercent: bundlePercent(o.defaultPercent ?? LOOK_BUNDLE_DEFAULT_PERCENT, `${where} default discount`) };
+}
+
 /** LB-A8: ids of the sections a layout's lookbook may follow (its own built-in blocks, not itself). */
 export const LOOKBOOK_AFTER_IDS: Record<LandingLayout, ReadonlySet<string>> = {
   store: new Set(MOCK_HOMEPAGE.filter((b) => b.type !== "runway_lookbook").map((b) => b.id)),
@@ -616,7 +647,13 @@ function lookbookTargeting(o: Record<string, unknown>, where: string): Pick<Stor
 
 export function parseLookbook(raw: unknown, where = "Runway lookbook", afterIds: ReadonlySet<string> = LOOKBOOK_AFTER_IDS.store): StoredLookbook {
   const o = asObject(raw);
-  rejectUnknownFields(o, ["enabled", "title", "blurb", "ctaLabel", "firstNumber", "rail", "railImage", "looks", "startsAt", "endsAt", "devices", "credit", "theme", "after"]);
+  rejectUnknownFields(o, ["enabled", "title", "blurb", "ctaLabel", "firstNumber", "rail", "railImage", "looks", "startsAt", "endsAt", "devices", "credit", "theme", "after", "bundle", "source", "ugc"]);
+  let source: string | undefined;
+  if (o.source !== undefined && o.source !== null && o.source !== "") {
+    if (typeof o.source !== "string" || o.source.length > 50 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(o.source)) throw new ValidationError(`${where}: choose a lookbook from the library list.`);
+    source = o.source;
+  }
+  const bundle = lookBundle(o.bundle, where);
   // LB-A8: one of this layout's sections, or none (the built-in place).
   let after: string | undefined;
   if (o.after !== undefined && o.after !== null && o.after !== "") {
@@ -640,7 +677,13 @@ export function parseLookbook(raw: unknown, where = "Runway lookbook", afterIds:
     looks: o.looks.map((l, i) => {
       const w = `${where} look ${i + 1}`;
       const lo = asObject(l);
-      rejectUnknownFields(lo, ["image", "alt", "productIds", "href", "model", "name", "story", "crops", "hotspots"]);
+      rejectUnknownFields(lo, ["image", "alt", "productIds", "href", "model", "name", "story", "crops", "hotspots", "bundlePercent", "film"]);
+      // LB-D6: a built film id from the allow-list (own-property lookup), or none.
+      let film: string | undefined;
+      if (lo.film !== undefined && lo.film !== null && lo.film !== "") {
+        if (typeof lo.film !== "string" || !getFilm(lo.film)) throw new ValidationError(`${where} look ${i + 1}: choose one of the films.`);
+        film = lo.film;
+      }
       // An uploaded photo or one of the built-in looks — never a URL an admin typed.
       const image = typeof lo.image === "string" && (MEDIA_RE.test(lo.image) || LOOKBOOK_BUILTIN.has(lo.image)) ? lo.image : null;
       if (!image) throw new ValidationError(`${w}: upload a cut-out photo or choose a built-in look.`);
@@ -659,12 +702,17 @@ export function parseLookbook(raw: unknown, where = "Runway lookbook", afterIds:
         ...(story ? { story } : {}),
         ...(crops ? { crops } : {}),
         ...(hotspots ? { hotspots } : {}),
+        ...(lo.bundlePercent === null || lo.bundlePercent === undefined || lo.bundlePercent === "" ? {} : { bundlePercent: bundlePercent(lo.bundlePercent, `${w} discount`) }),
+        ...(film ? { film } : {}),
       };
     }),
     ...lookbookTargeting(o, where),
     ...(credit ? { credit } : {}),
     ...(theme ? { theme } : {}),
     ...(after ? { after } : {}),
+    ...(bundle ? { bundle } : {}),
+    ...(source ? { source } : {}),
+    ...(o.ugc === true ? { ugc: true } : {}),
   };
 }
 

@@ -11,7 +11,7 @@ import { type HoldColour, SoldOutHold } from "./sold-out-hold";
 import { ProductPicker } from "./taxonomy";
 import { RunwayLookbook } from "@/components/store/runway-lookbook";
 import { pieceWarning } from "@/lib/cms/lookbook-admin";
-import { fitSignature, type UploadKind, uploadMedia } from "./upload-media";
+import { fitCutout, fitSignature, type UploadKind, uploadMedia } from "./upload-media";
 import { progressPhase, type UploadPhase, UploadProgress } from "./upload-progress";
 import { AButton, AIcon, AInput, ALabel, ASelect, ATextarea, Card, Confirm, ErrorState, FormDialog, PageHeader, StatusBadge } from "./ui";
 
@@ -31,6 +31,8 @@ interface View {
   lookbookStats: { since: string; store: LookStatsRow[]; drop: LookStatsRow[] };
   /** LB-A8: the sections of each layout the lookbook may follow, in page order. */
   lookbookAfter: Record<LandingLayout, { id: string; label: string }[]>;
+  /** LB-D3: library lookbooks the homepage lookbook can show. */
+  library: { slug: string; title: string; status: string }[];
   /** Film ids built by scripts/build-brand-film.py. */
   films: string[];
   productTitles: Record<string, string>;
@@ -40,10 +42,13 @@ interface View {
   envLayout: LandingLayout | null;
   /** What the store shows right now. */
   liveLayout: LandingLayout;
-  limits: { slides: number; headlineLines: number; seoGroups: number; seoLinks: number; seoParagraphs: number; ambassadorProducts: number; limitedProducts: number; editionMax: number; spotlights: number; spotlightDetails: number; points: number; tapeWords: number; tapeWordLength: number; lookbookLooks: number; lookbookPieces: number; lookbookFirstNumber: number };
+  limits: { slides: number; headlineLines: number; seoGroups: number; seoLinks: number; seoParagraphs: number; ambassadorProducts: number; limitedProducts: number; editionMax: number; spotlights: number; spotlightDetails: number; points: number; tapeWords: number; tapeWordLength: number; lookbookLooks: number; lookbookPieces: number; lookbookFirstNumber: number; lookBundleMax: number; lookBundleDefault: number };
 }
 
-interface LookStatsRow {
+/** Limits the lookbook form needs (homepage view or library view). */
+export type LookbookLimits = Pick<View["limits"], "lookbookLooks" | "lookbookPieces" | "lookbookFirstNumber" | "lookBundleMax" | "lookBundleDefault">;
+
+export interface LookStatsRow {
   look: number;
   view: number;
   piece: number;
@@ -53,7 +58,7 @@ interface LookStatsRow {
   addRate: number;
 }
 
-interface StyleStock {
+export interface StyleStock {
   styleId: string;
   colours: (HoldColour & { sku: string; sizes: { label: string; stock: number }[] })[];
 }
@@ -105,7 +110,7 @@ function Check({ id, checked, onChange, label }: { id: string; checked: boolean;
   );
 }
 
-function Field({ id, label, help, children }: { id: string; label: string; help?: string; children: React.ReactNode }) {
+export function Field({ id, label, help, children }: { id: string; label: string; help?: string; children: React.ReactNode }) {
   return (
     <div className="space-y-1.5">
       <ALabel htmlFor={id}>{label}</ALabel>
@@ -135,13 +140,18 @@ function ImagePicker({ id, label, value, onChange, builtIns, allowNone, help, as
   const signature = kind === "signature";
   async function upload(file: File | undefined) {
     if (!file) return;
-    if (kind === "cutout" && file.type !== "image/png") return notify("error", "A cut-out must be a PNG with a transparent background.");
+    // "Use as uploaded" cut-outs must already be transparent PNGs; "Remove plain background" takes a JPEG or PNG photo.
+    if (kind === "cutout" && fit === "original" && file.type !== "image/png") return notify("error", "A ready cut-out must be a PNG with a transparent background — or choose “Remove plain background”.");
     if (file.type !== "image/jpeg" && file.type !== "image/png") return notify("error", "Use a JPEG or PNG image.");
     try {
       let body: Blob = file;
       if (signature && fit === "auto") {
         setPhase({ step: "preparing" });
         body = await fitSignature(file);
+      } else if (kind === "cutout" && fit === "auto") {
+        // LB-A4: in this browser only — the photo isn't sent anywhere else.
+        setPhase({ step: "preparing" });
+        body = await fitCutout(file);
       }
       setPhase({ step: "sending", pct: 0 });
       const done = await uploadMedia(body, { kind, onProgress: (pct) => setPhase(progressPhase(pct)) });
@@ -160,13 +170,17 @@ function ImagePicker({ id, label, value, onChange, builtIns, allowNone, help, as
       <div className="flex items-start gap-3">
         <Preview src={value} className={aspect} contain={signature} />
         <div className="min-w-0 flex-1 space-y-2">
-          {signature ? (
-            <div role="radiogroup" aria-label="How to use the uploaded signature" className="space-y-1.5">
-              {(
-                [
-                  ["auto", "Auto-fit (recommended)", "Any size or photo of paper: white paper turns transparent, empty edges are trimmed and it's sized for the page."],
-                  ["original", "Use as uploaded", "Exactly your file. Best for a ready transparent PNG; a JPEG keeps its white box."],
-                ] as const
+          {signature || kind === "cutout" ? (
+            <div role="radiogroup" aria-label={signature ? "How to use the uploaded signature" : "How to prepare the cut-out"} className="space-y-1.5">
+              {(signature
+                ? ([
+                    ["auto", "Auto-fit (recommended)", "Any size or photo of paper: white paper turns transparent, empty edges are trimmed and it's sized for the page."],
+                    ["original", "Use as uploaded", "Exactly your file. Best for a ready transparent PNG; a JPEG keeps its white box."],
+                  ] as const)
+                : ([
+                    ["auto", "Remove plain background", "For a head-to-toe photo on a plain, even backdrop (studio wall, white sheet). Done in this browser; the edges are trimmed and it's sized for the stage. Check the preview."],
+                    ["original", "Use as uploaded", "Your file exactly — it must already be a PNG with a transparent background."],
+                  ] as const)
               ).map(([v, title, note]) => (
                 <label key={v} className={cn("flex cursor-pointer items-start gap-2 rounded-md border p-2 text-xs", fit === v ? "border-primary bg-primary/5" : "border-border", busy && "pointer-events-none opacity-60")}>
                   <input type="radio" name={`${id}-fit`} value={v} checked={fit === v} disabled={busy} onChange={() => setFit(v)} className="mt-0.5 accent-[hsl(var(--primary))]" />
@@ -181,7 +195,7 @@ function ImagePicker({ id, label, value, onChange, builtIns, allowNone, help, as
           <label className={cn("inline-flex h-8 cursor-pointer items-center gap-2 rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent", busy && "pointer-events-none opacity-50")}>
             <AIcon icon={ImageUpload01Icon} />
             {busy ? "Uploading…" : signature ? "Upload signature" : kind === "cutout" ? "Upload cut-out (PNG)" : "Upload photo"}
-            <input id={id} type="file" accept={kind === "cutout" ? "image/png" : "image/jpeg,image/png"} className="sr-only" disabled={busy} onChange={(e) => void upload(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
+            <input id={id} type="file" accept={kind === "cutout" && fit === "original" ? "image/png" : "image/jpeg,image/png"} className="sr-only" disabled={busy} onChange={(e) => void upload(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
           </label>
           <UploadProgress phase={phase} />
           <ASelect label={`${label}: choose`} className="w-full" value={value ?? "__none"} onValueChange={(v) => onChange(v === "__none" ? null : v)} options={options} />
@@ -539,7 +553,7 @@ export function HomepageScreen() {
             : ""}
         </p>
         {lookbook !== null ? (
-          <LookbookFields key={target} value={lookbook} onChange={editLookbook} builtIns={view.lookbookImages} stock={view.stock} stats={view.lookbookStats[target]} statsSince={view.lookbookStats.since} afterOptions={view.lookbookAfter[target]} titles={titles} onTitles={(t) => setTitles((x) => ({ ...x, ...t }))} limits={view.limits} disabled={!canEdit} />
+          <LookbookFields key={target} value={lookbook} onChange={editLookbook} builtIns={view.lookbookImages} stock={view.stock} stats={view.lookbookStats[target]} statsSince={view.lookbookStats.since} afterOptions={view.lookbookAfter[target]} library={view.library} films={view.films} titles={titles} onTitles={(t) => setTitles((x) => ({ ...x, ...t }))} limits={view.limits} disabled={!canEdit} />
         ) : null}
       </Card>
 
@@ -1238,7 +1252,12 @@ function HotspotFields({ id, image, label, value, onChange }: { id: string; imag
   );
 }
 
-function LookbookFields({ value, onChange, builtIns, stock, stats, statsSince, afterOptions, titles, onTitles, limits, disabled }: { value: StoredLookbook; onChange: (v: StoredLookbook) => void; builtIns: string[]; stock: Record<string, StyleStock>; stats: LookStatsRow[]; statsSince: string; afterOptions: { id: string; label: string }[]; titles: Record<string, string>; onTitles: (t: Record<string, string>) => void; limits: View["limits"]; disabled: boolean }) {
+/**
+ * The lookbook form. `mode="homepage"`: the homepage card (place on the page, devices, schedule, library source).
+ * `mode="page"`: a library lookbook (Admin → Lookbooks) — its own page, so no placement, devices or schedule.
+ */
+export function LookbookFields({ value, onChange, builtIns, stock, stats, statsSince, afterOptions, titles, onTitles, limits, disabled, mode = "homepage", library = [], films = [] }: { value: StoredLookbook; onChange: (v: StoredLookbook) => void; builtIns: string[]; stock: Record<string, StyleStock>; stats: LookStatsRow[]; statsSince: string; afterOptions: { id: string; label: string }[]; titles: Record<string, string>; onTitles: (t: Record<string, string>) => void; limits: LookbookLimits; disabled: boolean; mode?: "homepage" | "page"; library?: { slug: string; title: string; status: string }[]; films?: string[] }) {
+  const home = mode === "homepage";
   const id = useId();
   const set = (patch: Partial<StoredLookbook>) => onChange({ ...value, ...patch });
   const setLook = (i: number, patch: Partial<StoredLookbook["looks"][number]>) => set({ looks: value.looks.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
@@ -1247,7 +1266,18 @@ function LookbookFields({ value, onChange, builtIns, stock, stats, statsSince, a
     <fieldset disabled={disabled} className="space-y-5">
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-4">
-          <Check id={`${id}-on`} checked={value.enabled} onChange={(v) => set({ enabled: v })} label="Show the runway lookbook on the homepage" />
+          <Check id={`${id}-on`} checked={value.enabled} onChange={(v) => set({ enabled: v })} label={home ? "Show the runway lookbook on the homepage" : "Show this lookbook (its page and the list)"} />
+          {home && library.length ? (
+            <Field id={`${id}-src`} label="Looks from" help="A library lookbook brings its own published looks, text and discount; the homepage keeps its on/off, place, devices and dates. Edit library lookbooks in Admin → Lookbooks.">
+              <ASelect
+                label="Looks from"
+                className="w-full"
+                value={value.source ?? "__here"}
+                onValueChange={(v) => set({ source: v === "__here" ? undefined : v })}
+                options={[{ value: "__here", label: "The looks saved here" }, ...library.map((l) => ({ value: l.slug, label: `Library: ${l.title}${l.status === "published" ? "" : ` (${l.status} — not shown until published)`}` }))]}
+              />
+            </Field>
+          ) : null}
           <Field id={`${id}-t`} label="Title" help="Up to 40 characters, e.g. Autumn Winter 2026.">
             <AInput id={`${id}-t`} value={value.title} maxLength={40} onChange={(e) => set({ title: e.target.value })} />
           </Field>
@@ -1278,6 +1308,7 @@ function LookbookFields({ value, onChange, builtIns, stock, stats, statsSince, a
         </div>
       </div>
 
+      {home ? (
       <div className="grid gap-3 sm:grid-cols-3">
         <Field id={`${id}-dv`} label="Show on">
           <ASelect
@@ -1299,6 +1330,7 @@ function LookbookFields({ value, onChange, builtIns, stock, stats, statsSince, a
           <AInput id={`${id}-en`} type="datetime-local" value={toLocalInput(value.endsAt)} onChange={(e) => set({ endsAt: fromLocalInput(e.target.value) })} />
         </Field>
       </div>
+      ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field id={`${id}-th`} label="Stage">
@@ -1310,13 +1342,43 @@ function LookbookFields({ value, onChange, builtIns, stock, stats, statsSince, a
         <Field id={`${id}-sp`} label="Scroll per look">
           <ASelect label="Scroll per look" className="w-full" value={value.theme?.speed ?? "normal"} onValueChange={(v) => set({ theme: { stage: value.theme?.stage ?? "light", font: value.theme?.font ?? "lexend", speed: v === "slow" || v === "fast" ? v : "normal" } })} options={[{ value: "slow", label: "Slow (more scroll)" }, { value: "normal", label: "Normal" }, { value: "fast", label: "Fast (less scroll)" }]} />
         </Field>
-        <Field id={`${id}-af`} label="Place on the page">
-          <ASelect label="Place on the page" className="w-full" value={value.after ?? "__builtin"} onValueChange={(v) => set({ after: v === "__builtin" ? undefined : v })} options={[{ value: "__builtin", label: "Built-in place" }, ...afterOptions.map((o) => ({ value: o.id, label: `After: ${o.label}` }))]} />
-        </Field>
+        {home ? (
+          <Field id={`${id}-af`} label="Place on the page">
+            <ASelect label="Place on the page" className="w-full" value={value.after ?? "__builtin"} onValueChange={(v) => set({ after: v === "__builtin" ? undefined : v })} options={[{ value: "__builtin", label: "Built-in place" }, ...afterOptions.map((o) => ({ value: o.id, label: `After: ${o.label}` }))]} />
+          </Field>
+        ) : null}
       </div>
       <Field id={`${id}-cr`} label="Shoot credit (optional)" help="Up to 80 characters, e.g. Shot by Asha Rao · Mumbai. Shown small under the text.">
         <AInput id={`${id}-cr`} value={value.credit ?? ""} maxLength={80} onChange={(e) => set({ credit: e.target.value || undefined })} />
       </Field>
+      <div className="space-y-1">
+        <Check id={`${id}-ugc`} checked={value.ugc === true} onChange={(v) => set({ ugc: v || undefined })} label="Show customers' photos of each look's pieces (#WearTheHood)" />
+        <p className="pl-6 text-xs text-muted-foreground">
+          Only photos a customer chose to publish and you approved in Admin → #WearTheHood, tagged with a piece of the look. A camera button on the look opens them. Customers who don&apos;t want to share simply don&apos;t — nothing is asked here.
+        </p>
+      </div>
+
+      <fieldset className="space-y-3 rounded-lg border border-border p-3">
+        <legend className="px-1 text-sm font-medium">&ldquo;Buy the whole look&rdquo; discount</legend>
+        <Check id={`${id}-bd`} checked={value.bundle?.enabled ?? false} onChange={(v) => set({ bundle: { enabled: v, defaultPercent: value.bundle?.defaultPercent ?? limits.lookBundleDefault } })} label="Give a discount when every piece of a look is in the bag" />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field id={`${id}-bp`} label="Default discount (%)" help={`0–${limits.lookBundleMax}%, whole numbers (starts at ${limits.lookBundleDefault}%). Used for every look that has no % of its own. 0 = only looks with their own %.`}>
+            <AInput
+              id={`${id}-bp`}
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={limits.lookBundleMax}
+              step={1}
+              value={value.bundle?.defaultPercent ?? limits.lookBundleDefault}
+              onChange={(e) => set({ bundle: { enabled: value.bundle?.enabled ?? false, defaultPercent: e.target.value === "" ? 0 : Number(e.target.value) } })}
+            />
+          </Field>
+          <p className="self-end text-xs text-muted-foreground">
+            One unit of each piece gets the % off, in the bag and at checkout (the server works it out). It also needs <b>Admin → Settings → Checkout → Lookbook &ldquo;buy the whole look&rdquo; discounts</b> switched on — switching that off stops every lookbook discount at once. A safety limit of {limits.lookBundleMax}% is fixed in the code.
+          </p>
+        </div>
+      </fieldset>
 
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-3">
@@ -1430,6 +1492,24 @@ function LookbookFields({ value, onChange, builtIns, stock, stats, statsSince, a
                     </details>
                   ) : null}
                 </div>
+                {films.length ? (
+                  <Field id={`${id}-fm${i}`} label="Video (optional)" help="A short film of this look, made by us and built with scripts/build-brand-film.py. Visitors open it with the play button; it loads only then.">
+                    <ASelect label="Video" className="w-full" value={look.film ?? "__none"} onValueChange={(v) => setLook(i, { film: v === "__none" ? undefined : v })} options={[{ value: "__none", label: "No video" }, ...films.map((f) => ({ value: f, label: f }))]} />
+                  </Field>
+                ) : null}
+                <Field id={`${id}-bl${i}`} label="This look's discount (%)" help={`Empty = the default (${value.bundle?.defaultPercent ?? limits.lookBundleDefault}%). 0 = no discount for this look. Up to ${limits.lookBundleMax}%. Needs 2+ pieces.`}>
+                  <AInput
+                    id={`${id}-bl${i}`}
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={limits.lookBundleMax}
+                    step={1}
+                    placeholder={`Default (${value.bundle?.defaultPercent ?? limits.lookBundleDefault}%)`}
+                    value={look.bundlePercent ?? ""}
+                    onChange={(e) => setLook(i, { bundlePercent: e.target.value === "" ? null : Number(e.target.value) })}
+                  />
+                </Field>
                 <Field id={`${id}-h${i}`} label="Button link (optional)" help="A page on this store, e.g. /collections/autumn. Empty = the first piece's page (no pieces = no button).">
                   <AInput id={`${id}-h${i}`} value={look.href ?? ""} maxLength={200} onChange={(e) => setLook(i, { href: e.target.value.trim() === "" ? null : e.target.value })} />
                 </Field>

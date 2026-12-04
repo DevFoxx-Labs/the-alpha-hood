@@ -40,6 +40,13 @@
   shared between instances. Move to a database store (MySQL first + PostgreSQL + MongoDB + memory, contract tests)
   when analytics gets its own store. Counts are per look *number* — reordering looks mixes old and new counts.
 - 🟡 "Adds" are add-to-bag clicks from the lookbook, not orders; no order attribution to a look yet.
+- 🟠 **B4 bundle discount ignores the lookbook's "Show on" (phones / desktop)**: a lookbook shown only on phones still
+  discounts every web cart that holds the whole look. The cart can't know the device reliably (no user-agent sniffing).
+  Decide: keep (document) or drop device targeting for discounted lookbooks.
+- 🟡 Library lookbook counts (D4) are per page in server memory, like the homepage ones.
+- 🟡 A4 removes plain, even backdrops only. Busy backgrounds need an edited PNG. An outside free service is optional and
+  not built: it would add a processor to the Privacy Notice.
+- 🟡 C4 customer photos refresh with the page cache (minutes) after a post is approved or removed.
 - 🟡 LB-A6 dark stage and Anton font were type-checked and tested in unit tests, not seen in a browser (the preview's
   lookbook uses the built-in light / Lexend theme). Check once after choosing them in the admin.
 - 🟡 Hotspot dots sit on the figure image's box; a cut-out with a lot of empty space around the figure needs the dots

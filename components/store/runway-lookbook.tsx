@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft01Icon, ArrowRight01Icon, FavouriteIcon, PlusSignIcon, Search01Icon, Share08Icon, ShoppingBag01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, ArrowRight01Icon, Camera01Icon, FavouriteIcon, PlayCircleIcon, PlusSignIcon, Search01Icon, Share08Icon, ShoppingBag01Icon } from "@hugeicons/core-free-icons";
 import { Icon } from "@/components/ui/icon";
 import {
   easeInOut,
@@ -84,6 +84,12 @@ export type RunwayLook = {
   /** Look name ("Street Uniform") and a styling note, under the look number. */
   name?: string | null;
   story?: string | null;
+  /** "Buy the whole look" % shown with "Add the look" (display only; the bag prices it). */
+  bundlePercent?: number | null;
+  /** The look has a film: a "Watch" button calls `onWatchLook`. */
+  hasFilm?: boolean;
+  /** Number of customer photos of this look (a "Customer photos" button calls `onPhotosLook`). */
+  photos?: number;
   /** Responsive sources for the figure (e.g. from next/image getImageProps). */
   srcSet?: string;
   sizes?: string;
@@ -125,6 +131,10 @@ export type RunwayLookbookProps = {
   /** "Save look" heart on the stage (look index) and whether the look counts as saved. */
   onSaveLook?: (look: number) => void;
   isLookSaved?: (look: number) => boolean;
+  /** "Customer photos (n)" button on the stage (look index), for looks with photos. */
+  onPhotosLook?: (look: number) => void;
+  /** "Watch" button on the stage (look index), for looks with a film. */
+  onWatchLook?: (look: number) => void;
   /** "Share" button on the stage (look index). */
   onShareLook?: (look: number) => void;
   /** A rail card's link was followed (look index, piece index). */
@@ -245,6 +255,8 @@ export function RunwayLookbook({
   onSaveLook,
   isLookSaved,
   onShareLook,
+  onWatchLook,
+  onPhotosLook,
   onPieceClick,
   onHotspot,
   credit = null,
@@ -695,6 +707,7 @@ export function RunwayLookbook({
                   <button type="button" className="rwl-shop rwl-cap" onClick={() => onAddLook(index)} aria-haspopup="dialog">
                     Add the look
                     <span className="rwl-sr">{" " + number + " to bag"}</span>
+                    {look?.bundlePercent ? <span className="rwl-off">{" · " + look.bundlePercent + "% off"}</span> : null}
                   </button>
                 ) : null}
                 {onSaveLook && (look?.products?.length ?? 0) > 0 ? (
@@ -706,6 +719,16 @@ export function RunwayLookbook({
                     onClick={() => onSaveLook(index)}
                   >
                     <Icon icon={FavouriteIcon} size={16} strokeWidth={1.5} fill={isLookSaved?.(index) ? "currentColor" : "none"} />
+                  </button>
+                ) : null}
+                {onPhotosLook && (look?.photos ?? 0) > 0 ? (
+                  <button type="button" className="rwl-icon-btn" aria-label={"Customer photos of look " + number + ", " + look!.photos} aria-haspopup="dialog" onClick={() => onPhotosLook(index)}>
+                    <Icon icon={Camera01Icon} size={17} strokeWidth={1.5} />
+                  </button>
+                ) : null}
+                {onWatchLook && look?.hasFilm ? (
+                  <button type="button" className="rwl-icon-btn" aria-label={"Watch look " + number} aria-haspopup="dialog" onClick={() => onWatchLook(index)}>
+                    <Icon icon={PlayCircleIcon} size={17} strokeWidth={1.5} />
                   </button>
                 ) : null}
                 {onShareLook ? (

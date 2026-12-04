@@ -4,6 +4,8 @@ import type { Paise } from "@/lib/format";
 import { priceCart, type PaymentMethod, type PriceBreakdown } from "@/lib/pricing/price-cart";
 import { DEMO_COUPONS, isCouponLive, type Coupon } from "@/lib/promotions/coupons";
 import { lookupCoupon } from "@/lib/promotions/lookup";
+import { type Look, LOOKS } from "@/lib/promotions/looks";
+import { currentLookbookBundles } from "@/lib/cms/lookbook-bundle-live";
 
 /**
  * Bag service (CART-01/02/05): the one place a cart is read, validated and priced. Used by the bag,
@@ -33,6 +35,11 @@ export interface CartView {
   hasIssues: boolean;
   /** Lines that can be bought (status ≠ unavailable). */
   purchasable: CartLineView[];
+  /**
+   * LB-B4: the lookbook's "buy the whole look" offers this view was priced with. Checkout prices with the same list,
+   * so the quote and the order agree; a change in between makes place() refuse with "total changed".
+   */
+  looks: Look[];
 }
 
 export interface PricingContext {
@@ -42,6 +49,8 @@ export interface PricingContext {
   shipState?: string | null;
   customer?: { orderCount: number; couponUses: Record<string, number> } | null;
   now?: Date;
+  /** LB-B4: lookbook offers, added to the built-in Shop-the-Look offers. Absent = none. */
+  looks?: Look[];
 }
 
 const EMPTY = (ctx: PricingContext): CartView => ({
@@ -51,6 +60,7 @@ const EMPTY = (ctx: PricingContext): CartView => ({
   pricing: priceCart({ lines: [], now: ctx.now }),
   hasIssues: false,
   purchasable: [],
+  looks: [],
 });
 
 /**
@@ -65,6 +75,9 @@ export async function loadCartView(
   if (!cartId) return EMPTY(ctx);
   let cart = await adapter.cart.get(cartId);
   if (!cart) return EMPTY(ctx);
+  // LB-B4: the lookbook offers live right now (kill switch + schedule checked inside), unless the caller passed them.
+  const looks = ctx.looks ?? (await currentLookbookBundles());
+  ctx = { ...ctx, looks };
 
   const products = new Map<string, Product | null>();
   for (const id of new Set(cart.lines.map((l) => l.productId))) products.set(id, await adapter.getProductById(id));
@@ -116,6 +129,7 @@ export async function loadCartView(
     pricing: priceLines(purchasable, coupon, ctx),
     hasIssues: lines.some((l) => l.status !== "ok"),
     purchasable,
+    looks,
   };
 }
 
@@ -139,6 +153,8 @@ export function priceLines(lines: CartLineView[], coupon: Coupon | null, ctx: Pr
     shipState: ctx.shipState,
     customer: ctx.customer,
     now: ctx.now,
+    // Built-in Shop-the-Look offers first, then the lookbook's (a line belongs to at most one look).
+    ...(ctx.looks?.length ? { rules: { looks: [...LOOKS, ...ctx.looks] } } : {}),
   });
 }
 
@@ -148,7 +164,7 @@ export function listOffers(view: CartView, ctx: PricingContext = {}, extra: Coup
   const list = DEMO_COUPONS.filter((c) => isCouponLive(c, now));
   if (extra && !list.some((c) => c.code === extra.code)) list.push(extra);
   return list.map((c) => {
-    const p = priceLines(view.purchasable, c, ctx);
+    const p = priceLines(view.purchasable, c, { ...ctx, looks: view.looks });
     return {
       code: c.code,
       description: c.description,

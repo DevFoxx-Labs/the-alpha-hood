@@ -107,3 +107,125 @@ export async function fitSignature(file: Blob): Promise<Blob> {
   octx.drawImage(work, crop.x, crop.y, crop.w, crop.h, 0, 0, size.width, size.height);
   return new Promise((resolve, reject) => out.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't prepare the image."))), "image/png"));
 }
+
+// ── LB-A4: plain-background removal for lookbook cut-outs ─────────────────────────────────────────────────────────
+
+/** Cut-out size the server accepts (lib/catalog/cutout.ts): 1000–3000 px tall, ≤ 3000 px wide, taller than wide. */
+export const CUTOUT_TARGET = { minHeight: 1000, maxHeight: 2400, maxWidth: 3000 } as const;
+
+/**
+ * The pixel work of "Remove plain background", on raw RGBA (no DOM, so it can be tested). For studio photos on a
+ * plain, even backdrop — not a full AI matting:
+ * 1. the backdrop colour = the median of the border pixels;
+ * 2. flood-fill from every border pixel through pixels close to that colour (so a white shirt inside the figure is
+ *    kept — it isn't connected to the border through backdrop-coloured pixels) → transparent;
+ * 3. a soft edge: pixels next to the removed area that are only a little different get partial transparency;
+ * 4. the bounding box of what's left (alpha > 24), with a margin on the top and sides (the feet may touch the bottom).
+ * Returns the crop, or null when nothing (or everything) was removed — then the photo isn't on a plain backdrop.
+ */
+export function cutoutPixels(px: Uint8ClampedArray, width: number, height: number, tolerance = 34): { x: number; y: number; w: number; h: number; removed: number } | null {
+  const n = width * height;
+  const border: number[] = [];
+  for (let x = 0; x < width; x++) border.push(x, (height - 1) * width + x);
+  for (let y = 1; y < height - 1; y++) border.push(y * width, y * width + width - 1);
+  const median = (k: number) => {
+    const v = border.map((i) => px[i * 4 + k]).sort((a, b) => a - b);
+    return v[v.length >> 1];
+  };
+  const bg = [median(0), median(1), median(2)];
+  const dist = (i: number) => Math.hypot(px[i * 4] - bg[0], px[i * 4 + 1] - bg[1], px[i * 4 + 2] - bg[2]);
+  const removed = new Uint8Array(n);
+  const stack: number[] = [];
+  for (const i of border) {
+    if (!removed[i] && dist(i) <= tolerance) {
+      removed[i] = 1;
+      stack.push(i);
+    }
+  }
+  while (stack.length) {
+    const i = stack.pop()!;
+    const x = i % width, y = (i / width) | 0;
+    const next = [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, y > 0 ? i - width : -1, y < height - 1 ? i + width : -1];
+    for (const j of next) {
+      if (j >= 0 && !removed[j] && dist(j) <= tolerance) {
+        removed[j] = 1;
+        stack.push(j);
+      }
+    }
+  }
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    if (removed[i]) {
+      px[i * 4 + 3] = 0;
+      count++;
+      continue;
+    }
+    // Soft edge: a kept pixel touching the backdrop that is still close to its colour fades out a little.
+    const x = i % width, y = (i / width) | 0;
+    const touches = (x > 0 && removed[i - 1]) || (x < width - 1 && removed[i + 1]) || (y > 0 && removed[i - width]) || (y < height - 1 && removed[i + width]);
+    if (touches) {
+      const d = dist(i);
+      if (d < tolerance * 1.8) px[i * 4 + 3] = Math.min(px[i * 4 + 3], Math.round(255 * ((d - tolerance) / (tolerance * 0.8))));
+    }
+  }
+  if (count === 0 || count === n) return null;
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (px[(y * width + x) * 4 + 3] > 24) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < 0) return null;
+  const pad = Math.round((maxY - minY) * 0.02) + 2;
+  const x = Math.max(0, minX - pad), y = Math.max(0, minY - pad);
+  return { x, y, w: Math.min(width, maxX + pad + 1) - x, h: Math.min(height, maxY + 1) - y, removed: count / n };
+}
+
+/** Output size for a cut-out: tall enough for the server (≥ 1000 px), not more than needed (≤ 2400), never too wide. */
+export function cutoutSize(w: number, h: number): { width: number; height: number } {
+  let k = h < CUTOUT_TARGET.minHeight ? CUTOUT_TARGET.minHeight / h : Math.min(1, CUTOUT_TARGET.maxHeight / h);
+  if (w * k > CUTOUT_TARGET.maxWidth) k = CUTOUT_TARGET.maxWidth / w;
+  return { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) };
+}
+
+/**
+ * "Remove plain background" in the admin's browser (canvas, no extra package, nothing sent anywhere else): the photo
+ * comes back as a transparent PNG, trimmed and sized for the stage. A transparent side margin is added so the server's
+ * cut-out check (transparent edges) passes. The server still checks the result itself.
+ */
+export async function fitCutout(file: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(file).catch(() => {
+    throw new Error("That file couldn't be read as an image.");
+  });
+  const k = Math.min(1, WORK_MAX / Math.max(bitmap.width, bitmap.height));
+  const w = Math.max(1, Math.round(bitmap.width * k)), h = Math.max(1, Math.round(bitmap.height * k));
+  const work = document.createElement("canvas");
+  work.width = w;
+  work.height = h;
+  const ctx = work.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw new Error("This browser can't prepare the image. Upload a transparent PNG instead.");
+  ctx.drawImage(bitmap, 0, 0, w, h);
+  bitmap.close();
+  const data = ctx.getImageData(0, 0, w, h);
+  const crop = cutoutPixels(data.data, w, h);
+  if (!crop || crop.removed < 0.15) throw new Error("No plain background found. Use a photo on a plain, even backdrop, or upload a transparent PNG.");
+  ctx.putImageData(data, 0, 0);
+  // Side margin of 4 % each side, so the figure never touches the left/right edges.
+  const margin = Math.round(crop.w * 0.04) + 2;
+  const size = cutoutSize(crop.w + margin * 2, crop.h);
+  if (size.height < size.width * 1.2) throw new Error("The figure is wider than it is tall. Use a head-to-toe photo.");
+  const out = document.createElement("canvas");
+  out.width = size.width;
+  out.height = size.height;
+  const octx = out.getContext("2d");
+  if (!octx) throw new Error("This browser can't prepare the image. Upload a transparent PNG instead.");
+  octx.imageSmoothingQuality = "high";
+  const scale = size.height / crop.h;
+  octx.drawImage(work, crop.x, crop.y, crop.w, crop.h, Math.round(margin * scale), 0, Math.round(crop.w * scale), size.height);
+  return new Promise((resolve, reject) => out.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't prepare the image."))), "image/png"));
+}

@@ -8,7 +8,10 @@
  */
 export const LOOKBOOK_EVENT_KINDS = ["view", "piece", "add", "share", "save"] as const;
 export type LookbookEventKind = (typeof LOOKBOOK_EVENT_KINDS)[number];
-export type LookbookLayout = "store" | "drop";
+/** Where the lookbook is: a homepage layout, or a library page `lb-<slug>` (LB-D3). */
+export type LookbookLayout = "store" | "drop" | `lb-${string}`;
+const KEY_RE = /^lb-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const isKey = (v: unknown): v is LookbookLayout => v === "store" || v === "drop" || (typeof v === "string" && v.length <= 53 && KEY_RE.test(v));
 
 export interface LookbookEvent {
   layout: LookbookLayout;
@@ -24,7 +27,7 @@ export function parseLookbookEvent(body: unknown): LookbookEvent | null {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
   const b = body as Record<string, unknown>;
   if (Object.keys(b).some((k) => k !== "layout" && k !== "look" && k !== "kind")) return null;
-  if (b.layout !== "store" && b.layout !== "drop") return null;
+  if (!isKey(b.layout)) return null;
   if (typeof b.look !== "number" || !Number.isSafeInteger(b.look) || b.look < 1 || b.look > 999) return null;
   if (typeof b.kind !== "string" || !(LOOKBOOK_EVENT_KINDS as readonly string[]).includes(b.kind)) return null;
   return { layout: b.layout, look: b.look, kind: b.kind as LookbookEventKind };
@@ -54,17 +57,28 @@ export interface LookbookStatsRow extends LookbookCounts {
   addRate: number;
 }
 
-export function lookbookStats(): { since: string; store: LookbookStatsRow[]; drop: LookbookStatsRow[] } {
+export function lookbookStats(): { since: string; store: LookbookStatsRow[]; drop: LookbookStatsRow[]; pages: Record<string, LookbookStatsRow[]> } {
   const s = state();
   const out: { store: LookbookStatsRow[]; drop: LookbookStatsRow[] } = { store: [], drop: [] };
+  const pages: [string, LookbookStatsRow[]][] = [];
   for (const [key, c] of s.rows) {
-    const [layout, n] = key.split(":");
-    const row = { look: Number(n), ...c, addRate: c.view ? Math.round((c.add / c.view) * 1000) / 10 : 0 };
-    (layout === "drop" ? out.drop : out.store).push(row);
+    const cut = key.lastIndexOf(":");
+    const layout = key.slice(0, cut);
+    const row = { look: Number(key.slice(cut + 1)), ...c, addRate: c.view ? Math.round((c.add / c.view) * 1000) / 10 : 0 };
+    if (layout === "store") out.store.push(row);
+    else if (layout === "drop") out.drop.push(row);
+    else {
+      const slug = layout.slice(3);
+      const page = pages.find(([k]) => k === slug);
+      if (page) page[1].push(row);
+      else pages.push([slug, [row]]);
+    }
   }
-  out.store.sort((a, b) => a.look - b.look);
-  out.drop.sort((a, b) => a.look - b.look);
-  return { since: new Date(s.since).toISOString(), ...out };
+  const byLook = (a: LookbookStatsRow, b: LookbookStatsRow) => a.look - b.look;
+  out.store.sort(byLook);
+  out.drop.sort(byLook);
+  for (const [, rows] of pages) rows.sort(byLook);
+  return { since: new Date(s.since).toISOString(), ...out, pages: Object.fromEntries(pages) };
 }
 
 /** Tests only. */

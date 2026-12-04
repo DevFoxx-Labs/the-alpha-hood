@@ -1,6 +1,6 @@
 "use client";
 
-import { getImageProps } from "next/image";
+import Image, { getImageProps } from "next/image";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -44,8 +44,9 @@ export function lookCrop(j: number, k: number): { top: number; bottom: number } 
  * The share link for a look: its own page `/look/N` (with a per-look preview image for WhatsApp / Instagram), whose
  * "See it on the runway" opens the homepage at `/?look=N#<section>`.
  */
-export function lookShareUrl(origin: string, number: number): string {
-  return `${origin}/look/${number}`;
+export function lookShareUrl(origin: string, number: number, page?: string): string {
+  // LB-D3: a library page shares its own address with the look number (it opens at that look).
+  return page ? `${origin}/lookbook/${page}?look=${number}` : `${origin}/look/${number}`;
 }
 
 /** LB-A6 scroll per look (fraction of the stage height). */
@@ -60,10 +61,20 @@ function figureSources(src: string) {
 }
 
 const noSubscribe = () => () => {};
+const subscribeMotion = (cb: () => void) => {
+  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+};
 /** `?look=` of the URL the page was opened with (null on the server and without one). */
 const readLookParam = () => new URLSearchParams(window.location.search).get("look");
 
-export function RunwayLookbookBand({ block, looks, layout }: { block: LookbookBlock; looks: ResolvedLook[]; layout: LandingLayout }) {
+/**
+ * `layout`: the homepage layout, or `lb-<slug>` on a library page (LB-D3) — used for look counts and share links.
+ * `stickyTop` / `height` default to the homepage (under the store header, above the phone tab bar).
+ */
+export function RunwayLookbookBand({ block, looks, layout }: { block: LookbookBlock; looks: ResolvedLook[]; layout: LandingLayout | `lb-${string}` }) {
+  const page = layout.startsWith("lb-") ? layout.slice(3) : undefined;
   const { wishlist, toggleWishlist, setWishlisted, addToBag } = useStoreUI();
   const router = useRouter();
   const theme = block.theme ?? { stage: "light", font: "lexend", speed: "normal" };
@@ -72,6 +83,11 @@ export function RunwayLookbookBand({ block, looks, layout }: { block: LookbookBl
   const [piecesOf, setPiecesOf] = useState<number | null>(null);
   const [lookOf, setLookOf] = useState<number | null>(null);
   const [quick, setQuick] = useState<{ look: number; piece: number } | null>(null);
+  // LB-D6: the look whose film is open.
+  const [filmOf, setFilmOf] = useState<number | null>(null);
+  // LB-C4: the look whose customer photos are open.
+  const [photosOf, setPhotosOf] = useState<number | null>(null);
+  const reduceMotion = useSyncExternalStore(subscribeMotion, () => window.matchMedia("(prefers-reduced-motion: reduce)").matches, () => true);
   const param = useSyncExternalStore(noSubscribe, readLookParam, () => null);
   const startAt = lookIndexFromParam(param, block.firstNumber, looks.length);
 
@@ -99,6 +115,9 @@ export function RunwayLookbookBand({ block, looks, layout }: { block: LookbookBl
         note: l.model,
         name: l.name,
         story: l.story,
+        bundlePercent: l.bundlePercent,
+        hasFilm: !!l.film,
+        photos: l.ugc.length,
         products: l.pieces.map((p, j) => ({
           id: p.id,
           href: p.href,
@@ -119,6 +138,8 @@ export function RunwayLookbookBand({ block, looks, layout }: { block: LookbookBl
 
   const quickProduct = quick ? looks[quick.look]?.pieces[quick.piece]?.product : undefined;
   const sheetLook = piecesOf !== null ? looks[piecesOf] : undefined;
+  const filmLook = filmOf !== null ? looks[filmOf] : undefined;
+  const photosLook = photosOf !== null ? looks[photosOf] : undefined;
   const addLook = lookOf !== null ? looks[lookOf] : undefined;
   const saved = (i: number) => {
     const ids = looks[i]?.pieces.map((p) => p.id) ?? [];
@@ -128,7 +149,7 @@ export function RunwayLookbookBand({ block, looks, layout }: { block: LookbookBl
   const share = async (i: number) => {
     const look = looks[i];
     if (!look) return;
-    const url = lookShareUrl(window.location.origin, look.number);
+    const url = lookShareUrl(window.location.origin, look.number, page);
     const title = `${block.title} · Look ${look.number}${look.name ? ` — ${look.name}` : ""}`;
     count(i, "share");
     try {
@@ -204,8 +225,55 @@ export function RunwayLookbookBand({ block, looks, layout }: { block: LookbookBl
           showMessageToast(on ? `Look ${looks[i].number} saved to your wishlist` : `Look ${looks[i].number} removed from your wishlist`);
         }}
         onShareLook={(i) => void share(i)}
+        onWatchLook={setFilmOf}
+        onPhotosLook={setPhotosOf}
         ariaLabel={block.title}
       />
+
+      <Sheet open={photosLook !== undefined} onOpenChange={(v) => !v && setPhotosOf(null)}>
+        <SheetContent side="bottom" className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-5">
+          <SheetTitle className="text-[12px] font-bold uppercase tracking-[0.12em]">Worn by the pack · Look {photosLook?.number}</SheetTitle>
+          <SheetDescription className="mt-1 text-[12px]">Photos our customers chose to share, wearing pieces from this look.</SheetDescription>
+          <ul className="mt-4 grid grid-cols-2 gap-2.5">
+            {photosLook?.ugc.map((p) => (
+              <li key={p.id}>
+                <div className="relative aspect-[4/5] overflow-hidden bg-soft">
+                  <Image src={p.photo} alt={p.caption ? `${p.name}: ${p.caption}` : `Photo by ${p.name}`} fill sizes="(max-width: 512px) 50vw, 250px" className="object-cover" unoptimized />
+                </div>
+                <p className="mt-1.5 text-[12px] font-semibold">{p.name}</p>
+                {p.caption ? <p className="text-[12px] leading-snug text-ink-2">{p.caption}</p> : null}
+              </li>
+            ))}
+          </ul>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet open={filmLook !== undefined} onOpenChange={(v) => !v && setFilmOf(null)}>
+        <SheetContent side="bottom" className="mx-auto w-full max-w-md bg-black px-0 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 text-white">
+          <SheetTitle className="px-4 text-[12px] font-bold uppercase tracking-[0.12em] text-white">
+            {filmLook ? `Look ${filmLook.number}${filmLook.name ? ` · ${filmLook.name}` : ""}` : ""}
+          </SheetTitle>
+          <SheetDescription className="sr-only">A short film of this look</SheetDescription>
+          {filmLook?.film ? (
+            // Loaded only now (the visitor asked for it). Muted with controls; no autoplay for reduced motion.
+            <video
+              key={filmLook.film.mp4}
+              className="mt-3 block max-h-[70dvh] w-full bg-black object-contain"
+              style={{ aspectRatio: `${filmLook.film.width} / ${filmLook.film.height}` }}
+              poster={filmLook.film.poster}
+              controls
+              muted
+              playsInline
+              loop
+              preload="none"
+              autoPlay={!reduceMotion}
+            >
+              <source src={filmLook.film.webm} type="video/webm" />
+              <source src={filmLook.film.mp4} type="video/mp4" />
+            </video>
+          ) : null}
+        </SheetContent>
+      </Sheet>
 
       {quickProduct ? <QuickAddSheet product={quickProduct} open={!!quick} onOpenChange={(v) => !v && setQuick(null)} /> : null}
 

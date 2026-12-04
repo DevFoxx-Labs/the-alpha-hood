@@ -42,7 +42,7 @@ export interface EventMap {
   exchange_chosen: Record<string, never>;
   experiment_view: { experiment: string; variant: string };
   /** LB-D4 runway lookbook: which look (number on the stage) and what happened. No personal data. */
-  lookbook_interaction: { layout: "store" | "drop"; look: number; action: "view" | "piece" | "add" | "share" | "save" };
+  lookbook_interaction: { layout: "store" | "drop" | `lb-${string}`; look: number; action: "view" | "piece" | "add" | "share" | "save" };
 }
 
 export type EventName = keyof EventMap;

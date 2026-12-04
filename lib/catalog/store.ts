@@ -3,6 +3,7 @@ import type { Paise } from "@/lib/format";
 import type { CatalogSnapshot } from "./reader";
 import type { CollectionRule } from "./collection-rules";
 import type { HomepageContent } from "@/lib/cms/homepage";
+import type { LookbookLibrary } from "@/lib/cms/lookbook-library";
 import { normaliseSize, planCodeSync, type ProductCode, recordCodes, SKU_RE } from "@/lib/codes/format";
 
 /**
@@ -57,6 +58,8 @@ export interface CatalogDocs {
   shopAll?: string[] | null;
   /** Admin → Homepage: hero slides, campaign band, SEO block (lib/cms/homepage.ts). Absent = the built-in content. */
   homepage?: HomepageContent;
+  /** LB-D3 / A9: the lookbook library (lib/cms/lookbook-library.ts). Absent = none. */
+  lookbooks?: LookbookLibrary;
   /** Bumped by every admin save (optimistic lock, `replaceDocs`); absent = 0 (seeded / imported). */
   revision?: number;
 }

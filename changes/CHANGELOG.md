@@ -1,5 +1,105 @@
 # Change log
 
+## 2026-12-05 — LB-B4: lookbook discount default 20% (owner's clarification)
+
+**Asked for:** "यहाँ 20% का मतलब एक डिफ़ॉल्ट डिस्काउंट सेट करने का था" — 20% is the default discount for looks without
+their own %, not a limit.
+
+**Changed**
+- `LOOK_BUNDLE_DEFAULT_PERCENT = 20`:
+  - switching the lookbook discount on starts at 20%; the admin can change it;
+  - a save without a default gets 20%; 0 stays valid (then only looks with their own % get a discount);
+  - the admin form shows 20% as the starting value.
+- Safety cap `LOOK_BUNDLE_MAX_PERCENT` 20 → **50**, the same as the Shop-the-Look engine's own limit (`applyLooks`
+  skips anything above 50%). A typo or a compromised admin account still can't give 90% off.
+- Tests: 20% default, 50% allowed, 51 / 90 / 100 refused, pricing at 50%.
+- Docs: LOOKBOOK.md §9, the feature doc, known-gaps (the "20% minimum" question removed), owner-todo (ticked — the
+  owner confirmed in chat).
+
+**Verification**
+- `pnpm typecheck` ✓ · `pnpm lint` ✓ · `pnpm test` 1001/1001 ✓.
+
+## 2026-12-05 — LB-M3 batch 2: whole-look discount, lookbook library + pages, drafts and versions, customer photos, films, background tool
+
+**Asked for:** "LB-M3 वाला चरण शुरू करो", plus the owner's batch-2 decisions:
+- discount: a default and a per-look %, admin-managed, kill switch and race tests;
+- library pages with an archive;
+- drafts before publish;
+- optional customer photos;
+- optional videos made by us;
+- our own background tool.
+
+Details: `docs/alpha-hood-store-kit/LOOKBOOK.md` §9. How it works: `docs/features/home-runway-lookbook.md`.
+
+**Added**
+- **B4** "buy the whole look" discount (High tier):
+  - default % + per-look %, whole numbers 0–20, cap in code (`lib/cms/lookbook-bundle.ts`);
+  - kill switch `LOOKBOOK_BUNDLES_ENABLED` (Admin → Settings → Checkout, `.env.example`), fail closed;
+  - offers fed into the existing Shop-the-Look engine via `PricingContext.looks`;
+  - `loadCartView` loads them once; the checkout quote and place reuse them (a change in between → 409 `total_changed`);
+  - web only; archived and demo lookbooks never discount.
+- **D3** lookbook library:
+  - Admin → **Lookbooks** (new nav item) and `/api/admin/lookbooks`;
+  - store pages `/lookbook` (live + archive) and `/lookbook/<slug>` (full runway, share `?look=N`, OG image), plus sitemap entries;
+  - homepage "Looks from" a live library lookbook (`source`).
+- **A9**: draft / publish / earlier versions (last 5) / restore / archive / unarchive / delete (drafts and archived
+  only, with a confirmation). Optimistic revision; audit `content.lookbook.<action>`.
+- **C4**: customer photos per look (switch). Approved, customer-published #WearTheHood posts tagged with a piece of the
+  look, opened from a camera button.
+- **D6**: a film per look from the built-film allow-list, opened from a play button. Loads only when opened, muted,
+  no autoplay for reduced motion.
+- **A4**: "Remove plain background" in the cut-out picker:
+  - runs in the admin's browser: edge flood-fill, soft edge, trim, transparent side margin, sized 1000–2400 px;
+  - JPEG or PNG photo in, transparent PNG out; the server checks the result as before.
+- **Refactor:** `pickedStock` and `checkLookbookRefs` in `lib/cms/homepage-admin.ts` are shared by the homepage
+  and the library.
+
+**Threat model (additions)**
+- Customer-chosen or inflated discount → offers are built only on the server from saved content; no request field
+  reaches them (prevent, tested).
+- Admin typo or compromised admin → 0–20% cap in code, checked on save and on read; `applyLooks` also skips > 50%
+  (prevent, tested).
+- Discount abuse after switching off → kill switch read first, fail closed (prevent; detect via audit; recover by
+  switching off).
+- Stacking → one look per line, one unit, combo units excluded, coupon applied on the reduced value (prevent, tested).
+- Price change between quote and pay → 409 `total_changed` (prevent, race-tested). Two concurrent orders are each
+  charged the server total (tested).
+- Counter or POS use → web-only channel (prevent, tested).
+- Library drafts leaking to the store → the store reads only `published` (prevent, tested).
+- Deleting a live page that has shared links → refused; archive first (prevent, tested).
+- Bad page addresses or path tricks → slug regex + reserved words (prevent, tested).
+- Homepage pointing at an unknown lookbook → refused on save (prevent, tested).
+- Film URL / SSRF → allow-listed film ids only (prevent, tested).
+- Customer photos without consent → only approved posts under the existing `ugc_publish` consent (prevent).
+- The background tool sends photos nowhere (no processor).
+- Second review (`/security-review` by a separate reviewer) of the discount change: no high-confidence findings. One
+  business-rule gap logged: discounts ignore the lookbook's device setting.
+
+**DPDP**
+- No new personal data, cookie, consent purpose or processor.
+- Customer photos reuse #WearTheHood posts and their consent. The lawyer should confirm the notice covers showing them
+  next to looks (owner TODO).
+
+**Verification**
+- `pnpm typecheck` ✓ · `pnpm lint` ✓ · `pnpm test` 1001/1001 ✓. New tests:
+  - `lookbook-bundle.test.ts`: 10, incl. race tests;
+  - `lookbook-library.test.ts`: 9;
+  - `lookbook-m3b.test.ts`: 8, incl. background removal → server cut-out check.
+- `pnpm build` ✓ (local mock-data preview, throwaway `SECRET_BOX_KEY`).
+- `next start` checks:
+  - `/` 200 — runway still fine in headless Chrome at 1440 / 390 / 360 (keys, Next, no overflow, 0 errors);
+  - `/lookbook` 200 ("No lookbooks yet");
+  - `/lookbook/<unknown>` → "Page not found", noindex;
+  - `/api/admin/lookbooks` without sign-in → 401;
+  - `/admin/lookbooks` shell renders.
+- **Not seen in a browser:**
+  - a published library page, the discount in a real bag, the video and customer-photo sheets — the preview has no
+    own-backend data (library and photos need `COMMERCE_PROVIDER=own` + a database);
+  - the admin screens (sign-in needed).
+
+  These are covered by unit, integration and race tests only. Check them on a local MySQL dev store.
+- `.next` is a mock-data preview build. Rebuild before other use.
+
 ## 2026-12-04 — LB-M3 batch 1: look arrows + keys, shoot credit, drop claims, theme, placement, colour swatches, dots on the garment
 
 **Asked for:** "LB-M3 वाला चरण शुरू करो". LB-M3 has 13 parts. This is batch 1, the parts that need no owner decision.

@@ -214,6 +214,10 @@ export type HomeBlock = Targeting & { id: string } & (
           crops?: Record<string, { top: number; bottom: number; x: number }>;
           /** LB-B7: per-piece dot on the figure (fractions), keyed by product id. */
           hotspots?: Record<string, { x: number; y: number }>;
+          /** LB-B4: this look's own discount %; absent = the default. */
+          bundlePercent?: number | null;
+          /** LB-D6: id of a built film (lib/brand/films.json); absent = no video. */
+          film?: string;
         }[];
         /** LB-C5: shoot credit under the blurb. */
         credit?: string;
@@ -221,6 +225,8 @@ export type HomeBlock = Targeting & { id: string } & (
         theme?: { stage: "light" | "dark"; font: "lexend" | "anton"; speed: "slow" | "normal" | "fast" };
         /** LB-A8: id of the section this follows; absent = its built-in place. */
         after?: string;
+        /** LB-C4: show approved customer photos of each look's pieces. */
+        ugc?: boolean;
       }
     | {
         type: "seo";

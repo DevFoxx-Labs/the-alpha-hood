@@ -98,6 +98,7 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
       { env: "CHECKOUT_ENABLED", label: "Checkout", type: "bool", help: "Shoppers can place orders." },
       { env: "COD_ENABLED", label: "Cash on delivery", type: "bool", help: "Offered at checkout, within the COD order limit. Needs checkout on." },
       { env: "ACCOUNTS_ENABLED", label: "Customer accounts", type: "bool", help: "Sign-in, order history, returns and privacy actions." },
+      { env: "LOOKBOOK_BUNDLES_ENABLED", label: "Lookbook \"buy the whole look\" discounts", type: "bool", help: "The % off set in Admin → Homepage → Runway lookbook applies in the bag and at checkout. Off = no lookbook discount anywhere, at once (kill switch); saved %s stay for later." },
     ],
   },
   {

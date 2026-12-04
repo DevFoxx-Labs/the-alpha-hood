@@ -6,7 +6,7 @@ import { skuKey } from "@/lib/catalog/store";
 import { FILM_IDS } from "@/lib/brand/films";
 import { ValidationError } from "@/lib/http/guard";
 import { asObject } from "@/lib/validation";
-import { BUILTIN_IMAGES, builtInContent, LOOKBOOK_AFTER_IDS, LOOKBOOK_IMAGES, lookbookMediaIdsOf, envLandingLayout, type HomepageContent, landingLayout, HOMEPAGE_LIMITS, mediaIdsOf, parseHomepage, productIdsOf } from "./homepage";
+import { BUILTIN_IMAGES, builtInContent, LOOKBOOK_AFTER_IDS, LOOKBOOK_IMAGES, lookbookMediaIdsOf, envLandingLayout, type HomepageContent, landingLayout, HOMEPAGE_LIMITS, mediaIdsOf, parseHomepage, productIdsOf, type StoredLookbook } from "./homepage";
 import { MOCK_DROP_HOMEPAGE, MOCK_HOMEPAGE } from "./mock-home";
 import type { HomeBlock } from "./types";
 import { checkCutout } from "@/lib/catalog/cutout";
@@ -23,13 +23,16 @@ function sectionLabel(b: HomeBlock): string {
   return `${names[b.type] ?? b.type}${title}`;
 }
 
-export async function homepageView(deps: CatalogAdminDeps, alerts?: AlertStore) {
-  const [docs, records, onHand] = await Promise.all([deps.store.getDocs(), deps.store.listRecords(), deps.store.onHand()]);
-  const content = docs?.homepage ?? {};
-  const picked = new Set(productIdsOf(content));
-  // Every colour of each picked style with its live stock per size — the drop's stock at a glance in the editor.
+export type PickedStock = Record<string, { styleId: string; colours: { id: string; colour: string; sku: string; status: string; soldOutHold: boolean; demand: Demand | null; sizes: { label: string; stock: number }[] }[] }>;
+
+/**
+ * Every colour of each picked style with its live stock per size and "Notify me" sign-ups (admin-only) — used by the
+ * homepage editor and the lookbook library (LB-A10). One place, so both show the same numbers.
+ */
+export async function pickedStock(deps: CatalogAdminDeps, picked: ReadonlySet<string>, alerts?: AlertStore): Promise<{ stock: PickedStock; productTitles: Record<string, string> }> {
+  const [records, onHand] = await Promise.all([deps.store.listRecords(), deps.store.onHand()]);
   const byId = new Map(records.map((r) => [r.id, r]));
-  const styles: Record<string, { styleId: string; colours: { id: string; colour: string; sku: string; status: string; soldOutHold: boolean; demand: Demand | null; sizes: { label: string; stock: number }[] }[] }> = {};
+  const styles: PickedStock = {};
   for (const id of picked) {
     const r = byId.get(id);
     if (!r) continue;
@@ -51,11 +54,49 @@ export async function homepageView(deps: CatalogAdminDeps, alerts?: AlertStore) 
   const colourIds = Object.values(styles).flatMap((s) => s.colours.map((c) => c.id));
   const demand = alerts && colourIds.length ? await demandFor(alerts, colourIds).catch(() => null) : null;
   if (demand) for (const s of Object.values(styles)) for (const c of s.colours) c.demand = demand[c.id] ?? null;
+  return { stock: styles, productTitles: Object.fromEntries(records.filter((r) => picked.has(r.id)).map((r) => [r.id, r.title])) };
+}
+
+/**
+ * LB-A3 / A2: every photo a lookbook uses exists in our media store, every figure is a real cut-out (whatever id a
+ * tampered client sends — e.g. not a hero JPEG), and every picked product is in the catalogue. Shared by the homepage
+ * save and the lookbook library save.
+ */
+export async function checkLookbookRefs(deps: CatalogAdminDeps, lookbooks: readonly StoredLookbook[]): Promise<void> {
+  const media = [...new Set(lookbooks.flatMap((lb) => lb.looks.map((l) => /^\/api\/media\/(med_[a-f0-9]{32})$/.exec(l.image)?.[1]).filter((x): x is string => !!x)))];
+  if (media.length) {
+    const found = deps.media ? await deps.media.existing(media) : new Set<string>();
+    if (media.some((id) => !found.has(id))) throw new ValidationError("A photo wasn't found — upload it again.");
+  }
+  for (const id of media) {
+    const item = deps.media ? await deps.media.get(id) : null;
+    if (!item || item.type !== "image/png") throw new ValidationError("A lookbook look needs a cut-out (PNG with a transparent background). Upload it as a cut-out.");
+    if (item.bytes.length) {
+      try {
+        checkCutout(item.bytes, item);
+      } catch (e) {
+        throw new ValidationError(e instanceof Error ? `A lookbook look: ${e.message}` : "A lookbook look isn't a usable cut-out.");
+      }
+    }
+  }
+  const picked = [...new Set(lookbooks.flatMap((lb) => lb.looks.flatMap((l) => l.productIds)))];
+  if (picked.length) {
+    const known = new Set((await deps.store.listRecords()).map((r) => r.id));
+    if (picked.some((id) => !known.has(id))) throw new ValidationError("A picked product isn't in the catalogue any more. Pick it again.");
+  }
+}
+
+export async function homepageView(deps: CatalogAdminDeps, alerts?: AlertStore) {
+  const docs = await deps.store.getDocs();
+  const content = docs?.homepage ?? {};
+  const { stock, productTitles } = await pickedStock(deps, new Set(productIdsOf(content)), alerts);
   return {
     /** Live stock of every colour of each picked product's style, its "Show as sold out" switch and sign-ups (admin-only). */
-    stock: styles,
+    stock,
     /** Titles of the picked products, for the editor's lists. */
-    productTitles: Object.fromEntries(records.filter((r) => picked.has(r.id)).map((r) => [r.id, r.title])),
+    productTitles,
+    /** LB-D3: library lookbooks the homepage lookbook can show (slug, title, status). */
+    library: (docs?.lookbooks?.entries ?? []).map((e) => ({ slug: e.slug, title: e.draft.title, status: e.status })),
     revision: docs?.revision ?? 0,
     /** `LANDING_LAYOUT` on the server (used while the admin hasn't chosen); null = not set. */
     envLayout: envLandingLayout(),
@@ -92,16 +133,11 @@ export async function saveHomepage(deps: CatalogAdminDeps, body: unknown): Promi
     if (ids.some((id) => !found.has(id))) throw new ValidationError("A photo wasn't found — upload it again.");
   }
   // LB-A3: a lookbook figure must be a real cut-out, whatever id a (tampered) client sends — e.g. not a hero JPEG.
-  for (const id of lookbookMediaIdsOf(homepage)) {
-    const item = deps.media ? await deps.media.get(id) : null;
-    if (!item || item.type !== "image/png") throw new ValidationError("A lookbook look needs a cut-out (PNG with a transparent background). Upload it as a cut-out.");
-    if (item.bytes.length) {
-      try {
-        checkCutout(item.bytes, item);
-      } catch (e) {
-        throw new ValidationError(e instanceof Error ? `A lookbook look: ${e.message}` : "A lookbook look isn't a usable cut-out.");
-      }
-    }
+  if (lookbookMediaIdsOf(homepage).length) await checkLookbookRefs(deps, [homepage.lookbook, homepage.drop?.lookbook].filter((x): x is StoredLookbook => !!x));
+  // LB-D3: a homepage lookbook may only point at a lookbook that exists in the library.
+  const slugs = new Set((current?.lookbooks?.entries ?? []).map((e) => e.slug));
+  for (const lb of [homepage.lookbook, homepage.drop?.lookbook]) {
+    if (lb?.source && !slugs.has(lb.source)) throw new ValidationError("The homepage lookbook points at a library lookbook that doesn't exist. Choose one from the list.");
   }
   const picked = productIdsOf(homepage);
   if (picked.length) {

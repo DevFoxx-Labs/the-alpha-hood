@@ -28,6 +28,11 @@ export function AddLookSheet({ look, open, onOpenChange, onAdded }: { look: Reso
       <SheetContent side="bottom" className="mx-auto w-full max-w-lg overflow-y-auto px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-5">
         <SheetTitle className="text-[12px] font-bold uppercase tracking-[0.12em]">Add the look · Look {look.number}</SheetTitle>
         <SheetDescription className="mt-1 text-[12px]">{look.model ?? "Pick a size for each piece."}</SheetDescription>
+        {look.bundlePercent ? (
+          <p className="mt-3 bg-accent-tint px-3 py-2 text-[12px] font-semibold text-accent">
+            Buy every piece of this look: {look.bundlePercent}% off each piece. Applied in your bag when all {look.pieces.length} are in it.
+          </p>
+        ) : null}
         <ul className="mt-4 space-y-5">
           {look.pieces.map((p) => {
             const soldOut = p.left <= 0;
