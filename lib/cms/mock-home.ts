@@ -17,7 +17,7 @@ const DEMO_LOOKBOOK_LOOKS = [
   "Blush knit over wide denim",
   "Red puff-sleeve belted mini dress",
   "Marbled print mesh gown",
-].map((alt, i) => ({ image: `/demo/lookbook/look-${i + 1}.webp`, alt, productIds: [] as string[], href: null, model: null }));
+].map((alt, i) => ({ image: `/demo/lookbook/look-${i + 1}.webp`, alt, productIds: [] as string[], href: null, model: null, key: `demolook0${i + 1}` }));
 
 export const MOCK_HOMEPAGE: HomeBlock[] = [
   // Intro film at the very top: the 31-second store walkthrough, whole 16:9 frame (its captions are burned in, so it is

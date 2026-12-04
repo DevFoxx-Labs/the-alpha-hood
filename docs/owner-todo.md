@@ -5,7 +5,8 @@ Items only the owner can do. Never ticked off without the owner's confirmation.
 ## 2026-12-05 (after LB-M3 batch 2: lookbook discount, library pages, drafts, customer photos, films, background tool)
 - [x] Lookbook discount rule — confirmed 5 Dec 2026: the default % starts at 20% (each look can have its own %;
       otherwise the default applies). Safety cap 50% in code.
-- [ ] Decide: should a lookbook shown only on phones (or only desktop) still discount every web cart? (known-gaps)
+- [ ] Optional: today a lookbook shown only on phones (or only desktop) still discounts every web cart (kept on purpose —
+      see known-gaps). Say if you want it otherwise.
 - [ ] Switch on Admin → Settings → Checkout → Lookbook "buy the whole look" discounts when ready (off = no discount).
 - [ ] Make the look films and build them with `scripts/build-brand-film.py`, then pick them per look.
 - [ ] Confirm the Privacy Notice line for #WearTheHood photos also covers showing them next to lookbook looks

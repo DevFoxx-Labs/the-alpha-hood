@@ -515,4 +515,18 @@ export const MONGO_MIGRATIONS: MongoMigration[] = [
       if (await db.listCollections({ name: "pos_returns" }, { nameOnly: true }).hasNext()) await db.collection("pos_returns").drop();
     },
   },
+  {
+    name: "2026_12_13_028_lookbook_counts",
+    async up(db) {
+      // LB-D4: _id = "place|look|kind" is the unique key; an index for per-place reads and the "since" sort.
+      await ensureCollection(db, "lookbook_counts");
+      await db.collection("lookbook_counts").createIndexes([
+        { key: { place: 1 }, name: "lookbook_counts_place_idx" },
+        { key: { createdAt: 1 }, name: "lookbook_counts_created_idx" },
+      ]);
+    },
+    async down(db) {
+      if (await db.listCollections({ name: "lookbook_counts" }, { nameOnly: true }).hasNext()) await db.collection("lookbook_counts").drop();
+    },
+  },
 ];

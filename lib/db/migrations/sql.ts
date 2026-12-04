@@ -1196,6 +1196,28 @@ export function sqlMigrations(d: Driver): Record<string, Migration> {
         await db.schema.dropTable("pos_returns").ifExists().execute();
       },
     },
+
+    "2026_12_13_028_lookbook_counts": {
+      async up(db: AnyDb) {
+        // LB-D4 runway lookbook counts. New table only; no personal data (place, look key, kind, count).
+        await db.schema
+          .createTable("lookbook_counts")
+          .ifNotExists()
+          .addColumn("place", "varchar(60)", (col) => col.notNull())
+          .addColumn("look", "varchar(16)", (col) => col.notNull())
+          .addColumn("kind", "varchar(12)", (col) => col.notNull())
+          .addColumn("count", "bigint", (col) => col.notNull())
+          .addColumn("created_at", c.ts, (col) => col.notNull())
+          .addColumn("updated_at", c.ts, (col) => col.notNull())
+          .addPrimaryKeyConstraint("lookbook_counts_pk", ["place", "look", "kind"])
+          .addCheckConstraint("lookbook_counts_count_ck", sql`count >= 0`)
+          .modifyEnd(mysqlTable(d))
+          .execute();
+      },
+      async down(db: AnyDb) {
+        await db.schema.dropTable("lookbook_counts").ifExists().execute();
+      },
+    },
   };
 }
 

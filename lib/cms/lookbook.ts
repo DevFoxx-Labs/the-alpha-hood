@@ -43,6 +43,8 @@ export interface LookbookPiece {
 export interface ResolvedLook {
   /** The number shown on the stage ("Look 21") — also the share link's `?look=`. */
   number: number;
+  /** The look's stable key (counts survive reordering). */
+  key: string;
   src: string;
   alt: string;
   /** LB-A5: name and styling note; null = none. */
@@ -69,6 +71,19 @@ export function lookFilm(id: string | undefined): ResolvedLook["film"] {
   const f = id ? getFilm(id) : null;
   const shape = f?.["4x5"] ?? f?.["16x9"];
   return shape ? { poster: shape.poster.src, webm: shape.webm.src, mp4: shape.mp4.src, width: shape.width, height: shape.height } : null;
+}
+
+/**
+ * A look's stable key: the saved one, or — for looks saved before keys existed — a fixed one derived from its image
+ * and place in the list (same result every time, so its counts keep adding up until the next save gives it a key).
+ */
+export function lookKey(look: { key?: string; image: string }, index: number): string {
+  if (look.key && /^[a-z0-9]{10}$/.test(look.key)) return look.key;
+  let h = 2166136261;
+  for (const ch of `${index}|${look.image}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  let h2 = h ^ 0x9e3779b9;
+  for (const ch of look.image) h2 = Math.imul(h2 ^ ch.charCodeAt(0), 2246822507) >>> 0;
+  return (h.toString(36) + h2.toString(36)).padEnd(10, "0").slice(0, 10);
 }
 
 /** At most this many colour swatches on a rail card. */
@@ -165,6 +180,7 @@ export function resolveLookbook(block: LookbookBlock, byId: ReadonlyMap<string, 
     const model = look.model ? `Model is ${look.model.height} · wears ${look.model.size}` : null;
     return {
       number: block.firstNumber + i,
+      key: lookKey(look, i),
       src: look.image,
       alt: look.alt,
       name: look.name || null,

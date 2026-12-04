@@ -1,5 +1,62 @@
 # Change log
 
+## 2026-12-05 — Runway lookbook fixes: counts in the database, order attribution, stable look keys, all-or-nothing add, PNG and photo-cache fixes
+
+**Asked for:** "ये सारे फिक्स करो" (the lookbook gaps list).
+
+**Fixed**
+- **Look counts in the database:**
+  - new store `lookbook_counts` (place + look key + kind → count, atomic increments) for MySQL, PostgreSQL, MongoDB and
+    memory (`lib/db/stores/lookbook.ts`);
+  - migration `2026_12_13_028_lookbook_counts` (SQL + Mongo, additive, reversible);
+  - contract test (25 parallel increments) passes on memory and local MySQL.
+  - Counts no longer reset on restart and are shared between servers.
+- **Stable look keys:**
+  - every look gets a 10-character key on save, kept after; duplicate or invalid keys are refused;
+  - older looks get a fixed derived key; built-in demo looks have fixed keys;
+  - counts follow a look when it is moved, and the admin table shows them in the current order.
+- **Order attribution:**
+  - after an order is confirmed (`finaliseConfirmed`), +1 "order" for every lookbook look (homepage or published
+    library page) whose pieces are all in it;
+  - counts only, no customer data; the browser can't send "order";
+  - new "Orders (whole look)" column in the admin table.
+- **"Add the look" is all or nothing:**
+  - `POST /api/cart/lines/batch` (1–4 pieces, same guards as single add, no client price or quantity);
+  - `addLinesAtomic` puts the bag back exactly if any piece is refused.
+- **16-bit / interlaced cut-out PNGs** are converted to 8-bit in the admin's browser (transparency kept). The server rule
+  is unchanged.
+- **#WearTheHood approve / reject / customer removal** refresh the store pages at once (`refreshStorefront`), so lookbook
+  photos update in seconds, not minutes.
+- **Discount vs "Show on":** kept on every device on purpose; the admin card now says so.
+- **Anton font:** found on the live check — small labels (product names, buttons) were unreadable in Anton. Anton is
+  now used only for the title, look number and look name; small labels use Inter.
+
+**Threat model (additions)**
+- Faked order counts from a browser → "order" kind refused from the browser (prevent, tested).
+- Counter key injection → place / key regexes, allow-listed kinds (prevent, tested).
+- Partial bag after a failed add → compensation restores the bag (prevent, tested).
+- Client price in the batch → unknown fields refused, the cart prices on the server (prevent, tested).
+
+**Verification**
+- `pnpm typecheck` ✓ · `pnpm lint` ✓ · `pnpm test` 1009/1009 ✓.
+  - New tests: `lib/cart/batch.test.ts`, `lib/cms/lookbook-attribution.test.ts`, the new D4 tests in
+    `lookbook-m2.test.ts`, the `lookbook_counts` contract test.
+  - Contract tests on the local MySQL **test** database `alpha_hood_test` (127.0.0.1): 259/259 ✓.
+- `pnpm db:migrate` on the local **dev** database `alpha_hood_dev` (127.0.0.1, environment: local): 28 applied, 0 pending.
+- **Live check on the local MySQL dev store** (own backend, `next start`):
+  - first a backup of the catalogue documents, then a test library lookbook + homepage lookbook seeded, then restored;
+  - bag via the batch API: Look 1 at the 20% default → `lookDiscount` 35960 = 20% of both pieces exactly;
+  - Look 2 at its own 15% → 28470;
+  - all-or-nothing: a refused piece → 422 and the bag unchanged;
+  - `/lookbook` lists the page; `/lookbook/aw26-check` renders (3 looks, dark stage, Anton, name, "Add the look · 20% off",
+    hotspot dot, no overflow at 1440 / 390, 0 console errors);
+  - the OG image is a 200 PNG; `/lookbook/<unknown>` → Page not found.
+  - The dev catalogue documents were restored afterwards. Test carts from the check stay in the dev database (normal
+    cart clean-up removes them).
+- Clean production build afterwards (`.next` is no longer a mock preview).
+- **Not checked:** the admin screens in a browser (sign-in needed), Lighthouse, PostgreSQL / MongoDB contract runs (no
+  test URLs set).
+
 ## 2026-12-05 — LB-B4: lookbook discount default 20% (owner's clarification)
 
 **Asked for:** "यहाँ 20% का मतलब एक डिफ़ॉल्ट डिस्काउंट सेट करने का था" — 20% is the default discount for looks without

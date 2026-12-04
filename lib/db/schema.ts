@@ -301,6 +301,15 @@ export interface ProductAlertsTable {
   fired_at: Date | null;
   open_key: string | null;
 }
+/** LB-D4 look counts: one row per place + look + kind (no personal data). */
+export interface LookbookCountsTable {
+  place: string;
+  look: string;
+  kind: string;
+  count: number;
+  created_at: Date;
+  updated_at: Date;
+}
 export interface UgcPostsTable {
   id: string;
   customer_id: string;
@@ -589,6 +598,7 @@ export interface Database {
   rate_limits: RateLimitsTable;
   product_alerts: ProductAlertsTable;
   ugc_posts: UgcPostsTable;
+  lookbook_counts: LookbookCountsTable;
   notify_outbox: NotifyOutboxTable;
   flow_checkouts: FlowCheckoutsTable;
   products: ProductsTable;

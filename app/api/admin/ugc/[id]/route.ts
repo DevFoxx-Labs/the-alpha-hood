@@ -4,6 +4,7 @@ import { jsonError } from "@/lib/http/guard";
 import { resolveOrders } from "@/lib/orders/store";
 import { resolvePhotos } from "@/lib/returns/photos";
 import { moderateUgc, resolveUgc } from "@/lib/ugc/service";
+import { refreshStorefront } from "@/lib/catalog/cache-tag";
 import { asObject, rejectUnknownFields } from "@/lib/validation";
 
 /** GET — the post's photo for moderators (any status except withdrawn). */
@@ -35,6 +36,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/ugc/[
     if (input.decision !== "approve" && input.decision !== "reject") return jsonError(422, "invalid_input", "Choose approve or reject.");
     const post = await moderateUgc({ ugc: resolveUgc(), photos: resolvePhotos(), orders: resolveOrders() }, id, input.decision, w.staff.id);
     await audit(w, `ugc.${input.decision}`, id, {});
+    // LB-C4: lookbook customer photos come from approved posts — refresh the store pages now, not in minutes.
+    await refreshStorefront();
     return privateJson({ post: { id: post.id, status: post.status } });
   } catch (error) {
     return adminError(error);

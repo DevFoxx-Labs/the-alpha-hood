@@ -201,3 +201,33 @@ export function publicCartView(view: CartView) {
 }
 
 export type PublicCartView = ReturnType<typeof publicCartView>;
+
+/** LB-B3: at most this many pieces in one "Add the look". */
+export const MAX_BATCH_LINES = 4;
+
+/**
+ * LB-B3 "Add the look" — all or nothing: adds each line through the normal adapter (same stock and quantity rules,
+ * the price always from the catalogue), and if any line is refused, puts the bag back as it was (new lines removed,
+ * raised quantities restored) and throws that line's error. Returns the cart id.
+ */
+export async function addLinesAtomic(adapter: CommerceAdapter, cartId: string, items: { productId: string; size: string; quantity: number }[]): Promise<string> {
+  const before = await adapter.cart.get(cartId);
+  const had = new Map((before?.lines ?? []).map((l) => [l.id, l.quantity]));
+  try {
+    for (const item of items) await adapter.cart.addLine(cartId, item);
+    return cartId;
+  } catch (error) {
+    // Undo: remove lines that are new, restore quantities that went up. Best-effort per line; the original error wins.
+    const now = await adapter.cart.get(cartId).catch(() => null);
+    for (const l of now?.lines ?? []) {
+      const was = had.get(l.id);
+      try {
+        if (was === undefined) await adapter.cart.removeLine(cartId, l.id);
+        else if (l.quantity !== was) await adapter.cart.updateLine(cartId, l.id, { quantity: was });
+      } catch {
+        // keep undoing the others
+      }
+    }
+    throw error;
+  }
+}

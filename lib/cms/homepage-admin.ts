@@ -110,7 +110,7 @@ export async function homepageView(deps: CatalogAdminDeps, alerts?: AlertStore) 
     /** Built-in cut-out looks for the runway lookbook (placeholders). */
     lookbookImages: LOOKBOOK_IMAGES,
     /** LB-D4: look counts (consented visitors only, this server since it started; no personal data). */
-    lookbookStats: lookbookStats(),
+    lookbookStats: await lookbookStats(),
     /** LB-A8: the sections each layout's lookbook may follow, in page order (labels for the editor). */
     lookbookAfter: {
       store: MOCK_HOMEPAGE.filter((b) => LOOKBOOK_AFTER_IDS.store.has(b.id)).map((b) => ({ id: b.id, label: sectionLabel(b) })),

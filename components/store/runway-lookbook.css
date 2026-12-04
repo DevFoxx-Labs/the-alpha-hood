@@ -133,8 +133,10 @@ a.rwl-shop { text-decoration: none; }
 
 /* LB-A6 themes (set on the section): a dark stage and the store's Anton face. Colours only through tokens. */
 .rwl-theme-dark { --color-background: #0a0a0a; --color-foreground: #f5f5f5; --color-muted-foreground: #a3a3a3; --color-border: #2a2a2a; --color-primary: #f5f5f5; color-scheme: dark; }
-.rwl-font-anton .rwl-cap { font-family: var(--font-display); letter-spacing: .04em; }
-.rwl-font-anton .rwl-title { font-weight: 400; }
+/* Anton is a display face: only the big words (title, look number, look name). Small capitals — product names,
+   buttons, labels — use the store's Inter, so they stay readable at 8–11 px. */
+.rwl-font-anton .rwl-cap { font-family: var(--font-sans); }
+.rwl-font-anton .rwl-title, .rwl-font-anton .rwl-look, .rwl-font-anton .rwl-name { font-family: var(--font-display); font-weight: 400; letter-spacing: .04em; }
 
 /* Phones: the foot spans the stage so the action row (with Pieces) has the full width to wrap in. */
 .rwl-track[data-narrow] .rwl-foot { right: clamp(16px, 3.4vw, 44px); }

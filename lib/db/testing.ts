@@ -22,6 +22,7 @@ import { createMemoryFlowStore } from "@/lib/flows/service";
 import { createMemoryCounters } from "@/lib/http/rate-limit";
 import { createMemoryOutbox } from "@/lib/notify/outbox";
 import { createMemoryUgcStore } from "@/lib/ugc/service";
+import { createMemoryLookbookCounts } from "@/lib/cms/lookbook-stats";
 import { createMemoryMediaStore } from "@/lib/catalog/media";
 import { createMemorySettingsStore } from "@/lib/settings/store";
 import { createMemoryProviderStore } from "@/lib/providers/store";
@@ -104,6 +105,7 @@ export function testTargets(): Target[] {
           rateCounters: createMemoryCounters(),
           alerts: createMemoryAlertStore(),
           ugc: createMemoryUgcStore(),
+          lookbookCounts: createMemoryLookbookCounts(),
           outbox: createMemoryOutbox(),
           flows: createMemoryFlowStore(),
           media: createMemoryMediaStore(),
@@ -161,6 +163,7 @@ export function testTargets(): Target[] {
           rateCounters: s.rateCounters,
           alerts: s.alerts,
           ugc: s.ugc,
+          lookbookCounts: s.lookbookCounts,
           outbox: s.outbox,
           flows: s.flows,
           media: s.media,

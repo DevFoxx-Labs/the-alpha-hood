@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { getFilm } from "@/lib/brand/films";
 import { MASCOT, MASCOT_HERO } from "@/lib/brand/mascot";
 import { ValidationError } from "@/lib/http/guard";
@@ -146,6 +147,11 @@ export interface StoredLookbookLook {
   bundlePercent?: number | null;
   /** LB-D6: a short film of this look — an id in lib/brand/films.json (built by scripts/build-brand-film.py), never a URL. */
   film?: string;
+  /**
+   * A stable id for this look (10 lower-case letters / digits), so its counts survive reordering. Given on the first
+   * save and kept after; looks saved before it existed get a fixed one from their place (`lookKey`).
+   */
+  key?: string;
 }
 
 /** A point on the figure: `x` across, `y` down, both fractions 0–1 of the cut-out image. */
@@ -662,6 +668,7 @@ export function parseLookbook(raw: unknown, where = "Runway lookbook", afterIds:
   }
   const credit = text(o.credit, `${where} shoot credit`, 0, 80);
   const theme = lookbookTheme(o.theme, where);
+  const seenKeys = new Set<string>();
   const { lookbookLooks: maxLooks, lookbookPieces: maxPieces, lookbookFirstNumber: maxNumber } = HOMEPAGE_LIMITS;
   if (typeof o.firstNumber !== "number" || !Number.isSafeInteger(o.firstNumber) || o.firstNumber < 1 || o.firstNumber > maxNumber) throw new ValidationError(`${where}: the first look number must be a whole number from 1 to ${maxNumber}.`);
   if (o.railImage !== "product" && o.railImage !== "look") throw new ValidationError(`${where}: choose what the rail cards show.`);
@@ -677,7 +684,9 @@ export function parseLookbook(raw: unknown, where = "Runway lookbook", afterIds:
     looks: o.looks.map((l, i) => {
       const w = `${where} look ${i + 1}`;
       const lo = asObject(l);
-      rejectUnknownFields(lo, ["image", "alt", "productIds", "href", "model", "name", "story", "crops", "hotspots", "bundlePercent", "film"]);
+      rejectUnknownFields(lo, ["image", "alt", "productIds", "href", "model", "name", "story", "crops", "hotspots", "bundlePercent", "film", "key"]);
+      if (lo.key !== undefined && (typeof lo.key !== "string" || !/^[a-z0-9]{10}$/.test(lo.key) || seenKeys.has(lo.key))) throw new ValidationError(`${where} look ${i + 1}: invalid look id. Reload the page.`);
+      if (typeof lo.key === "string") seenKeys.add(lo.key);
       // LB-D6: a built film id from the allow-list (own-property lookup), or none.
       let film: string | undefined;
       if (lo.film !== undefined && lo.film !== null && lo.film !== "") {
@@ -704,6 +713,7 @@ export function parseLookbook(raw: unknown, where = "Runway lookbook", afterIds:
         ...(hotspots ? { hotspots } : {}),
         ...(lo.bundlePercent === null || lo.bundlePercent === undefined || lo.bundlePercent === "" ? {} : { bundlePercent: bundlePercent(lo.bundlePercent, `${w} discount`) }),
         ...(film ? { film } : {}),
+        key: typeof lo.key === "string" ? lo.key : randomBytes(8).toString("hex").slice(0, 10),
       };
     }),
     ...lookbookTargeting(o, where),
@@ -861,7 +871,7 @@ const marqueeOf = (blocks: HomeBlock[]): StoredMarquee => {
 const lookbookOf = (blocks: HomeBlock[]): StoredLookbook => {
   const b = blocks.find((x) => x.type === "runway_lookbook");
   if (b?.type === "runway_lookbook") return { enabled: true, title: b.title, blurb: b.blurb, ctaLabel: b.ctaLabel, firstNumber: b.firstNumber, rail: b.rail, railImage: b.railImage, looks: b.looks.map((l) => ({ ...l, productIds: [...l.productIds] })) };
-  return { enabled: false, title: "The lookbook", blurb: "", ctaLabel: "Shop the look", firstNumber: 1, rail: true, railImage: "product", looks: LOOKBOOK_IMAGES.slice(0, 3).map((image, i) => ({ image, alt: `Look ${i + 1}`, productIds: [], href: null, model: null })) };
+  return { enabled: false, title: "The lookbook", blurb: "", ctaLabel: "Shop the look", firstNumber: 1, rail: true, railImage: "product", looks: LOOKBOOK_IMAGES.slice(0, 3).map((image, i) => ({ image, alt: `Look ${i + 1}`, productIds: [], href: null, model: null, key: `demolook0${i + 1}` })) };
 };
 
 /** The built-in drop parts in the stored shape (spotlight product ids are empty: the admin picks them). */

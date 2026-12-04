@@ -17,6 +17,8 @@ import type { StaffStore } from "@/lib/admin/staff";
 import type { AlertStore } from "@/lib/alerts/service";
 import type { FlowStore } from "@/lib/flows/service";
 import type { RateCounterStore } from "@/lib/http/rate-limit";
+import type { LookbookCountStore } from "@/lib/cms/lookbook-stats";
+import { createMongoLookbookCounts, createSqlLookbookCounts } from "./stores/lookbook";
 import type { OutboxStore } from "@/lib/notify/outbox";
 import type { UgcStore } from "@/lib/ugc/service";
 import { createSecretBox } from "./secret-box";
@@ -131,6 +133,8 @@ export interface DbStores {
   rateCounters: RateCounterStore;
   alerts: AlertStore;
   ugc: UgcStore;
+  /** LB-D4 runway lookbook counts (no personal data). */
+  lookbookCounts: LookbookCountStore;
   outbox: OutboxStore;
   flows: FlowStore;
   media: MediaStore;
@@ -231,6 +235,7 @@ export function createDbStores(cfg: DbConfig): DbStores {
       rateCounters: createMongoRateCounters(conn),
       alerts: createMongoAlertStore(conn),
       ugc: createMongoUgcStore(conn),
+      lookbookCounts: createMongoLookbookCounts(conn),
       outbox: createMongoOutbox(conn),
       flows: createMongoFlowStore(conn, p),
       media: withObjectStorage(createMongoMediaStore(conn)),
@@ -277,6 +282,7 @@ export function createDbStores(cfg: DbConfig): DbStores {
     rateCounters: createSqlRateCounters(db),
     alerts: createSqlAlertStore(db),
     ugc: createSqlUgcStore(db),
+    lookbookCounts: createSqlLookbookCounts(db),
     outbox: createSqlOutbox(db),
     flows: createSqlFlowStore(db, p),
     media: withObjectStorage(createSqlMediaStore(db)),

@@ -5,6 +5,7 @@ import { holdTenders, NO_TENDERS, planTenders, releaseTenders, type TenderChoice
 import type { Attribution } from "@/lib/analytics/attribution";
 import { queuePurchase } from "@/lib/analytics/server";
 import { loadCartView, priceLines } from "@/lib/cart/service";
+import { countLookbookOrder } from "@/lib/cms/lookbook-bundle-live";
 import { commerce as defaultCommerce } from "@/lib/commerce";
 import { CommerceError, type CommerceAdapter } from "@/lib/commerce/types";
 import { locks as defaultLocks, type KeyedLock } from "@/lib/concurrency/lock";
@@ -377,6 +378,8 @@ async function finaliseConfirmed(deps: CheckoutDeps, order: Order) {
   await deps.customers.recordOrder(order.customerId, order.couponCode);
   await notify(order.customerId, "order_confirmed", { orderNumber: order.number });
   queuePurchase(order, deps.env ?? process.env);
+  // LB-D4: count the order for each lookbook look it completes (counts only; after confirmation, never blocks it).
+  void countLookbookOrder(order.lines.map((l) => l.productId), deps.env ?? process.env);
 }
 
 /**

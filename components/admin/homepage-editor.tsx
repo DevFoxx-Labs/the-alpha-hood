@@ -11,7 +11,8 @@ import { type HoldColour, SoldOutHold } from "./sold-out-hold";
 import { ProductPicker } from "./taxonomy";
 import { RunwayLookbook } from "@/components/store/runway-lookbook";
 import { pieceWarning } from "@/lib/cms/lookbook-admin";
-import { fitCutout, fitSignature, type UploadKind, uploadMedia } from "./upload-media";
+import { lookKey } from "@/lib/cms/lookbook";
+import { fitCutout, fitSignature, normaliseCutoutPng, type UploadKind, uploadMedia } from "./upload-media";
 import { progressPhase, type UploadPhase, UploadProgress } from "./upload-progress";
 import { AButton, AIcon, AInput, ALabel, ASelect, ATextarea, Card, Confirm, ErrorState, FormDialog, PageHeader, StatusBadge } from "./ui";
 
@@ -28,7 +29,7 @@ interface View {
   /** Built-in cut-out looks for the runway lookbook (placeholders). */
   lookbookImages: string[];
   /** LB-D4 look counts (consented visitors, this server since it started). */
-  lookbookStats: { since: string; store: LookStatsRow[]; drop: LookStatsRow[] };
+  lookbookStats: { since: string | null; places: Record<string, LookStatsRow[]> };
   /** LB-A8: the sections of each layout the lookbook may follow, in page order. */
   lookbookAfter: Record<LandingLayout, { id: string; label: string }[]>;
   /** LB-D3: library lookbooks the homepage lookbook can show. */
@@ -49,12 +50,15 @@ interface View {
 export type LookbookLimits = Pick<View["limits"], "lookbookLooks" | "lookbookPieces" | "lookbookFirstNumber" | "lookBundleMax" | "lookBundleDefault">;
 
 export interface LookStatsRow {
-  look: number;
+  /** The look's stable key. */
+  key: string;
   view: number;
   piece: number;
   add: number;
   share: number;
   save: number;
+  /** Orders that held every piece of the look. */
+  order: number;
   addRate: number;
 }
 
@@ -152,6 +156,10 @@ function ImagePicker({ id, label, value, onChange, builtIns, allowNone, help, as
         // LB-A4: in this browser only — the photo isn't sent anywhere else.
         setPhase({ step: "preparing" });
         body = await fitCutout(file);
+      } else if (kind === "cutout") {
+        // A 16-bit / interlaced PNG becomes the 8-bit PNG the server reads (transparency kept).
+        setPhase({ step: "preparing" });
+        body = await normaliseCutoutPng(file);
       }
       setPhase({ step: "sending", pct: 0 });
       const done = await uploadMedia(body, { kind, onProgress: (pct) => setPhase(progressPhase(pct)) });
@@ -553,7 +561,7 @@ export function HomepageScreen() {
             : ""}
         </p>
         {lookbook !== null ? (
-          <LookbookFields key={target} value={lookbook} onChange={editLookbook} builtIns={view.lookbookImages} stock={view.stock} stats={view.lookbookStats[target]} statsSince={view.lookbookStats.since} afterOptions={view.lookbookAfter[target]} library={view.library} films={view.films} titles={titles} onTitles={(t) => setTitles((x) => ({ ...x, ...t }))} limits={view.limits} disabled={!canEdit} />
+          <LookbookFields key={target} value={lookbook} onChange={editLookbook} builtIns={view.lookbookImages} stock={view.stock} stats={view.lookbookStats.places[target] ?? []} statsSince={view.lookbookStats.since} afterOptions={view.lookbookAfter[target]} library={view.library} films={view.films} titles={titles} onTitles={(t) => setTitles((x) => ({ ...x, ...t }))} limits={view.limits} disabled={!canEdit} />
         ) : null}
       </Card>
 
@@ -1173,8 +1181,13 @@ function CropFields({ id, image, label, value, auto, onChange }: { id: string; i
 }
 
 /** LB-D4: how each look did (consented visitors only). */
-function LookStats({ rows, since, firstNumber, count }: { rows: LookStatsRow[]; since: string; firstNumber: number; count: number }) {
-  const shown = rows.filter((r) => r.look >= firstNumber && r.look < firstNumber + count);
+function LookStats({ rows, since, looks, firstNumber }: { rows: LookStatsRow[]; since: string | null; looks: StoredLookbook["looks"]; firstNumber: number }) {
+  // Counts are kept per look key, so they follow a look when it moves; shown in the current order.
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const shown = looks.flatMap((l, i) => {
+    const r = byKey.get(lookKey(l, i));
+    return r ? [{ ...r, number: firstNumber + i, name: l.name }] : [];
+  });
   return (
     <div className="space-y-1.5">
       <ALabel>How the looks are doing</ALabel>
@@ -1185,7 +1198,7 @@ function LookStats({ rows, since, firstNumber, count }: { rows: LookStatsRow[]; 
           <table className="w-full text-xs">
             <thead className="bg-muted/50 text-left text-muted-foreground">
               <tr>
-                {["Look", "Views", "Piece clicks", "Adds to bag", "Adds per 100 views", "Saves", "Shares"].map((h) => (
+                {["Look", "Views", "Piece clicks", "Adds to bag", "Adds per 100 views", "Orders (whole look)", "Saves", "Shares"].map((h) => (
                   <th key={h} scope="col" className="px-3 py-2 font-medium">
                     {h}
                   </th>
@@ -1194,14 +1207,16 @@ function LookStats({ rows, since, firstNumber, count }: { rows: LookStatsRow[]; 
             </thead>
             <tbody>
               {shown.map((r) => (
-                <tr key={r.look} className="border-t border-border tabular-nums">
+                <tr key={r.key} className="border-t border-border tabular-nums">
                   <th scope="row" className="px-3 py-2 text-left font-medium">
-                    {r.look}
+                    {r.number}
+                    {r.name ? <span className="ml-1 font-normal text-muted-foreground">{r.name}</span> : null}
                   </th>
                   <td className="px-3 py-2">{r.view}</td>
                   <td className="px-3 py-2">{r.piece}</td>
                   <td className="px-3 py-2">{r.add}</td>
                   <td className="px-3 py-2">{r.addRate}</td>
+                  <td className="px-3 py-2">{r.order}</td>
                   <td className="px-3 py-2">{r.save}</td>
                   <td className="px-3 py-2">{r.share}</td>
                 </tr>
@@ -1211,7 +1226,7 @@ function LookStats({ rows, since, firstNumber, count }: { rows: LookStatsRow[]; 
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        Counted since {new Date(since).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })} on this server, only for visitors who accepted analytics cookies. No personal data is kept — just the look number and a count. Counts are by look number: after reordering looks, older counts belong to the old order.
+        {since ? `Counted since ${new Date(since).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}, ` : ""}only for visitors who accepted analytics cookies; &ldquo;Orders&rdquo; counts placed orders that held every piece of the look. No personal data is kept — just the look and a count. Counts stay with a look when you move it.
       </p>
     </div>
   );
@@ -1256,7 +1271,7 @@ function HotspotFields({ id, image, label, value, onChange }: { id: string; imag
  * The lookbook form. `mode="homepage"`: the homepage card (place on the page, devices, schedule, library source).
  * `mode="page"`: a library lookbook (Admin → Lookbooks) — its own page, so no placement, devices or schedule.
  */
-export function LookbookFields({ value, onChange, builtIns, stock, stats, statsSince, afterOptions, titles, onTitles, limits, disabled, mode = "homepage", library = [], films = [] }: { value: StoredLookbook; onChange: (v: StoredLookbook) => void; builtIns: string[]; stock: Record<string, StyleStock>; stats: LookStatsRow[]; statsSince: string; afterOptions: { id: string; label: string }[]; titles: Record<string, string>; onTitles: (t: Record<string, string>) => void; limits: LookbookLimits; disabled: boolean; mode?: "homepage" | "page"; library?: { slug: string; title: string; status: string }[]; films?: string[] }) {
+export function LookbookFields({ value, onChange, builtIns, stock, stats, statsSince, afterOptions, titles, onTitles, limits, disabled, mode = "homepage", library = [], films = [] }: { value: StoredLookbook; onChange: (v: StoredLookbook) => void; builtIns: string[]; stock: Record<string, StyleStock>; stats: LookStatsRow[]; statsSince: string | null; afterOptions: { id: string; label: string }[]; titles: Record<string, string>; onTitles: (t: Record<string, string>) => void; limits: LookbookLimits; disabled: boolean; mode?: "homepage" | "page"; library?: { slug: string; title: string; status: string }[]; films?: string[] }) {
   const home = mode === "homepage";
   const id = useId();
   const set = (patch: Partial<StoredLookbook>) => onChange({ ...value, ...patch });
@@ -1322,6 +1337,9 @@ export function LookbookFields({ value, onChange, builtIns, stock, stats, statsS
               { value: "desktop", label: "Desktop only" },
             ]}
           />
+          {value.devices && value.bundle?.enabled ? (
+            <p className="mt-1 text-xs text-muted-foreground">The &ldquo;whole look&rdquo; discount still applies in the bag on every device — a shopper may see the look on a phone and buy on a laptop.</p>
+          ) : null}
         </Field>
         <Field id={`${id}-st`} label="Starts (optional)" help="Empty = now.">
           <AInput id={`${id}-st`} type="datetime-local" value={toLocalInput(value.startsAt)} onChange={(e) => set({ startsAt: fromLocalInput(e.target.value) })} />
@@ -1520,7 +1538,7 @@ export function LookbookFields({ value, onChange, builtIns, stock, stats, statsS
       </div>
 
       <LookbookPreview value={value} titles={titles} stock={stock} />
-      <LookStats rows={stats} since={statsSince} firstNumber={value.firstNumber} count={value.looks.length} />
+      <LookStats rows={stats} since={statsSince} looks={value.looks} firstNumber={value.firstNumber} />
     </fieldset>
   );
 }

@@ -17,7 +17,7 @@ export async function libraryView(deps: CatalogAdminDeps, alerts?: AlertStore) {
   const lib = docs?.lookbooks ?? { entries: [] };
   const picked = new Set(libraryLookbooks(lib).flatMap((lb) => lb.looks.flatMap((l) => l.productIds)));
   const { stock, productTitles } = await pickedStock(deps, picked, alerts);
-  const stats = lookbookStats();
+  const stats = await lookbookStats();
   return {
     revision: docs?.revision ?? 0,
     entries: lib.entries,
@@ -26,7 +26,7 @@ export async function libraryView(deps: CatalogAdminDeps, alerts?: AlertStore) {
     lookbookImages: LOOKBOOK_IMAGES,
     limits: { ...HOMEPAGE_LIMITS, entries: LIBRARY_LIMITS.entries, history: LIBRARY_LIMITS.history },
     /** LB-D4 counts per library page (consented visitors, this server since it started). */
-    stats: stats.pages,
+    stats: Object.fromEntries(Object.entries(stats.places).flatMap(([k, rows]) => (k.startsWith("lb-") ? [[k.slice(3), rows]] : []))),
     statsSince: stats.since,
     /** LB-D6: films a look can show (built by scripts/build-brand-film.py; ids only, never URLs). */
     films: FILM_IDS,

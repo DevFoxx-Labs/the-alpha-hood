@@ -5,8 +5,8 @@ import { rateLimiter } from "@/lib/http/rate-limit";
 import { NOTICES } from "@/lib/legal";
 import { MIN_REVIEWS_FOR_CHIP, ratingChip } from "@/lib/reviews/chip";
 import { applyHomepage, builtInContent, LOOKBOOK_IMAGES, parseLookbook } from "./homepage";
-import { lookIndexFromParam, resolveLookbook, type LookbookBlock } from "./lookbook";
-import { LOOKBOOK_EVENT_KINDS, lookbookStats, parseLookbookEvent, recordLookbookEvent, resetLookbookStats } from "./lookbook-stats";
+import { lookIndexFromParam, lookKey, resolveLookbook, type LookbookBlock } from "./lookbook";
+import { LOOKBOOK_EVENT_KINDS, lookbookStats, parseLookbookEvent, resolveLookbookCounts } from "./lookbook-stats";
 import { deviceClass, liveBlocks } from "./schedule";
 import { MOCK_DROP_HOMEPAGE, MOCK_HOMEPAGE } from "./mock-home";
 import type { HomeBlock } from "./types";
@@ -99,52 +99,71 @@ describe("LB-D1 share links", () => {
   });
 });
 
-describe("LB-D4 look counts — consent only, no personal data", () => {
-  beforeEach(() => {
-    rateLimiter.reset();
-    resetLookbookStats();
-  });
+describe("LB-D4 look counts — consent only, no personal data, stable keys", () => {
+  // In tests (no database) the route records into the in-memory development store.
+  const store = resolveLookbookCounts()!;
+  beforeEach(() => rateLimiter.reset());
   const ORIGIN = "http://localhost:3000";
+  const KEY = "abc123def4";
   const consent = (analytics: boolean) => `ah_consent=${encodeURIComponent(`1.${NOTICES.cookies.version}.a${analytics ? 1 : 0}.d0.1765000000`)}`;
-  const post = (body: unknown, cookie?: string, origin: string | null = ORIGIN) => {
-    const h = new Headers({ "content-type": "application/json", "x-forwarded-for": "198.51.100.7" });
+  const post = (body: unknown, cookie?: string, origin: string | null = ORIGIN, ip = "198.51.100.7") => {
+    const h = new Headers({ "content-type": "application/json", "x-forwarded-for": ip });
     if (origin) h.set("origin", origin);
     if (cookie) h.set("cookie", cookie);
     return eventsPOST(new Request(`${ORIGIN}/api/lookbook/events`, { method: "POST", headers: h, body: JSON.stringify(body) }));
   };
+  const place = async (p: string) => (await lookbookStats(store)).places[p] ?? [];
 
   it("counts only with analytics consent under the current Cookie Policy; always 204", async () => {
-    const e = { layout: "store", look: 3, kind: "view" };
-    expect((await post(e)).status).toBe(204); // no cookie
-    expect((await post(e, consent(false))).status).toBe(204); // said no
-    expect((await post(e, `ah_consent=${encodeURIComponent("1.2000-01-01.a1.d0.1")}`)).status).toBe(204); // old policy version
-    expect(lookbookStats().store).toEqual([]);
+    const e = { layout: "store", look: KEY, kind: "view" };
+    expect((await post(e)).status).toBe(204);
+    expect((await post(e, consent(false))).status).toBe(204);
+    expect((await post(e, `ah_consent=${encodeURIComponent("1.2000-01-01.a1.d0.1")}`)).status).toBe(204);
+    expect(await place("store")).toEqual([]);
     expect((await post(e, consent(true))).status).toBe(204);
     expect((await post({ ...e, kind: "add" }, consent(true))).status).toBe(204);
-    expect(lookbookStats().store).toEqual([{ look: 3, view: 1, piece: 0, add: 1, share: 0, save: 0, addRate: 100 }]);
+    expect(await place("store")).toEqual([{ key: KEY, view: 1, piece: 0, add: 1, share: 0, save: 0, order: 0, addRate: 100 }]);
   });
 
-  it("drops anything that isn't a known event (and keeps nothing else)", async () => {
-    for (const bad of [{ layout: "store", look: 0, kind: "view" }, { layout: "store", look: 1000, kind: "view" }, { layout: "x", look: 1, kind: "view" }, { layout: "store", look: 1, kind: "purchase" }, { layout: "store", look: 1.5, kind: "view" }, { layout: "store", look: 1, kind: "view", email: "a@b.co" }, [1], null]) {
+  it("drops anything that isn't a known browser event — orders can't be faked from a browser", async () => {
+    for (const bad of [
+      { layout: "store", look: 3, kind: "view" },
+      { layout: "store", look: "SHORT", kind: "view" },
+      { layout: "store", look: "ABC123DEF4", kind: "view" },
+      { layout: "x", look: KEY, kind: "view" },
+      { layout: "lb-../x", look: KEY, kind: "view" },
+      { layout: "store", look: KEY, kind: "order" },
+      { layout: "store", look: KEY, kind: "purchase" },
+      { layout: "store", look: KEY, kind: "view", email: "a@b.co" },
+      [1],
+      null,
+    ]) {
       expect(parseLookbookEvent(bad), JSON.stringify(bad)).toBeNull();
-      expect((await post(bad, consent(true))).status).toBe(204);
     }
-    expect(lookbookStats().store).toEqual([]);
-    expect([...LOOKBOOK_EVENT_KINDS]).toEqual(["view", "piece", "add", "share", "save"]);
+    expect(parseLookbookEvent({ layout: "lb-aw26", look: KEY, kind: "share" })).toEqual({ layout: "lb-aw26", look: KEY, kind: "share" });
+    expect([...LOOKBOOK_EVENT_KINDS]).toEqual(["view", "piece", "add", "share", "save", "order"]);
   });
 
   it("cross-origin → 403, oversize → 413, flood → 429", async () => {
-    expect((await post({ layout: "store", look: 1, kind: "view" }, consent(true), "https://evil.example")).status).toBe(403);
-    expect((await post({ layout: "store", look: 1, kind: "view", pad: "x".repeat(200) }, consent(true))).status).toBe(413);
+    expect((await post({ layout: "store", look: KEY, kind: "view" }, consent(true), "https://evil.example")).status).toBe(403);
+    expect((await post({ layout: "store", look: KEY, kind: "view", pad: "x".repeat(200) }, consent(true))).status).toBe(413);
     let last = 0;
-    for (let i = 0; i < 125; i++) last = (await post({ layout: "drop", look: 1, kind: "view" }, consent(true))).status;
+    for (let i = 0; i < 125; i++) last = (await post({ layout: "drop", look: KEY, kind: "view" }, consent(true), ORIGIN, "198.51.100.8")).status;
     expect(last).toBe(429);
   });
 
-  it("rows are only layout + look number + counts", () => {
-    recordLookbookEvent({ layout: "drop", look: 2, kind: "share" });
-    const { drop, since } = lookbookStats();
-    expect(Object.keys(drop[0]).sort()).toEqual(["add", "addRate", "look", "piece", "save", "share", "view"]);
-    expect(Number.isNaN(Date.parse(since))).toBe(false);
+  it("every look gets a stable key on save; keys survive reordering; duplicates / bad keys refused", () => {
+    const saved = parseLookbook(valid());
+    const [k1, k2] = saved.looks.map((l) => l.key!);
+    expect(k1).toMatch(/^[a-z0-9]{10}$/);
+    expect(k2).not.toBe(k1);
+    const moved = parseLookbook({ ...saved, looks: [saved.looks[1], saved.looks[0]] });
+    expect(moved.looks.map((l) => l.key)).toEqual([k2, k1]);
+    expect(() => parseLookbook({ ...saved, looks: [saved.looks[0], saved.looks[0]] })).toThrow(/look id/);
+    expect(() => parseLookbook({ ...saved, looks: [{ ...saved.looks[0], key: "BAD" }, saved.looks[1]] })).toThrow(/look id/);
+    // Older looks without a key get the same derived key every time.
+    expect(lookKey({ image: LOOKBOOK_IMAGES[0] }, 0)).toBe(lookKey({ image: LOOKBOOK_IMAGES[0] }, 0));
+    expect(lookKey({ image: LOOKBOOK_IMAGES[0] }, 0)).toMatch(/^[a-z0-9]{10}$/);
+    expect(lookKey({ key: k1, image: "x" }, 5)).toBe(k1);
   });
 });

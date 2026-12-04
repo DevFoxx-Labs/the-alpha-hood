@@ -204,6 +204,19 @@ for (const target of testTargets()) {
       expect(race.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     });
 
+    it("lookbook counts (LB-D4): atomic increments under concurrency, per place, since", async () => {
+      const t0 = new Date("2026-12-05T10:00:00.000Z");
+      await Promise.all(Array.from({ length: 25 }, () => s.lookbookCounts.bump("store", "abcde12345", "view", t0)));
+      await s.lookbookCounts.bump("store", "abcde12345", "add", new Date(t0.getTime() + 1000));
+      await s.lookbookCounts.bump("lb-aw26", "abcde12345", "order", new Date(t0.getTime() + 2000));
+      const store = await s.lookbookCounts.list("store");
+      expect(store.find((r) => r.kind === "view")?.count).toBe(25);
+      expect(store.find((r) => r.kind === "add")?.count).toBe(1);
+      expect(store.every((r) => r.place === "store")).toBe(true);
+      expect((await s.lookbookCounts.list()).some((r) => r.place === "lb-aw26" && r.kind === "order" && r.count === 1)).toBe(true);
+      expect(await s.lookbookCounts.since()).toBe(t0.toISOString());
+    });
+
     it("OTP: hourly send cap per phone", async () => {
       const t = Date.parse("2026-11-26T11:00:00Z");
       const phone = "+919000002004";

@@ -91,9 +91,9 @@ export function RunwayLookbookBand({ block, looks, layout }: { block: LookbookBl
   const param = useSyncExternalStore(noSubscribe, readLookParam, () => null);
   const startAt = lookIndexFromParam(param, block.firstNumber, looks.length);
 
-  const count = (look: number, kind: Parameters<typeof trackLookbook>[2]) => {
-    const n = looks[look]?.number;
-    if (n) trackLookbook(layout, n, kind, analytics);
+  const count = (look: number, kind: Parameters<typeof trackLookbook>[3]) => {
+    const l = looks[look];
+    if (l) trackLookbook(layout, l.number, l.key, kind, analytics);
   };
 
   // D4 "view": each look counted once per page view, when it comes to the front.
@@ -102,8 +102,8 @@ export function RunwayLookbookBand({ block, looks, layout }: { block: LookbookBl
   useEffect(() => {
     if (seen.current.has(front)) return;
     seen.current.add(front);
-    const n = looks[front]?.number;
-    if (n) trackLookbook(layout, n, "view", analytics);
+    const l = looks[front];
+    if (l) trackLookbook(layout, l.number, l.key, "view", analytics);
   }, [front, looks, layout, analytics]);
 
   const items = useMemo<RunwayLook[]>(

@@ -27,8 +27,8 @@ interface StoreUI {
   refreshCart: () => Promise<void>;
   addToBag: (product: Product, size: string) => Promise<boolean>;
   /**
-   * LB-B3: several pieces at once (one line each, in order, through the same cart API that prices every line).
-   * One toast for the lot; pieces the server refuses are named, the others stay in the bag.
+   * LB-B3: several pieces at once, all or nothing (one request; the server prices every line and puts the bag back if
+   * any piece is refused). One toast for the lot.
    */
   addManyToBag: (items: { product: Product; size: string }[]) => Promise<{ added: number; failed: string[] }>;
   updateLine: (lineId: string, input: { size?: string; quantity?: number }) => Promise<void>;
@@ -158,23 +158,16 @@ export function StoreUIProvider({ children }: { children: React.ReactNode }) {
 
   const addManyToBag = useCallback(
     async (items: { product: Product; size: string }[]) => {
-      let added = 0;
-      const failed: string[] = [];
-      // One at a time: the cart is one row per visitor and each add re-prices it on the server.
-      for (const { product, size } of items) {
-        const r = await mutate("/api/cart/lines", "POST", { productId: product.id, size, quantity: 1 }, "Couldn't add to bag.");
-        if (r.ok) {
-          added++;
-          track("add_to_cart", { item: itemFromProduct(product, { size, quantity: 1 }) });
-        } else failed.push(product.title);
+      // All or nothing (POST /api/cart/lines/batch): the server adds every piece or puts the bag back as it was.
+      const r = await mutate("/api/cart/lines/batch", "POST", { items: items.map(({ product, size }) => ({ productId: product.id, size })) }, "Couldn't add the look to your bag.");
+      if (!r.ok) {
+        showMessageToast(`${r.message} Nothing was added.`);
+        return { added: 0, failed: items.map((x) => x.product.title) };
       }
-      if (added && !failed.length) {
-        const first = items[0];
-        showBagToast({ title: added === 1 ? first.product.title : `${added} pieces of the look`, size: added === 1 ? first.size : items.map((x) => x.size).join(" · "), image: first.product.images[0] }, () => setCartOpen(true));
-      } else if (failed.length) {
-        showMessageToast(added ? `Added ${added}. Couldn't add: ${failed.join(", ")}.` : `Couldn't add: ${failed.join(", ")}.`);
-      }
-      return { added, failed };
+      for (const { product, size } of items) track("add_to_cart", { item: itemFromProduct(product, { size, quantity: 1 }) });
+      const first = items[0];
+      showBagToast({ title: items.length === 1 ? first.product.title : `${items.length} pieces of the look`, size: items.length === 1 ? first.size : items.map((x) => x.size).join(" · "), image: first.product.images[0] }, () => setCartOpen(true));
+      return { added: items.length, failed: [] };
     },
     [mutate, setCartOpen],
   );

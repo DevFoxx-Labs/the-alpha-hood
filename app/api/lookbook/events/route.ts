@@ -10,12 +10,12 @@ import { parseLookbookEvent, recordLookbookEvent } from "@/lib/cms/lookbook-stat
  * caller learns nothing about what was kept. No personal data is stored (lib/cms/lookbook-stats.ts).
  */
 export async function POST(request: Request) {
-  const guard = await guardPublicWrite(request, { name: "lookbook-events", limit: 120, windowMs: 10 * 60_000, maxBytes: 128 });
+  const guard = await guardPublicWrite(request, { name: "lookbook-events", limit: 120, windowMs: 10 * 60_000, maxBytes: 160 });
   if (!guard.ok) return guard.response;
   const choice = parseChoice(readCookie(request.headers.get("cookie"), CONSENT_COOKIE), NOTICES.cookies.version);
   if (choice?.analytics === true) {
     const event = parseLookbookEvent(guard.body);
-    if (event) recordLookbookEvent(event);
+    if (event) await recordLookbookEvent(event);
   }
   return new Response(null, { status: 204 });
 }

@@ -25,7 +25,7 @@ interface View {
   lookbookImages: string[];
   limits: LookbookLimits & { entries: number; history: number };
   stats: Record<string, LookStatsRow[]>;
-  statsSince: string;
+  statsSince: string | null;
   /** LB-D6: films built by scripts/build-brand-film.py. */
   films: string[];
 }

@@ -29,30 +29,22 @@
 - 🟠 **Lexend Zetta font** (`public/fonts/lexend-zetta-basic-latin.woff2`, SIL OFL 1.1) is a second display face next to
   Anton/Inter (DESIGN.md). Basic Latin only: a ₹ or Hindi title falls back to the system font. Keep it, or pass
   `fontSrc={null}` and use Anton — owner's call.
-- 🟠 **Admin preview (LB-A1) not checked in a browser** — the admin needs a signed-in session; only typecheck/lint/tests.
-  The store side was checked in headless Chrome (LB-M1, 2026-12-03). Only the drop layout was live in the preview;
-  the full store uses the same component and block.
+- 🟠 **Admin lookbook screens not checked in a browser** (Homepage → Runway lookbook card, Admin → Lookbooks, preview,
+  crop / dot sliders, background tool) — they need a signed-in staff session. The store side, the library page, the
+  discount in the bag and all-or-nothing add were checked on the local MySQL dev store (2026-12-05).
 - 🟠 **Lighthouse not measured** for the lookbook. The section is below the fold; figures now go through the image
   pipeline (AVIF/WebP srcset) but have no `loading="lazy"` (they are absolutely placed in a pinned stage).
-- 🟡 Cut-out check (LB-A3) accepts 8-bit non-interlaced PNGs only; a 16-bit or interlaced export is refused with a
-  message telling the admin how to re-export. Older uploads saved as "photo" can't be used as a look (save refuses them).
-- 🟠 **Look counts (LB-D4) live in server memory** (`lib/cms/lookbook-stats.ts`, like RUM): reset on restart, not
-  shared between instances. Move to a database store (MySQL first + PostgreSQL + MongoDB + memory, contract tests)
-  when analytics gets its own store. Counts are per look *number* — reordering looks mixes old and new counts.
-- 🟡 "Adds" are add-to-bag clicks from the lookbook, not orders; no order attribution to a look yet.
-- 🟠 **B4 bundle discount ignores the lookbook's "Show on" (phones / desktop)**: a lookbook shown only on phones still
-  discounts every web cart that holds the whole look. The cart can't know the device reliably (no user-agent sniffing).
-  Decide: keep (document) or drop device targeting for discounted lookbooks.
-- 🟡 Library lookbook counts (D4) are per page in server memory, like the homepage ones.
+- 🟡 Older uploads saved as "photo" (before LB-A3) can't be used as a look — upload them again as a cut-out. (16-bit /
+  interlaced PNGs are now converted in the admin's browser.)
+- 🟡 **B4 discount applies on every device** even when the lookbook is shown only on phones / desktop (the cart can't
+  know the device; a shopper may see it on a phone and buy on a laptop). Kept on purpose; the admin card says so.
+  Change only if the owner wants it otherwise.
+- 🟡 PostgreSQL / MongoDB contract tests for `lookbook_counts` run only when `TEST_POSTGRES_URL` / `TEST_MONGODB_URL`
+  are set (verified on MySQL and memory, 2026-12-05).
 - 🟡 A4 removes plain, even backdrops only. Busy backgrounds need an edited PNG. An outside free service is optional and
   not built: it would add a processor to the Privacy Notice.
-- 🟡 C4 customer photos refresh with the page cache (minutes) after a post is approved or removed.
-- 🟡 LB-A6 dark stage and Anton font were type-checked and tested in unit tests, not seen in a browser (the preview's
-  lookbook uses the built-in light / Lexend theme). Check once after choosing them in the admin.
 - 🟡 Hotspot dots sit on the figure image's box; a cut-out with a lot of empty space around the figure needs the dots
   placed with that in mind (the admin preview shows where they land).
-- 🟡 "Add the look" adds lines one by one (the cart API has no batch add). If one fails, the others stay in the bag and
-  the toast names the failed piece. A batch endpoint would make it all-or-nothing.
 - 🟡 `/look/N` for a look that isn't live streams "Page not found" (noindex) with a 200 on the first, uncached
   request — the same as product pages today (Cache Components streaming).
 

@@ -229,3 +229,28 @@ export async function fitCutout(file: Blob): Promise<Blob> {
   octx.drawImage(work, crop.x, crop.y, crop.w, crop.h, Math.round(margin * scale), 0, Math.round(crop.w * scale), size.height);
   return new Promise((resolve, reject) => out.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't prepare the image."))), "image/png"));
 }
+
+/**
+ * LB-A3 helper: a ready cut-out PNG as the server reads it — 8-bit RGBA, not interlaced. A 16-bit or interlaced
+ * export (common from Photoshop / phone editors) is redrawn on a canvas, which keeps the transparency and writes an
+ * 8-bit, non-interlaced PNG. Files that are already fine are sent as they are. The server still checks everything.
+ */
+export async function normaliseCutoutPng(file: Blob): Promise<Blob> {
+  const head = new Uint8Array(await file.slice(0, 33).arrayBuffer());
+  const isPng = head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47;
+  if (!isPng) return file;
+  const bitDepth = head[24], colourType = head[25], interlace = head[28];
+  const fine = bitDepth === 8 && (colourType === 6 || colourType === 4) && interlace === 0;
+  if (fine) return file;
+  const bitmap = await createImageBitmap(file).catch(() => {
+    throw new Error("That PNG couldn't be read.");
+  });
+  const c = document.createElement("canvas");
+  c.width = bitmap.width;
+  c.height = bitmap.height;
+  const ctx = c.getContext("2d");
+  if (!ctx) throw new Error("This browser can't prepare the image. Export the PNG as 8-bit (PNG-24 with transparency).");
+  ctx.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't prepare the image."))), "image/png"));
+}
