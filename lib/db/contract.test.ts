@@ -319,6 +319,8 @@ import "./pos-wallet-contract";
 import "./pos-return-contract";
 // ── POS-M3b: exchange, no-receipt returns ─────────────────────────────────────────────────────────
 import "./pos-exchange-contract";
+// ── POS-M4: store inventory at the register ───────────────────────────────────────────────────────
+import "./pos-inventory-contract";
 
 // ── Guard: database code must never reach the browser bundle ─────────────────────────────────────
 import { existsSync as fileExists, readFileSync as readSource, readdirSync, statSync } from "node:fs";

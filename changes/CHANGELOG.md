@@ -1,5 +1,46 @@
 # Change log
 
+## 2026-12-04 — POS-M4: store inventory at the register (POS-STK-03…05, POS-STK-07)
+
+**Asked for:** "start implementing POS-M4".
+
+**What changed.** The store lead (`pos.stock`) now does the store's stock work at the register, through the SAME
+services the admin uses (`lib/stock/transfers.ts`, `lib/stock/scan-ops.ts`). `lib/pos/inventory.ts` only scopes them
+to the register's store:
+- **transfers:** request stock for this store (from the warehouse or another store); send a transfer FROM this store
+  (scan out — must match exactly); receive one TO this store (scan in — a piece not sent is refused; shortfall needs a
+  note); cancel a request;
+- **stock count by scan:** rack labels group it; preview first (nothing moves); post sets each changed size to the
+  count; idempotent per request id; another store's rack label is refused;
+- **found / damaged by scan:** "sold but not in the system" is recorded as Found with a note, and the register then
+  asks for a count;
+- **low here:** ≤ 2 on the shelf of sizes this store carries, with the last 14 days' sales and warehouse stock;
+  "Ask the warehouse" makes one request for the suggested quantities.
+
+API (all `pos.stock`, same-origin, per-register limits):
+- `GET /api/pos/stock`;
+- `POST /api/pos/stock/transfer`;
+- `POST /api/pos/stock/count`;
+- `POST /api/pos/stock/scan`.
+
+UI: the register's **Stock** panel for store leads (`components/pos/stock-panel.tsx`).
+
+Docs:
+- new `docs/features/pos-store-inventory.md`;
+- the M4 section in `POS-BUILD-NOTES.md`.
+
+**Threat model.**
+- **A cashier changing stock.** 403 — only `pos.stock`, which only store leads have (tested).
+- **A store moving another store's stock.** Receive only transfers TO this store, send only FROM it, request only FOR
+  it; another store's rack label → 422 (tested).
+- **Fake pieces.** Scans are re-resolved on the server; non-size codes refuse the whole action; a parcel must match;
+  a receive can't exceed what was sent.
+- **Double posting.** Request ids / transfer versions are idempotent; stock never goes below zero (tested).
+- **Accountability.** Every movement carries `pos:<staff id>` and the note.
+
+Tests: `lib/db/pos-inventory-contract.ts` (memory + MySQL) and an HTTP test (401 / 403 / unknown action / own-store
+request / cross-origin). No migration.
+
 ## 2026-12-04 — POS-M3c: online orders returned at a store (POS-RET-05, BORIS) + owner's return decisions
 
 **Asked for (owner decisions, 4 Dec 2026):**

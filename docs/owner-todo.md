@@ -19,6 +19,12 @@ Items only the owner can do. Never ticked off without the owner's confirmation.
 - [ ] Until then: keep the placeholder looks only on a preview, or switch the section off in both layouts.
 - [ ] Decide the lookbook font: Lexend Zetta (from the brief) or our Anton.
 
+## 2026-12-04 (after POS-M4: store inventory at the register)
+- [ ] Print rack labels (Admin → Labels → location labels) for each store's racks, so counts can be grouped by rack.
+- [ ] Decide how often stores count (e.g. one rack a day, full count each month) and tell the store leads.
+- [ ] Ask the CA: does a transfer between our warehouse and a store in the SAME state need a delivery challan? (In
+      another state it needs a tax invoice + e-way bill.)
+
 ## 2026-12-04 (after POS-M3c: online orders returned at a store)
 - [ ] Optional: Settings → Warehouse checks → "Cash-on-delivery orders returned at a store are refunded as". It's
       store credit only now (your choice); change it here if you ever want UPI or cash too.

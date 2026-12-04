@@ -258,6 +258,14 @@
   - Damaged returns aren't moved to a quarantine location; they're only left out of stock and shown on the credit
     note.
   - **The credit note format needs the CA's sign-off.**
+- 🟡 POS store inventory (M4):
+  - No quarantine location for damaged pieces (they're only taken out of stock).
+  - "Sold but not in the system" doesn't open a count task automatically.
+  - No label printing at the register (Admin → Labels).
+  - No endless aisle (POS-SALE-09, P1) and no ageing report (POS-STK-07 part).
+  - The low-stock level is fixed at ≤ 2.
+  - The count preview shows product ids, not names.
+  - Inter-state transfers need a delivery challan / e-way bill (CA).
 - 🟠 **UPI QR works only with the demo gateway.** Razorpay's QR API isn't wired yet (`createQrPayment` is absent, so
   the register refuses UPI QR). Use the card / UPI machine.
 - 🟠 **UPI QR is confirmed by polling only** (every 3 s while the QR is on screen). There's no webhook, and "Stop

@@ -55,6 +55,10 @@ import { POST as exchangePOST } from "./pos/exchange/route";
 import { POST as customerBillsPOST } from "./pos/customer-bills/route";
 import { POST as onlineOrderPOST } from "./pos/online-order/route";
 import { POST as onlineReturnPOST } from "./pos/online-return/route";
+import { GET as stockGET } from "./pos/stock/route";
+import { POST as stockTransferPOST } from "./pos/stock/transfer/route";
+import { POST as stockCountPOST } from "./pos/stock/count/route";
+import { POST as stockScanPOST } from "./pos/stock/scan/route";
 import { bumpSettingsVersion } from "@/lib/settings/version";
 import { resolveStockLedger } from "@/lib/stock/ledger";
 
@@ -579,5 +583,29 @@ describe("POS-M3c online orders at the counter over HTTP", () => {
     expect((await onlineOrderPOST(req("/api/pos/online-order", "POST", { ...body, customerId: "x" }, { cookie }))).status).toBe(422);
     expect((await onlineReturnPOST(req("/api/pos/online-return", "POST", { ...body, key: "http-m3c-key-0000000001", items: [], reason: "too_small", refundTo: "store_cash" }, { cookie }))).status).toBe(422);
     expect((await onlineOrderPOST(req("/api/pos/online-order", "POST", body, { cookie, headers: { origin: "https://evil.example" } }))).status).toBe(403);
+  });
+});
+
+describe("POS-M4 store inventory over HTTP", () => {
+  it("store lead only; requests only for this store; unknown actions and fields refused", async () => {
+    const { pairingCode } = await (await devicesPOST(req("/api/admin/pos/devices", "POST", { storeCode: "PAP-01", name: "M4 till" }, { cookie: owner }))).json();
+    const dev = cookieOf(await enrolPOST(req("/api/pos/enrol", "POST", { code: pairingCode })), "ah_pos_dev")!;
+    const person = async (n: string, role: string) => {
+      const { staff, setupCode } = await (await posStaffPOST(req("/api/admin/pos/staff", "POST", { name: n, assignments: [{ storeCode: "PAP-01", role }] }, { cookie: owner }))).json();
+      await pinPOST(req("/api/pos/pin", "POST", { staffId: staff.id, setupCode, pin: "482910" }, { cookie: dev }));
+      return `${dev}; ${cookieOf(await sessionPOST(req("/api/pos/session", "POST", { staffId: staff.id, pin: "482910" }, { cookie: dev })), "ah_pos")}`;
+    };
+    const cashier = await person("M4 cashier", "pos_cashier");
+    const lead = await person("M4 lead", "store_lead");
+    expect((await stockGET(req("/api/pos/stock", "GET", undefined, { cookie: dev }))).status).toBe(401);
+    expect((await stockGET(req("/api/pos/stock", "GET", undefined, { cookie: cashier }))).status).toBe(403);
+    expect((await stockScanPOST(req("/api/pos/stock/scan", "POST", { reason: "found", scanned: ["X"], note: "x", requestId: crypto.randomUUID() }, { cookie: cashier }))).status).toBe(403);
+    const ok = await stockGET(req("/api/pos/stock", "GET", undefined, { cookie: lead }));
+    expect(ok.status).toBe(200);
+    expect(Array.isArray((await ok.json()).transfers)).toBe(true);
+    expect((await stockTransferPOST(req("/api/pos/stock/transfer", "POST", { action: "steal" }, { cookie: lead }))).status).toBe(422);
+    expect((await stockTransferPOST(req("/api/pos/stock/transfer", "POST", { action: "request", toCode: "WH-01" }, { cookie: lead }))).status).toBe(422);
+    expect((await stockTransferPOST(req("/api/pos/stock/transfer", "POST", { action: "request", fromCode: "PAP-01", lines: [] }, { cookie: lead }))).status).toBe(422);
+    expect((await stockCountPOST(req("/api/pos/stock/count", "POST", { scanned: [], preview: true }, { cookie: lead, headers: { origin: "https://evil.example" } }))).status).toBe(403);
   });
 });

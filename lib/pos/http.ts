@@ -25,6 +25,10 @@ import { resolveDeposits, resolvePayments } from "./records-store";
 import type { UpiDeps } from "./upi";
 import type { ReturnDeps } from "./returns";
 import type { BorisDeps } from "./boris";
+import type { InventoryDeps } from "./inventory";
+import { resolveTransfers } from "@/lib/stock/transfers";
+import { codeIndexFor } from "@/lib/codes/resolve";
+import { dbStores } from "@/lib/db";
 import { returnDeps as onlineReturnDeps } from "@/lib/account/service";
 import { resolvePosReturns } from "./return-store";
 
@@ -53,6 +57,19 @@ export const customerDeps = (): CustomerDeps & { pos: PosAuthDeps } => ({ custom
 export const returnDeps = (): ReturnDeps => ({ ...saleDeps(), returns: resolvePosReturns(), gateway: resolveGateway() });
 /** POS-M3c: online orders returned at a store (through the one online return service). */
 export const borisDeps = (): BorisDeps & { pos: PosAuthDeps } => ({ online: onlineReturnDeps, customers: resolveCustomers(), stock: resolveStockLedger(), locations: resolveLocations(), shifts: resolveShifts(), pos: posDeps() });
+/** POS-M4: store inventory at the register (transfers, counts, found / damaged, low stock) + the auth deps. */
+export const inventoryDeps = (): InventoryDeps & { pos: PosAuthDeps } => {
+  const db = dbStores();
+  return {
+    commerce,
+    locations: resolveLocations(),
+    transfers: resolveTransfers(process.env, commerce.inventory),
+    ledger: resolveStockLedger(),
+    index: codeIndexFor(process.env.COMMERCE_PROVIDER === "own" && db ? db.catalog : null, commerce),
+    sales: resolveSales(),
+    pos: posDeps(),
+  };
+};
 export const deviceCookie = (request: Request): string | null => readCookie(request.headers.get("cookie"), POS_DEVICE_COOKIE) ?? null;
 export const sessionCookie = (request: Request): string | null => readCookie(request.headers.get("cookie"), POS_SESSION_COOKIE) ?? null;
 

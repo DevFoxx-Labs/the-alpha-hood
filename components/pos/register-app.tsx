@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { api } from "./api";
 import { DepositPanel } from "./deposit-panel";
 import { ReturnPanel } from "./return-panel";
+import { StockPanel } from "./stock-panel";
 import { SellPanel } from "./sell-panel";
 import { ShiftPanel } from "./shift-panel";
 
@@ -122,9 +123,14 @@ export function RegisterApp() {
                   <ReturnPanel isLead={me.role === "store_lead"} leads={people.filter((p) => p.role === "store_lead" && p.id !== me.id && !p.locked && !p.needsPin).map((p) => ({ id: p.id, name: p.name }))} onSessionEnd={() => void lock()} />
                 </div>
                 {me.role === "store_lead" ? (
-                  <div className="mt-6">
-                    <DepositPanel onSessionEnd={() => void lock()} />
-                  </div>
+                  <>
+                    <div className="mt-6">
+                      <StockPanel onSessionEnd={() => void lock()} />
+                    </div>
+                    <div className="mt-6">
+                      <DepositPanel onSessionEnd={() => void lock()} />
+                    </div>
+                  </>
                 ) : null}
               </div>
             ) : null}
