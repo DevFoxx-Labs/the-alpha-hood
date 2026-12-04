@@ -40,6 +40,10 @@
   shared between instances. Move to a database store (MySQL first + PostgreSQL + MongoDB + memory, contract tests)
   when analytics gets its own store. Counts are per look *number* — reordering looks mixes old and new counts.
 - 🟡 "Adds" are add-to-bag clicks from the lookbook, not orders; no order attribution to a look yet.
+- 🟡 LB-A6 dark stage and Anton font were type-checked and tested in unit tests, not seen in a browser (the preview's
+  lookbook uses the built-in light / Lexend theme). Check once after choosing them in the admin.
+- 🟡 Hotspot dots sit on the figure image's box; a cut-out with a lot of empty space around the figure needs the dots
+  placed with that in mind (the admin preview shows where they land).
 - 🟡 "Add the look" adds lines one by one (the cart API has no batch add). If one fails, the others stay in the bag and
   the toast names the failed piece. A batch endpoint would make it all-or-nothing.
 - 🟡 `/look/N` for a look that isn't live streams "Page not found" (noindex) with a 200 on the first, uncached

@@ -63,6 +63,12 @@ export type RunwayProduct = {
   soldOut?: boolean;
   /** Rating chip, e.g. { text: "4.6 ★ (12)", label: "Rated 4.6 out of 5 from 12 reviews" }. */
   rating?: { text: string; label: string } | null;
+  /** A short claim under the name, e.g. "Hand-signed · Edition of 100". */
+  badge?: string | null;
+  /** Colour swatches, each linking to that colour's page (shown with 2 or more). */
+  colours?: { name: string; hex: string; href: string }[];
+  /** A dot on the figure for this piece, as fractions of the figure image. */
+  hotspot?: { x: number; y: number } | null;
 };
 
 export type RunwayLink = string | { label: string; href?: string };
@@ -123,6 +129,10 @@ export type RunwayLookbookProps = {
   onShareLook?: (look: number) => void;
   /** A rail card's link was followed (look index, piece index). */
   onPieceClick?: (look: number, piece: number) => void;
+  /** A dot on the front figure was pressed (look index, piece index); without it no dots are drawn. */
+  onHotspot?: (look: number, piece: number) => void;
+  /** Small credit line under the blurb, e.g. "Shot by … · Mumbai". */
+  credit?: string | null;
   /** Open on this look (scroll mode: the page scrolls there once, after load). */
   startAt?: number | null;
   /** Called by a rail card's "+" (look index, piece index); without it the "+" is decorative. */
@@ -236,6 +246,8 @@ export function RunwayLookbook({
   isLookSaved,
   onShareLook,
   onPieceClick,
+  onHotspot,
+  credit = null,
   startAt = null,
   mode = "scroll",
   rail = true,
@@ -329,6 +341,8 @@ export function RunwayLookbook({
           hit.style.height = base + "px";
           hit.style.width = base * 0.3 + "px";
         }
+        const spots = f.querySelector<HTMLElement>(".rwl-spots");
+        if (spots) spots.style.height = base + "px";
       }
       render();
     });
@@ -503,6 +517,12 @@ export function RunwayLookbook({
     return () => cancelAnimationFrame(frame);
   }, [stepMode, stepTo, reduced, render]);
   const goStep = (d: -1 | 1) => setStepTo(() => (loop ? stepTo + d : Math.min(Math.max(0, count - 1), Math.max(0, stepTo + d))));
+  /** LB-D5: one look back / forward — steps in step mode, scrolls the page in scroll mode. */
+  const go = (d: -1 | 1) => {
+    if (stepMode) return goStep(d);
+    const next = loop ? (index + d + count) % count : Math.min(count - 1, Math.max(0, index + d));
+    if (next !== index) bringForward(next);
+  };
 
   /** Scroll so look `i` stands at the front. */
   const bringForward = (i: number) => {
@@ -527,16 +547,14 @@ export function RunwayLookbook({
       data-narrow={narrow ? "" : undefined}
       style={{ height: stepMode ? height : "calc(" + height + " * " + (1 + steps * scrollPerLook) + ")" }}
       data-mode={mode}
-      onKeyDown={
-        stepMode
-          ? (e) => {
-              if (e.key === "ArrowRight") goStep(1);
-              else if (e.key === "ArrowLeft") goStep(-1);
-              else return;
-              e.preventDefault();
-            }
-          : undefined
-      }
+      onKeyDown={(e) => {
+        // ← / → while focus is inside the lookbook (not while typing in a field).
+        if ((e.target as HTMLElement).closest("input, textarea, select")) return;
+        if (e.key === "ArrowRight") go(1);
+        else if (e.key === "ArrowLeft") go(-1);
+        else return;
+        e.preventDefault();
+      }}
       role="region"
       aria-roledescription="carousel"
       aria-label={ariaLabel}
@@ -598,6 +616,7 @@ export function RunwayLookbook({
             <div className="rwl-copy">
               <h2 className="rwl-title rwl-cap">{title}</h2>
               {blurb && <p className="rwl-blurb">{blurb}</p>}
+              {credit ? <p className="rwl-credit">{credit}</p> : null}
             </div>
             {looks.map((lk, i) => (
               <div
@@ -608,7 +627,20 @@ export function RunwayLookbook({
                 className="rwl-fig"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element -- height is set per frame from the stage size; cut-out art, not a responsive photo */}
-                <img src={lk.src} srcSet={lk.srcSet} sizes={lk.sizes} alt={lk.alt ?? ""} draggable={false} decoding="async" />
+                <img
+                  src={lk.src}
+                  srcSet={lk.srcSet}
+                  sizes={lk.sizes}
+                  alt={lk.alt ?? ""}
+                  draggable={false}
+                  decoding="async"
+                  onLoad={(e) => {
+                    // The dot layer takes the figure's own shape, so dots stay on the garment at any size.
+                    const img = e.currentTarget;
+                    const spots = img.parentElement?.querySelector<HTMLElement>(".rwl-spots");
+                    if (spots && img.naturalHeight) spots.style.aspectRatio = img.naturalWidth + " / " + img.naturalHeight;
+                  }}
+                />
                 <i />
                 <button
                   type="button"
@@ -617,6 +649,24 @@ export function RunwayLookbook({
                   aria-label={"Look " + (firstNumber + i) + (lk.alt ? ": " + lk.alt : "")}
                   onClick={() => bringForward(i)}
                 />
+                {onHotspot && lk.products?.some((p) => p.hotspot) ? (
+                  <div className="rwl-spots" data-on={i === index ? "" : undefined} inert={i !== index}>
+                    {lk.products.map((p, j) =>
+                      p.hotspot ? (
+                        <button
+                          key={j}
+                          type="button"
+                          className="rwl-spot"
+                          style={{ left: (p.hotspot.x * 100).toFixed(1) + "%", top: (p.hotspot.y * 100).toFixed(1) + "%" }}
+                          aria-label={p.name + ", " + p.price}
+                          onClick={() => onHotspot(i, j)}
+                        >
+                          <span aria-hidden="true" />
+                        </button>
+                      ) : null,
+                    )}
+                  </div>
+                ) : null}
               </div>
             ))}
             <div className="rwl-foot">
@@ -663,25 +713,32 @@ export function RunwayLookbook({
                     <Icon icon={Share08Icon} size={16} strokeWidth={1.5} />
                   </button>
                 ) : null}
+                {/* Phones (and rail off): the look's pieces in a sheet. In the action row, so it wraps instead of
+                    covering the text or the other buttons. */}
+                {onShowPieces && (narrow || !rail) && (look?.products?.length ?? 0) > 0 ? (
+                  <button type="button" className="rwl-pieces rwl-cap" onClick={() => onShowPieces(index)} aria-haspopup="dialog">
+                    <Icon icon={ShoppingBag01Icon} size={14} strokeWidth={1.5} />
+                    {"Pieces (" + (look?.products?.length ?? 0) + ")"}
+                    <span className="rwl-sr">{" in look " + number}</span>
+                  </button>
+                ) : null}
               </div>
               {look?.note ? <p className="rwl-note">{look.note}</p> : null}
             </div>
-            {onShowPieces && (narrow || !rail) && (look?.products?.length ?? 0) > 0 ? (
-              <button type="button" className="rwl-pieces rwl-cap" onClick={() => onShowPieces(index)} aria-haspopup="dialog">
-                <Icon icon={ShoppingBag01Icon} size={14} strokeWidth={1.5} />
-                {"Pieces (" + (look?.products?.length ?? 0) + ")"}
-                <span className="rwl-sr">{" in look " + number}</span>
-              </button>
-            ) : null}
-            {stepMode && count > 1 ? (
+            {count > 1 ? (
               <div className="rwl-steps">
-                <button type="button" className="rwl-step" aria-label="Previous look" disabled={!loop && stepTo <= 0} onClick={() => goStep(-1)}>
+                <button type="button" className="rwl-step" aria-label="Previous look" disabled={!loop && (stepMode ? stepTo : index) <= 0} onClick={() => go(-1)}>
                   <Icon icon={ArrowLeft01Icon} size={16} strokeWidth={1.5} />
                 </button>
                 <span className="rwl-step-n" aria-hidden="true">
                   {index + 1 + " / " + count}
                 </span>
-                <button type="button" className="rwl-step" aria-label="Next look" disabled={!loop && stepTo >= count - 1} onClick={() => goStep(1)}>
+                <span className="rwl-dots" aria-hidden="true">
+                  {looks.map((_, i) => (
+                    <span key={i} className="rwl-dot" data-on={i === index ? "" : undefined} />
+                  ))}
+                </span>
+                <button type="button" className="rwl-step" aria-label="Next look" disabled={!loop && (stepMode ? stepTo : index) >= count - 1} onClick={() => go(1)}>
                   <Icon icon={ArrowRight01Icon} size={16} strokeWidth={1.5} />
                 </button>
               </div>
@@ -737,9 +794,17 @@ export function RunwayLookbook({
                     <div className="rwl-meta">
                       <span className="rwl-pname rwl-cap">{c.p.name}</span>
                       <span className="rwl-price">{c.p.price}</span>
+                      {c.p.badge ? <span className="rwl-claim">{c.p.badge}</span> : null}
                       {c.p.rating ? (
                         <span className="rwl-rating" aria-label={c.p.rating.label}>
                           {c.p.rating.text}
+                        </span>
+                      ) : null}
+                      {c.p.colours && c.p.colours.length > 1 ? (
+                        <span className="rwl-swatches">
+                          {c.p.colours.map((col) => (
+                            <Link key={col.href} href={col.href} className="rwl-swatch" style={{ background: col.hex }} aria-label={c.p.name.split(" — ")[0] + " in " + col.name} title={col.name} />
+                          ))}
                         </span>
                       ) : null}
                       {c.p.stock ? (

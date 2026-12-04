@@ -1,5 +1,49 @@
 # Change log
 
+## 2026-12-04 — LB-M3 batch 1: look arrows + keys, shoot credit, drop claims, theme, placement, colour swatches, dots on the garment
+
+**Asked for:** "LB-M3 वाला चरण शुरू करो". LB-M3 has 13 parts. This is batch 1, the parts that need no owner decision.
+Batch 2 waits for decisions: `docs/alpha-hood-store-kit/LOOKBOOK.md` §8.
+
+**Added**
+- **D5** look arrows, a "3 / 6" counter and dots on the stage (scroll mode too); ← / → move one look.
+- **C5** shoot credit under the lookbook text.
+- **C3** "Hand-signed · Edition of N" on drop pieces in the rail. It comes only from the drop's spotlight settings,
+  for every colour of that style.
+- **A6** stage light / dark, display font Lexend Zetta / Anton, and scroll speed. Per layout, also in the admin preview.
+- **A8** "Place on the page": after any section of that layout (allow-list from the layout's own blocks).
+- **B6** colour swatches on rail cards (2–5, each its own product page).
+- **B7** dots on the garment (per piece x / y with a preview). A dot opens that piece:
+  - sold out → its page;
+  - one size → into the bag;
+  - otherwise → the size sheet.
+- **Fix:** on phones the "Pieces" button covered the Save and Share icons (and, after a first fix, the text). It is now part
+  of the action row and wraps to its own line when there is no room.
+- **Docs:**
+  - new `docs/features/home-runway-lookbook.md` (how the lookbook works today, end to end);
+  - `docs/features/README.md` index;
+  - LOOKBOOK.md §8.
+
+**Threat model (additions)**
+- Prototype pollution through hotspot keys → `Object.fromEntries` + only this look's pieces (prevent, tested).
+- Section id injection through "Place on the page" → id must be in the layout's own allow-list (prevent, tested).
+- CSS injection through swatch colours / open redirect through colour links → `#rrggbb` only, plain handles,
+  `/products/…` links (prevent, tested).
+- Made-up "signed" claims → badges come only from the drop's spotlight settings (prevent, tested).
+- Theme values → fixed lists, no free colours (prevent, tested).
+
+**Verification**
+- `pnpm typecheck` ✓ · `pnpm lint` ✓ · `pnpm test` 975/975 ✓ (new `lib/cms/lookbook-m3.test.ts`, 7 tests).
+- `pnpm build` ✓ (local mock-data preview, throwaway `SECRET_BOX_KEY`).
+- Headless Chrome at 1440 / 390 / 360 (drop layout):
+  - arrows, a "1 / 6" counter and 6 dots;
+  - ArrowRight → Look 2, Next → Look 3;
+  - claims "Hand-signed · Edition of 100" / "Hand-signed" shown;
+  - 8 swatches;
+  - no sideways overflow, 0 console errors.
+- Not seen in a browser: the dark stage / Anton (unit-tested) and the admin card (sign-in needed).
+- `.next` is a mock-data preview build. Rebuild before other use.
+
 ## 2026-12-04 — LB-M2: lookbook crops, look names, schedule, share pages, save / add the whole look, ratings, look counts
 
 **Asked for:** "LB-M2 वाला चरण शुरू करो" (`docs/alpha-hood-store-kit/LOOKBOOK.md` §4; details in §7).

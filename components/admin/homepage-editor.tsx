@@ -4,7 +4,7 @@ import { Add01Icon, ArrowDown01Icon, ArrowUp01Icon, Delete02Icon, ImageUpload01I
 import type { IconSvgElement } from "@hugeicons/react";
 import Image from "next/image";
 import { useEffect, useId, useState } from "react";
-import type { HomepageContent, LandingLayout, StoredAmbassador, StoredCampaign, StoredDrop, StoredFilm, StoredHeroSlide, LookbookCrop, StoredLimited, StoredLookbook, StoredMarquee, StoredPoints, StoredSeo, StoredSpotlight } from "@/lib/cms/homepage";
+import type { HomepageContent, LandingLayout, StoredAmbassador, StoredCampaign, StoredDrop, StoredFilm, StoredHeroSlide, LookbookCrop, LookbookHotspot, StoredLimited, StoredLookbook, StoredMarquee, StoredPoints, StoredSeo, StoredSpotlight } from "@/lib/cms/homepage";
 import { cn } from "@/lib/utils";
 import { adminApi, notify, useAdmin } from "./admin-shell";
 import { type HoldColour, SoldOutHold } from "./sold-out-hold";
@@ -29,6 +29,8 @@ interface View {
   lookbookImages: string[];
   /** LB-D4 look counts (consented visitors, this server since it started). */
   lookbookStats: { since: string; store: LookStatsRow[]; drop: LookStatsRow[] };
+  /** LB-A8: the sections of each layout the lookbook may follow, in page order. */
+  lookbookAfter: Record<LandingLayout, { id: string; label: string }[]>;
   /** Film ids built by scripts/build-brand-film.py. */
   films: string[];
   productTitles: Record<string, string>;
@@ -537,7 +539,7 @@ export function HomepageScreen() {
             : ""}
         </p>
         {lookbook !== null ? (
-          <LookbookFields key={target} value={lookbook} onChange={editLookbook} builtIns={view.lookbookImages} stock={view.stock} stats={view.lookbookStats[target]} statsSince={view.lookbookStats.since} titles={titles} onTitles={(t) => setTitles((x) => ({ ...x, ...t }))} limits={view.limits} disabled={!canEdit} />
+          <LookbookFields key={target} value={lookbook} onChange={editLookbook} builtIns={view.lookbookImages} stock={view.stock} stats={view.lookbookStats[target]} statsSince={view.lookbookStats.since} afterOptions={view.lookbookAfter[target]} titles={titles} onTitles={(t) => setTitles((x) => ({ ...x, ...t }))} limits={view.limits} disabled={!canEdit} />
         ) : null}
       </Card>
 
@@ -1078,13 +1080,14 @@ function LookbookPreview({ value, titles, stock }: { value: StoredLookbook; titl
         price: "Price from the product",
         crop: l.crops?.[pid] ?? (all.length > 1 ? { top: Math.max(0, j * step - 0.06), bottom: Math.min(1, (j + 1) * step + 0.12) } : undefined),
         stock: w.tone === "danger" || w.tone === "warning" ? { label: w.label, tone: w.tone === "danger" ? ("muted" as const) : ("urgent" as const) } : null,
+        hotspot: l.hotspots?.[pid] ?? null,
       };
     }),
   }));
   return (
     <div className="space-y-1.5">
       <ALabel>Preview (unsaved)</ALabel>
-      <div className="overflow-hidden rounded-lg border border-border">
+      <div className={cn("overflow-hidden rounded-lg border border-border", value.theme?.stage === "dark" && "rwl-theme-dark", value.theme?.font === "anton" && "rwl-font-anton")}>
         <RunwayLookbook
           looks={looks}
           mode="step"
@@ -1096,6 +1099,9 @@ function LookbookPreview({ value, titles, stock }: { value: StoredLookbook; titl
           ctaLabel={value.ctaLabel}
           firstNumber={value.firstNumber}
           rail={value.rail}
+          credit={value.credit ?? null}
+          fontSrc={value.theme?.font === "anton" ? null : undefined}
+          onHotspot={() => {}}
           ariaLabel="Lookbook preview"
         />
       </div>
@@ -1197,7 +1203,42 @@ function LookStats({ rows, since, firstNumber, count }: { rows: LookStatsRow[]; 
   );
 }
 
-function LookbookFields({ value, onChange, builtIns, stock, stats, statsSince, titles, onTitles, limits, disabled }: { value: StoredLookbook; onChange: (v: StoredLookbook) => void; builtIns: string[]; stock: Record<string, StyleStock>; stats: LookStatsRow[]; statsSince: string; titles: Record<string, string>; onTitles: (t: Record<string, string>) => void; limits: View["limits"]; disabled: boolean }) {
+/** LB-B7: where a piece's dot sits on the figure. Two sliders + the figure with the dot. */
+function HotspotFields({ id, image, label, value, onChange }: { id: string; image: string; label: string; value: LookbookHotspot | undefined; onChange: (v: LookbookHotspot | undefined) => void }) {
+  const h = value ?? { x: 0.5, y: 0.4 };
+  const pct = (n: number) => `${Math.round(n * 100)}%`;
+  return (
+    <div className="flex gap-3 rounded-md border border-border p-2">
+      <div className="relative h-28 shrink-0 overflow-hidden rounded bg-muted" aria-hidden="true">
+        {/* eslint-disable-next-line @next/next/no-img-element -- a preview of the admin's own image */}
+        <img src={image} alt="" className="h-full w-auto max-w-none" />
+        {value ? <span className="absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-black shadow" style={{ left: pct(h.x), top: pct(h.y) }} /> : null}
+      </div>
+      <div className="min-w-0 flex-1 space-y-1.5 text-xs">
+        <label htmlFor={`${id}-on`} className="flex items-center gap-2">
+          <input id={`${id}-on`} type="checkbox" checked={!!value} onChange={(e) => onChange(e.target.checked ? h : undefined)} className="h-4 w-4 accent-[hsl(var(--primary))]" />
+          <span className="truncate font-medium">Dot for {label}</span>
+        </label>
+        {value
+          ? (
+              [
+                ["x", "Left ↔ right", h.x],
+                ["y", "Top ↕ bottom", h.y],
+              ] as const
+            ).map(([k, name, v]) => (
+              <label key={k} htmlFor={`${id}-${k}`} className="flex items-center gap-2">
+                <span className="w-24 shrink-0 text-muted-foreground">{name}</span>
+                <input id={`${id}-${k}`} type="range" min={0} max={1} step={0.01} value={v} onChange={(e) => onChange({ ...h, [k]: Number(e.target.value) })} className="min-w-0 flex-1 accent-[hsl(var(--primary))]" aria-valuetext={pct(v)} />
+                <span className="w-9 shrink-0 text-right tabular-nums">{pct(v)}</span>
+              </label>
+            ))
+          : <p className="text-muted-foreground">Tick to put a tappable dot on the figure for this piece.</p>}
+      </div>
+    </div>
+  );
+}
+
+function LookbookFields({ value, onChange, builtIns, stock, stats, statsSince, afterOptions, titles, onTitles, limits, disabled }: { value: StoredLookbook; onChange: (v: StoredLookbook) => void; builtIns: string[]; stock: Record<string, StyleStock>; stats: LookStatsRow[]; statsSince: string; afterOptions: { id: string; label: string }[]; titles: Record<string, string>; onTitles: (t: Record<string, string>) => void; limits: View["limits"]; disabled: boolean }) {
   const id = useId();
   const set = (patch: Partial<StoredLookbook>) => onChange({ ...value, ...patch });
   const setLook = (i: number, patch: Partial<StoredLookbook["looks"][number]>) => set({ looks: value.looks.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
@@ -1259,6 +1300,24 @@ function LookbookFields({ value, onChange, builtIns, stock, stats, statsSince, t
         </Field>
       </div>
 
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Field id={`${id}-th`} label="Stage">
+          <ASelect label="Stage" className="w-full" value={value.theme?.stage ?? "light"} onValueChange={(v) => set({ theme: { stage: v === "dark" ? "dark" : "light", font: value.theme?.font ?? "lexend", speed: value.theme?.speed ?? "normal" } })} options={[{ value: "light", label: "Light (white)" }, { value: "dark", label: "Dark (black)" }]} />
+        </Field>
+        <Field id={`${id}-fn`} label="Display font">
+          <ASelect label="Display font" className="w-full" value={value.theme?.font ?? "lexend"} onValueChange={(v) => set({ theme: { stage: value.theme?.stage ?? "light", font: v === "anton" ? "anton" : "lexend", speed: value.theme?.speed ?? "normal" } })} options={[{ value: "lexend", label: "Lexend Zetta (wide)" }, { value: "anton", label: "Anton (store font)" }]} />
+        </Field>
+        <Field id={`${id}-sp`} label="Scroll per look">
+          <ASelect label="Scroll per look" className="w-full" value={value.theme?.speed ?? "normal"} onValueChange={(v) => set({ theme: { stage: value.theme?.stage ?? "light", font: value.theme?.font ?? "lexend", speed: v === "slow" || v === "fast" ? v : "normal" } })} options={[{ value: "slow", label: "Slow (more scroll)" }, { value: "normal", label: "Normal" }, { value: "fast", label: "Fast (less scroll)" }]} />
+        </Field>
+        <Field id={`${id}-af`} label="Place on the page">
+          <ASelect label="Place on the page" className="w-full" value={value.after ?? "__builtin"} onValueChange={(v) => set({ after: v === "__builtin" ? undefined : v })} options={[{ value: "__builtin", label: "Built-in place" }, ...afterOptions.map((o) => ({ value: o.id, label: `After: ${o.label}` }))]} />
+        </Field>
+      </div>
+      <Field id={`${id}-cr`} label="Shoot credit (optional)" help="Up to 80 characters, e.g. Shot by Asha Rao · Mumbai. Shown small under the text.">
+        <AInput id={`${id}-cr`} value={value.credit ?? ""} maxLength={80} onChange={(e) => set({ credit: e.target.value || undefined })} />
+      </Field>
+
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <ALabel>
@@ -1302,7 +1361,7 @@ function LookbookFields({ value, onChange, builtIns, stock, stats, statsSince, t
               <div className="space-y-3">
                 <div className="space-y-1.5">
                   <ALabel>Pieces in the rail (up to {limits.lookbookPieces})</ALabel>
-                  <ProductPicker ids={look.productIds} titles={titles} onTitles={onTitles} onChange={(productIds) => setLook(i, { productIds, crops: look.crops ? Object.fromEntries(Object.entries(look.crops).filter(([k]) => productIds.includes(k))) : undefined })} max={limits.lookbookPieces} />
+                  <ProductPicker ids={look.productIds} titles={titles} onTitles={onTitles} onChange={(productIds) => setLook(i, { productIds, crops: look.crops ? Object.fromEntries(Object.entries(look.crops).filter(([k]) => productIds.includes(k))) : undefined, hotspots: look.hotspots ? Object.fromEntries(Object.entries(look.hotspots).filter(([k]) => productIds.includes(k))) : undefined })} max={limits.lookbookPieces} />
                   {look.productIds.length ? (
                     <ul className="space-y-1" aria-label={`Stock of the pieces in look ${value.firstNumber + i}`}>
                       {look.productIds.map((pid) => {
@@ -1344,6 +1403,29 @@ function LookbookFields({ value, onChange, builtIns, stock, stats, statsSince, t
                             />
                           );
                         })}
+                      </div>
+                    </details>
+                  ) : null}
+                  {look.productIds.length ? (
+                    <details className="rounded-md border border-border">
+                      <summary className="cursor-pointer px-3 py-2 text-xs font-medium">Dots on the figure ({Object.keys(look.hotspots ?? {}).length}/{look.productIds.length})</summary>
+                      <div className="space-y-2 p-2">
+                        <p className="text-xs text-muted-foreground">A dot on the garment opens that piece (size, Add to bag). Place it on the piece itself.</p>
+                        {look.productIds.map((pid, j) => (
+                          <HotspotFields
+                            key={pid}
+                            id={`${id}-hs${i}-${j}`}
+                            image={look.image}
+                            label={titles[pid] ?? pid}
+                            value={look.hotspots?.[pid]}
+                            onChange={(h) => {
+                              const all = { ...(look.hotspots ?? {}) };
+                              if (h) all[pid] = h;
+                              else delete all[pid];
+                              setLook(i, { hotspots: Object.keys(all).length ? all : undefined });
+                            }}
+                          />
+                        ))}
                       </div>
                     </details>
                   ) : null}

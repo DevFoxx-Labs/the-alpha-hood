@@ -212,7 +212,15 @@ export type HomeBlock = Targeting & { id: string } & (
           story?: string;
           /** LB-A2: per-piece slice of the look (fractions), keyed by product id. */
           crops?: Record<string, { top: number; bottom: number; x: number }>;
+          /** LB-B7: per-piece dot on the figure (fractions), keyed by product id. */
+          hotspots?: Record<string, { x: number; y: number }>;
         }[];
+        /** LB-C5: shoot credit under the blurb. */
+        credit?: string;
+        /** LB-A6: stage colours, display font, scroll speed; absent = light, Lexend, normal. */
+        theme?: { stage: "light" | "dark"; font: "lexend" | "anton"; speed: "slow" | "normal" | "fast" };
+        /** LB-A8: id of the section this follows; absent = its built-in place. */
+        after?: string;
       }
     | {
         type: "seo";

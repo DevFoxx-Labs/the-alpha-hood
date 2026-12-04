@@ -14,7 +14,7 @@ import { applyHomepage, type LandingLayout, landingLayout } from "@/lib/cms/home
 import { MOCK_DROP_HOMEPAGE } from "@/lib/cms/mock-home";
 import { storedCatalogDocs } from "@/lib/cms/stored";
 import { dropNavigation } from "@/lib/cms/drop-nav";
-import { type ResolvedLook, resolveLookbook } from "@/lib/cms/lookbook";
+import { dropBadges, type ResolvedLook, resolveLookbook, withBadges } from "@/lib/cms/lookbook";
 import { shopAllCategories } from "@/lib/catalog/taxonomy";
 
 /**
@@ -161,9 +161,17 @@ export async function getHomePage(): Promise<ResolvedHomeBlock[] | null> {
   const pieces = spotlightLinks(resolved);
   const dropDemo = layout === "drop" && !docs?.homepage?.drop?.lookbook;
   const spotlightProducts = dropDemo ? resolved.flatMap((r) => (r.block.type === "product_spotlight" && "initial" in r && r.products.length ? [r.products[r.initial] ?? r.products[0]] : [])) : [];
+  // LB-C3: the drop's own claims (signed by / edition size) for every colour of each spotlight piece.
+  const badges =
+    layout === "drop"
+      ? dropBadges(resolved.flatMap((r) => (r.block.type === "product_spotlight" && "initial" in r && r.products.length ? [{ signedBy: r.block.signedBy, editionSize: r.block.editionSize, productIds: r.products.map((p) => p.id) }] : [])))
+      : new Map<string, string>();
   return resolved.map((r): ResolvedHomeBlock => {
     if (r.block.type === "marquee" && r.block.links === "drop") return { block: r.block, links: pieces };
-    if (r.block.type === "runway_lookbook" && dropDemo) return { block: r.block, looks: resolveLookbook(r.block, new Map(), spotlightProducts), layout };
+    if (r.block.type === "runway_lookbook" && "looks" in r) {
+      const looks = dropDemo ? resolveLookbook(r.block, new Map(), spotlightProducts) : r.looks;
+      return { block: r.block, looks: withBadges(looks, badges), layout };
+    }
     return r;
   });
 }

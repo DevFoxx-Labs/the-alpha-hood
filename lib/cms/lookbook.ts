@@ -29,6 +29,12 @@ export interface LookbookPiece {
   stock: { label: string; tone: "urgent" | "muted" } | null;
   /** LB-C2: "4.6 ★ (12)" with enough reviews; null = none. */
   rating: { text: string; label: string } | null;
+  /** LB-C3: "Hand-signed · Edition of 100" — only from the drop's own spotlight claims; null = none. */
+  badge: string | null;
+  /** LB-B6: the style's colours (each its own product page); fewer than 2 = none shown. */
+  colours: { name: string; hex: string; href: string }[];
+  /** LB-B7: the dot on the figure for this piece (fractions); null = none. */
+  hotspot: { x: number; y: number } | null;
   /** LB-B2 / B3: the product for quick add (sizes, photo for the bag toast). The cart API prices it on the server. */
   product: Product;
 }
@@ -46,6 +52,38 @@ export interface ResolvedLook {
   /** LB-C1: "Model is 6'0" · wears M"; null = none. */
   model: string | null;
   pieces: LookbookPiece[];
+}
+
+/** At most this many colour swatches on a rail card. */
+const MAX_SWATCHES = 5;
+
+/** LB-B6: the style's colours that have their own page (#rrggbb only), at most MAX_SWATCHES; < 2 = none. */
+export function colourLinks(p: Pick<Product, "colours">): LookbookPiece["colours"] {
+  const out = (p.colours ?? [])
+    .filter((c): c is typeof c & { handle: string } => !!c.handle && /^[a-z0-9-]{1,120}$/.test(c.handle) && /^#[0-9a-fA-F]{6}$/.test(c.hex))
+    .slice(0, MAX_SWATCHES)
+    .map((c) => ({ name: c.name, hex: c.hex, href: `/products/${c.handle}` }));
+  return out.length >= 2 ? out : [];
+}
+
+/**
+ * LB-C3: the drop's real claims per product id — from its spotlight blocks (signed by, edition size), for every colour
+ * of each spotlight's style. Never invented: a piece that isn't a spotlight piece gets no badge.
+ */
+export function dropBadges(spotlights: { signedBy: string | null; editionSize: number | null; productIds: string[] }[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const s of spotlights) {
+    const parts = [s.signedBy ? "Hand-signed" : null, s.editionSize ? `Edition of ${s.editionSize.toLocaleString("en-IN")}` : null].filter(Boolean);
+    if (!parts.length) continue;
+    for (const id of s.productIds) out.set(id, parts.join(" · "));
+  }
+  return out;
+}
+
+/** Puts the drop's badges on the lookbook pieces that are spotlight pieces. */
+export function withBadges(looks: ResolvedLook[], badges: ReadonlyMap<string, string>): ResolvedLook[] {
+  if (!badges.size) return looks;
+  return looks.map((l) => ({ ...l, pieces: l.pieces.map((p) => ({ ...p, badge: badges.get(p.id) ?? null })) }));
 }
 
 /** Built-in demo: two pieces per look from the pool, so the rail can be seen before the admin picks any. */
@@ -71,6 +109,9 @@ export function resolveLookbook(block: LookbookBlock, byId: ReadonlyMap<string, 
         left,
         stock: stockLine(left),
         rating: ratingChip(p.rating),
+        badge: null,
+        colours: colourLinks(p),
+        hotspot: look.hotspots?.[p.id] ?? null,
         product: p,
       };
     };

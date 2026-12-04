@@ -6,8 +6,9 @@ import { skuKey } from "@/lib/catalog/store";
 import { FILM_IDS } from "@/lib/brand/films";
 import { ValidationError } from "@/lib/http/guard";
 import { asObject } from "@/lib/validation";
-import { BUILTIN_IMAGES, builtInContent, LOOKBOOK_IMAGES, lookbookMediaIdsOf, envLandingLayout, type HomepageContent, landingLayout, HOMEPAGE_LIMITS, mediaIdsOf, parseHomepage, productIdsOf } from "./homepage";
+import { BUILTIN_IMAGES, builtInContent, LOOKBOOK_AFTER_IDS, LOOKBOOK_IMAGES, lookbookMediaIdsOf, envLandingLayout, type HomepageContent, landingLayout, HOMEPAGE_LIMITS, mediaIdsOf, parseHomepage, productIdsOf } from "./homepage";
 import { MOCK_DROP_HOMEPAGE, MOCK_HOMEPAGE } from "./mock-home";
+import type { HomeBlock } from "./types";
 import { checkCutout } from "@/lib/catalog/cutout";
 import { lookbookStats } from "./lookbook-stats";
 
@@ -15,6 +16,13 @@ import { lookbookStats } from "./lookbook-stats";
  * Admin → Homepage, server side (one service for the API). Reads and saves `homepage` in the catalogue documents
  * with the same optimistic revision as categories / collections (a stale save → 409, nothing lost).
  */
+/** A readable name for a homepage section in the "Place on the page" list. */
+function sectionLabel(b: HomeBlock): string {
+  const names: Partial<Record<HomeBlock["type"], string>> = { hero: "Hero", marquee: "Word tapes", category_rail: "Categories", ambassador: "Ambassador band", promo_band: "Promo band", collection_tiles: "Collection tiles", offer_tiles: "Offer tiles", product_tabs: "Trending tabs", shop_the_look: "Shop the look", product_grid: "Product grid", brand_film: "Film", campaign_band: "Campaign band", club_band: "Alpha Club", ugc_grid: "#WearTheHood", limited_edition: "Limited edition", trust_strip: "Trust strip", seo: "SEO links", product_spotlight: "Spotlight", exclusive_points: "Why it's exclusive" };
+  const title = "title" in b && typeof b.title === "string" ? ` — ${b.title}` : b.type === "brand_film" && b.slot === "intro" ? " — intro" : "";
+  return `${names[b.type] ?? b.type}${title}`;
+}
+
 export async function homepageView(deps: CatalogAdminDeps, alerts?: AlertStore) {
   const [docs, records, onHand] = await Promise.all([deps.store.getDocs(), deps.store.listRecords(), deps.store.onHand()]);
   const content = docs?.homepage ?? {};
@@ -62,6 +70,11 @@ export async function homepageView(deps: CatalogAdminDeps, alerts?: AlertStore) 
     lookbookImages: LOOKBOOK_IMAGES,
     /** LB-D4: look counts (consented visitors only, this server since it started; no personal data). */
     lookbookStats: lookbookStats(),
+    /** LB-A8: the sections each layout's lookbook may follow, in page order (labels for the editor). */
+    lookbookAfter: {
+      store: MOCK_HOMEPAGE.filter((b) => LOOKBOOK_AFTER_IDS.store.has(b.id)).map((b) => ({ id: b.id, label: sectionLabel(b) })),
+      drop: MOCK_DROP_HOMEPAGE.filter((b) => LOOKBOOK_AFTER_IDS.drop.has(b.id)).map((b) => ({ id: b.id, label: sectionLabel(b) })),
+    },
     /** Films built by scripts/build-brand-film.py, for the film band's picker. */
     films: FILM_IDS,
     limits: HOMEPAGE_LIMITS,

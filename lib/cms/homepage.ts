@@ -3,6 +3,7 @@ import { MASCOT, MASCOT_HERO } from "@/lib/brand/mascot";
 import { ValidationError } from "@/lib/http/guard";
 import { asObject, cleanText, rejectUnknownFields } from "@/lib/validation";
 import type { NavLink } from "./mock";
+import { MOCK_DROP_HOMEPAGE, MOCK_HOMEPAGE } from "./mock-home";
 import type { Device, FigureLook, HeroSlide, HomeBlock } from "./types";
 
 /**
@@ -138,6 +139,24 @@ export interface StoredLookbookLook {
   story?: string;
   /** LB-A2: which slice of the look a piece's card shows (keyed by product id; only picked pieces). */
   crops?: Record<string, LookbookCrop>;
+  /** LB-B7: a tappable dot on the figure per piece, as fractions of the figure (keyed by product id). */
+  hotspots?: Record<string, LookbookHotspot>;
+}
+
+/** A point on the figure: `x` across, `y` down, both fractions 0–1 of the cut-out image. */
+export interface LookbookHotspot {
+  x: number;
+  y: number;
+}
+
+/** LB-A6: how the stage looks and moves. */
+export interface LookbookTheme {
+  /** Stage colours: light (store white) or dark (black stage, white type). */
+  stage: "light" | "dark";
+  /** Display face for the wide capitals: Lexend Zetta (from the brief) or the store's Anton. */
+  font: "lexend" | "anton";
+  /** Scroll per look: slow = longer scroll per look. */
+  speed: "slow" | "normal" | "fast";
 }
 
 /** A slice of the look image as fractions: `top`–`bottom` of its height, centred on `x` of its width. */
@@ -161,6 +180,12 @@ export interface StoredLookbook {
   endsAt?: string;
   /** LB-A7: absent = phones and desktop. */
   devices?: Device[];
+  /** LB-C5: shoot credit under the blurb, e.g. "Shot by … · Mumbai"; empty / absent = none. */
+  credit?: string;
+  /** LB-A6: absent = light, Lexend Zetta, normal speed. */
+  theme?: LookbookTheme;
+  /** LB-A8: id of the homepage section the lookbook follows; absent = its built-in place. */
+  after?: string;
 }
 
 export type LandingLayout = "store" | "drop";
@@ -543,6 +568,39 @@ function lookCrops(v: unknown, pieces: string[], where: string): Record<string, 
   return out.length ? Object.fromEntries(out) : undefined;
 }
 
+/** LB-B7: fractions 0–1, keys must be pieces of the look (built without prototype keys, like crops). */
+function lookHotspots(v: unknown, pieces: string[], where: string): Record<string, LookbookHotspot> | undefined {
+  if (v === null || v === undefined) return undefined;
+  const o = asObject(v);
+  const out: [string, LookbookHotspot][] = [];
+  for (const [id, raw] of Object.entries(o)) {
+    if (!pieces.includes(id)) throw new ValidationError(`${where}: a hotspot belongs to a piece that isn't in this look.`);
+    const h = asObject(raw);
+    rejectUnknownFields(h, ["x", "y"]);
+    const n = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1 ? Math.round(x * 1000) / 1000 : null);
+    const x = n(h.x), y = n(h.y);
+    if (x === null || y === null) throw new ValidationError(`${where}: each hotspot needs a position on the figure.`);
+    out.push([id, { x, y }]);
+  }
+  return out.length ? Object.fromEntries(out) : undefined;
+}
+
+/** LB-A6: each part from a fixed list; absent = the defaults. */
+function lookbookTheme(v: unknown, where: string): LookbookTheme | undefined {
+  if (v === null || v === undefined) return undefined;
+  const o = asObject(v);
+  rejectUnknownFields(o, ["stage", "font", "speed"]);
+  const stage = o.stage ?? "light", font = o.font ?? "lexend", speed = o.speed ?? "normal";
+  if ((stage !== "light" && stage !== "dark") || (font !== "lexend" && font !== "anton") || (speed !== "slow" && speed !== "normal" && speed !== "fast")) throw new ValidationError(`${where}: choose the stage colours, font and speed from the lists.`);
+  return stage === "light" && font === "lexend" && speed === "normal" ? undefined : { stage, font, speed };
+}
+
+/** LB-A8: ids of the sections a layout's lookbook may follow (its own built-in blocks, not itself). */
+export const LOOKBOOK_AFTER_IDS: Record<LandingLayout, ReadonlySet<string>> = {
+  store: new Set(MOCK_HOMEPAGE.filter((b) => b.type !== "runway_lookbook").map((b) => b.id)),
+  drop: new Set(MOCK_DROP_HOMEPAGE.filter((b) => b.type !== "runway_lookbook").map((b) => b.id)),
+};
+
 /** LB-A7 schedule + devices, same rules as hero slides. */
 function lookbookTargeting(o: Record<string, unknown>, where: string): Pick<StoredLookbook, "startsAt" | "endsAt" | "devices"> {
   const startsAt = isoOrUndefined(o.startsAt, `${where} start`);
@@ -556,9 +614,17 @@ function lookbookTargeting(o: Record<string, unknown>, where: string): Pick<Stor
   return { ...(startsAt ? { startsAt } : {}), ...(endsAt ? { endsAt } : {}), ...(devices ? { devices } : {}) };
 }
 
-export function parseLookbook(raw: unknown, where = "Runway lookbook"): StoredLookbook {
+export function parseLookbook(raw: unknown, where = "Runway lookbook", afterIds: ReadonlySet<string> = LOOKBOOK_AFTER_IDS.store): StoredLookbook {
   const o = asObject(raw);
-  rejectUnknownFields(o, ["enabled", "title", "blurb", "ctaLabel", "firstNumber", "rail", "railImage", "looks", "startsAt", "endsAt", "devices"]);
+  rejectUnknownFields(o, ["enabled", "title", "blurb", "ctaLabel", "firstNumber", "rail", "railImage", "looks", "startsAt", "endsAt", "devices", "credit", "theme", "after"]);
+  // LB-A8: one of this layout's sections, or none (the built-in place).
+  let after: string | undefined;
+  if (o.after !== undefined && o.after !== null && o.after !== "") {
+    if (typeof o.after !== "string" || !ID_RE.test(o.after) || !afterIds.has(o.after)) throw new ValidationError(`${where}: choose the section it comes after from the list.`);
+    after = o.after;
+  }
+  const credit = text(o.credit, `${where} shoot credit`, 0, 80);
+  const theme = lookbookTheme(o.theme, where);
   const { lookbookLooks: maxLooks, lookbookPieces: maxPieces, lookbookFirstNumber: maxNumber } = HOMEPAGE_LIMITS;
   if (typeof o.firstNumber !== "number" || !Number.isSafeInteger(o.firstNumber) || o.firstNumber < 1 || o.firstNumber > maxNumber) throw new ValidationError(`${where}: the first look number must be a whole number from 1 to ${maxNumber}.`);
   if (o.railImage !== "product" && o.railImage !== "look") throw new ValidationError(`${where}: choose what the rail cards show.`);
@@ -574,7 +640,7 @@ export function parseLookbook(raw: unknown, where = "Runway lookbook"): StoredLo
     looks: o.looks.map((l, i) => {
       const w = `${where} look ${i + 1}`;
       const lo = asObject(l);
-      rejectUnknownFields(lo, ["image", "alt", "productIds", "href", "model", "name", "story", "crops"]);
+      rejectUnknownFields(lo, ["image", "alt", "productIds", "href", "model", "name", "story", "crops", "hotspots"]);
       // An uploaded photo or one of the built-in looks — never a URL an admin typed.
       const image = typeof lo.image === "string" && (MEDIA_RE.test(lo.image) || LOOKBOOK_BUILTIN.has(lo.image)) ? lo.image : null;
       if (!image) throw new ValidationError(`${w}: upload a cut-out photo or choose a built-in look.`);
@@ -582,6 +648,7 @@ export function parseLookbook(raw: unknown, where = "Runway lookbook"): StoredLo
       const name = text(lo.name, `${w} name`, 0, 40);
       const story = text(lo.story, `${w} styling note`, 0, 160);
       const crops = lookCrops(lo.crops, pieces, w);
+      const hotspots = lookHotspots(lo.hotspots, pieces, w);
       return {
         image,
         alt: text(lo.alt, `${w} description`, 4, 140),
@@ -591,9 +658,13 @@ export function parseLookbook(raw: unknown, where = "Runway lookbook"): StoredLo
         ...(name ? { name } : {}),
         ...(story ? { story } : {}),
         ...(crops ? { crops } : {}),
+        ...(hotspots ? { hotspots } : {}),
       };
     }),
     ...lookbookTargeting(o, where),
+    ...(credit ? { credit } : {}),
+    ...(theme ? { theme } : {}),
+    ...(after ? { after } : {}),
   };
 }
 
@@ -604,7 +675,7 @@ export function parseDrop(raw: unknown, current: StoredDrop | undefined): Stored
   const next: StoredDrop = { ...(current ?? {}) };
   if (o.lookbook !== undefined) {
     if (o.lookbook === null) delete next.lookbook;
-    else next.lookbook = parseLookbook(o.lookbook, "Runway lookbook (drop)");
+    else next.lookbook = parseLookbook(o.lookbook, "Runway lookbook (drop)", LOOKBOOK_AFTER_IDS.drop);
   }
   if (o.film !== undefined) {
     if (o.film === null) delete next.film;
@@ -647,7 +718,7 @@ export function parseHomepage(body: Record<string, unknown>, current: HomepageCo
   const next: HomepageContent = { ...(current ?? {}) };
   if (body.lookbook !== undefined) {
     if (body.lookbook === null) delete next.lookbook;
-    else next.lookbook = parseLookbook(body.lookbook);
+    else next.lookbook = parseLookbook(body.lookbook, "Runway lookbook", LOOKBOOK_AFTER_IDS.store);
   }
   if (body.film !== undefined) {
     if (body.film === null) delete next.film;
@@ -916,5 +987,16 @@ export function applyHomepage(blocks: HomeBlock[], content: HomepageContent | nu
     }
     out.push(block);
   }
-  return out;
+  return placeLookbook(out);
+}
+
+/** LB-A8: move the runway lookbook to just after the section the admin chose (if that section is on the page). */
+export function placeLookbook(blocks: HomeBlock[]): HomeBlock[] {
+  const at = blocks.findIndex((b) => b.type === "runway_lookbook");
+  const lb = blocks[at];
+  if (at < 0 || lb.type !== "runway_lookbook" || !lb.after) return blocks;
+  const rest = blocks.filter((_, i) => i !== at);
+  const anchor = rest.findIndex((b) => b.id === lb.after);
+  if (anchor < 0) return blocks;
+  return [...rest.slice(0, anchor + 1), lb, ...rest.slice(anchor + 1)];
 }

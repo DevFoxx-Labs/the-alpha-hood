@@ -1,6 +1,8 @@
 "use client";
 
 import { getImageProps } from "next/image";
+import { useRouter } from "next/navigation";
+import { cn } from "@/lib/utils";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useConsent } from "@/components/consent/consent-provider";
 import { ProductCard } from "@/components/store/product-card";
@@ -46,6 +48,9 @@ export function lookShareUrl(origin: string, number: number): string {
   return `${origin}/look/${number}`;
 }
 
+/** LB-A6 scroll per look (fraction of the stage height). */
+const SPEED = { slow: 0.8, normal: 0.55, fast: 0.4 } as const;
+
 /** The front figure is ~80% of the stage height and about 0.45× as wide as it is tall. */
 const FIGURE_SIZES = "(max-width: 720px) 60vw, 460px";
 
@@ -60,6 +65,8 @@ const readLookParam = () => new URLSearchParams(window.location.search).get("loo
 
 export function RunwayLookbookBand({ block, looks, layout }: { block: LookbookBlock; looks: ResolvedLook[]; layout: LandingLayout }) {
   const { wishlist, toggleWishlist, setWishlisted, addToBag } = useStoreUI();
+  const router = useRouter();
+  const theme = block.theme ?? { stage: "light", font: "lexend", speed: "normal" };
   const { allowed } = useConsent();
   const analytics = allowed("analytics");
   const [piecesOf, setPiecesOf] = useState<number | null>(null);
@@ -100,6 +107,9 @@ export function RunwayLookbookBand({ block, looks, layout }: { block: LookbookBl
           stock: p.stock,
           soldOut: p.left <= 0,
           rating: p.rating,
+          badge: p.badge,
+          colours: p.colours,
+          hotspot: p.hotspot,
           ...(p.image ? { src: p.image } : { crop: p.crop ?? lookCrop(j, l.pieces.length) }),
         })),
       })),
@@ -138,7 +148,15 @@ export function RunwayLookbookBand({ block, looks, layout }: { block: LookbookBl
   return (
     // Phones: the fixed bottom tab bar (components/store/mobile-tab-bar.tsx, ~56 px + max(12 px, safe area)) would
     // cover the bottom of the stage — the look number and the Pieces button — so the stage stops above it.
-    <section id={block.id} aria-label={block.title} className="[--rwl-bottom:calc(56px+max(12px,env(safe-area-inset-bottom)))] [--rwl-top:56px] lg:[--rwl-bottom:0px] lg:[--rwl-top:64px]">
+    <section
+      id={block.id}
+      aria-label={block.title}
+      className={cn(
+        "[--rwl-bottom:calc(56px+max(12px,env(safe-area-inset-bottom)))] [--rwl-top:56px] lg:[--rwl-bottom:0px] lg:[--rwl-top:64px]",
+        theme.stage === "dark" && "rwl-theme-dark on-dark",
+        theme.font === "anton" && "rwl-font-anton",
+      )}
+    >
       <RunwayLookbook
         looks={items}
         loop={false}
@@ -150,6 +168,9 @@ export function RunwayLookbookBand({ block, looks, layout }: { block: LookbookBl
         ctaLabel={block.ctaLabel}
         firstNumber={block.firstNumber}
         rail={block.rail}
+        credit={block.credit ?? null}
+        fontSrc={theme.font === "anton" ? null : undefined}
+        scrollPerLook={SPEED[theme.speed]}
         startAt={startAt}
         onIndexChange={setFront}
         wishlist={wishlist}
@@ -163,6 +184,15 @@ export function RunwayLookbookBand({ block, looks, layout }: { block: LookbookBl
           else setQuick({ look, piece });
         }}
         onPieceClick={(look) => count(look, "piece")}
+        onHotspot={(look, piece) => {
+          const p = looks[look]?.pieces[piece];
+          if (!p) return;
+          count(look, "piece");
+          // Sold out → the product page (Notify me lives there); one size → straight into the bag; else pick a size.
+          if (p.left <= 0) router.push(p.href);
+          else if (p.product.sizes.length === 1) void addToBag(p.product, p.product.sizes[0].label);
+          else setQuick({ look, piece });
+        }}
         onShowPieces={setPiecesOf}
         onAddLook={setLookOf}
         isLookSaved={saved}
