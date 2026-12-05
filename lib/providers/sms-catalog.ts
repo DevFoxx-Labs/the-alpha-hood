@@ -62,6 +62,8 @@ const LABELS: Partial<Record<SmsTemplate, string>> = {
   order_shipped: "Order shipped",
   order_out_for_delivery: "Out for delivery",
   order_delivered: "Order delivered",
+  order_ready_for_pickup: "Ready for pickup (click & collect)",
+  order_collected: "Collected at the store",
   order_cancelled: "Order cancelled",
   refund_initiated: "Refund started",
   return_requested: "Return requested",

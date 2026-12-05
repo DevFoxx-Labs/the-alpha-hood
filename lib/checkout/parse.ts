@@ -25,6 +25,13 @@ export function parseAddressId(v: unknown, { optional = false } = {}): string | 
   throw new ValidationError("Choose a delivery address.");
 }
 
+/** M7c: a pickup store code (`PU-01`), or null for delivery. */
+export function parseCollectAt(v: unknown): string | null {
+  if (v === undefined || v === null || v === "") return null;
+  if (typeof v === "string" && /^[A-Z]{2,4}-\d{2}$/.test(v)) return v;
+  throw new ValidationError("Choose a store to collect from.");
+}
+
 export function parseIdempotencyKey(request: Request): string {
   const key = request.headers.get("idempotency-key") ?? "";
   if (!UUID_RE.test(key)) throw new ValidationError("Missing Idempotency-Key.");

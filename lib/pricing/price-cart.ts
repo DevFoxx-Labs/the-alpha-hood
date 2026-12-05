@@ -48,6 +48,11 @@ export interface PricingInput {
   /** Express fee from the shipping partner (null = not available). */
   expressFee?: Paise | null;
   shipState?: string | null;
+  /**
+   * M7c click & collect (web channel): no shipping / express fee, and the goods are supplied at the store, so GST
+   * is CGST + SGST of the store's state (`storeState`). CA to confirm (docs/known-gaps.md).
+   */
+  collect?: boolean;
   customer?: { orderCount: number; couponUses: Record<string, number> } | null;
   now?: Date;
   /** Overridable for tests. */
@@ -202,7 +207,7 @@ export function priceCart(input: PricingInput): PriceBreakdown {
   }
 
   // 5. Lines with GST.
-  const intra = pos ? true : isIntraState(input.shipState);
+  const intra = pos || input.collect ? true : isIntraState(input.shipState);
   const gst = { cgst: 0, sgst: 0, igst: 0, total: 0 };
   const lines: PricedLine[] = afterCoupon.map((l) => {
     const net = l.value - (prepaidAlloc.get(l.lineId) ?? 0);
@@ -236,8 +241,8 @@ export function priceCart(input: PricingInput): PriceBreakdown {
   const sellingTotal = input.lines.reduce((n, l) => n + l.unitPrice * l.quantity, 0);
   const goodsTotal = lines.reduce((n, l) => n + l.net, 0);
   const hasItems = lines.length > 0;
-  const shipping = pos || !hasItems || goodsBeforePrepaid >= STORE_CONFIG.freeShippingThreshold ? 0 : SHIPPING_FEE;
-  const expressFee = !pos && hasItems && input.speed === "express" && input.expressFee ? input.expressFee : 0;
+  const shipping = pos || input.collect || !hasItems || goodsBeforePrepaid >= STORE_CONFIG.freeShippingThreshold ? 0 : SHIPPING_FEE;
+  const expressFee = !pos && !input.collect && hasItems && input.speed === "express" && input.expressFee ? input.expressFee : 0;
   const codFee = !pos && hasItems && payment === "cod" ? COD_FEE : 0;
   const sum = (k: keyof Pick<PricedLine, "automaticDiscount" | "comboDiscount" | "lookDiscount" | "couponDiscount" | "manualDiscount">) => lines.reduce((n, l) => n + l[k], 0);
 

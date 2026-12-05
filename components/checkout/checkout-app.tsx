@@ -22,6 +22,7 @@ import { PREPAID_OFFER } from "@/lib/promotions/automatic";
 import type { DeliveryPromise } from "@/lib/shipping/common";
 import { cn } from "@/lib/utils";
 import { AddressStep } from "./address-step";
+import type { PickupStoreView } from "./collect-step";
 import { api, ApiError, goToPayment } from "./api";
 import { ContactStep } from "./contact-step";
 
@@ -42,6 +43,9 @@ interface Quote {
   tenders: QuoteTenders;
   payable: number;
   wallet: WalletInfo;
+  /** M7c click & collect: stores offered, and the chosen one. */
+  pickup: PickupStoreView[];
+  collect: { code: string; name: string; available: boolean } | null;
 }
 
 /**
@@ -55,6 +59,7 @@ export function CheckoutApp() {
   const [state, setState] = useState<State | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [addressId, setAddressId] = useState<string | null>(null);
+  const [collectAt, setCollectAt] = useState<string | null>(null);
   const [speed, setSpeed] = useState<"standard" | "express">("standard");
   const [payment, setPayment] = useState<PaymentChoice>("upi");
   const [upiApp, setUpiApp] = useState("gpay");
@@ -97,7 +102,7 @@ export function CheckoutApp() {
   useEffect(() => {
     if (!state?.customer) return;
     let cancelled = false;
-    api<Quote>("/api/checkout/quote", { method: "POST", body: { addressId: addressId ?? undefined, speed, payment, tenders: wallet } })
+    api<Quote>("/api/checkout/quote", { method: "POST", body: { addressId: addressId ?? undefined, speed, payment, tenders: wallet, ...(collectAt ? { collectAt } : {}) } })
       .then((q) => {
         if (cancelled) return;
         setQuote(q);
@@ -111,12 +116,13 @@ export function CheckoutApp() {
           setWallet((w) => ({ ...w, giftCardCode: null }));
           return;
         }
+        if (e instanceof ApiError && e.code === "collect_unavailable") setCollectAt(null);
         setError(e instanceof ApiError ? e.message : "Couldn't update your total.");
       });
     return () => {
       cancelled = true;
     };
-  }, [state, addressId, speed, payment, wallet]);
+  }, [state, addressId, speed, payment, wallet, collectAt]);
 
   // ANL-01 checkout funnel. Values come from the server cart / quote; consent is checked inside track().
   const began = useRef(false);
@@ -131,6 +137,12 @@ export function CheckoutApp() {
     shippedFor.current = addressId;
     track("add_shipping_info", { value: quote.pricing.total, items: quote.cart.lines.map(itemFromLine), tier: speed });
   }, [quote, addressId, speed]);
+  const chooseCollect = (code: string | null) => {
+    setCollectAt(code);
+    setError(null);
+    // Click & collect is prepaid only.
+    if (code) setPayment((p) => (p === "cod" ? "upi" : p));
+  };
   const choosePayment = (p: PaymentChoice) => {
     setPayment(p);
     if (p === "cod") track("cod_selected", {});
@@ -174,14 +186,16 @@ export function CheckoutApp() {
   const blocked = cart.hasIssues;
   const codFeeLabel = formatINR(COD_FEE);
   // COD eligibility comes from the server quote (CHK-07); before an address is chosen it's "not yet known".
-  const codOption = !state.codEnabled
+  const codOption = collectAt
+    ? { allowed: false, reasons: ["Pay online for click & collect."], feeLabel: codFeeLabel }
+    : !state.codEnabled
     ? { allowed: false, reasons: ["Cash on delivery is unavailable right now."], feeLabel: codFeeLabel }
     : quote?.cod
       ? { ...quote.cod, feeLabel: codFeeLabel }
       : { allowed: false, reasons: ["Choose a delivery address to see if cash on delivery is available."], feeLabel: codFeeLabel };
 
   const place = async () => {
-    if (!quote || !addressId) return;
+    if (!quote || (!addressId && !collectAt)) return;
     setPlacing(true);
     setError(null);
     idemKey.current ??= crypto.randomUUID();
@@ -190,7 +204,7 @@ export function CheckoutApp() {
       const r = await api<{ orderNumber: string; status: string; redirectUrl: string }>("/api/checkout/place", {
         method: "POST",
         headers: { "Idempotency-Key": idemKey.current },
-        body: { addressId, speed, payment, expectedTotal: quote.payable, tenders: wallet, ...(payment === "upi" ? { upiApp } : {}) },
+        body: { ...(collectAt ? { collectAt } : { addressId }), speed, payment, expectedTotal: quote.payable, tenders: wallet, ...(payment === "upi" ? { upiApp } : {}) },
       });
       void refreshCart();
       goToPayment(r.redirectUrl, router.push);
@@ -223,6 +237,12 @@ export function CheckoutApp() {
   const verified = !!state.customer?.phone;
   const disabledReason = !verified
     ? "Verify your phone number to continue."
+    : collectAt
+      ? quote?.collect && !quote.collect.available
+        ? "Not all items are at this store any more — choose another store or delivery."
+        : blocked
+          ? "Some items in your bag changed — review your bag first."
+          : null
     : !addressId
       ? "Add a delivery address to continue."
       : quote?.promise && !quote.promise.serviceable
@@ -291,6 +311,9 @@ export function CheckoutApp() {
             onSpeed={setSpeed}
             shippingFee={pricing.shipping}
             disabled={!verified}
+            pickup={quote?.pickup ?? []}
+            collectAt={collectAt}
+            onCollect={chooseCollect}
           />
           <WalletStep
             choice={wallet}

@@ -33,6 +33,8 @@ import { dbStores } from "@/lib/db";
 import { returnDeps as onlineReturnDeps } from "@/lib/account/service";
 import { resolvePosReturns } from "./return-store";
 import type { DisplayDeps } from "./display";
+import type { CollectDeps } from "./collect";
+import { defaultDeps as checkoutDeps } from "@/lib/checkout/service";
 import { resolveDisplays } from "./display-store";
 
 /**
@@ -77,6 +79,8 @@ export const inventoryDeps = (): InventoryDeps & { pos: PosAuthDeps } => {
 export const reportDeps = (): ReportDeps => ({ sales: resolveSales(), returns: resolvePosReturns(), shifts: resolveShifts(), deposits: resolveDeposits(), commerce, webOrders: () => resolveOrders().listRecent(10_000) });
 /** POS-M7a: tablets as customer screens + what consent on them needs. */
 export const displayDeps = (): DisplayDeps => ({ displays: resolveDisplays(), pos: posDeps(), customers: resolveCustomers(), ledger: resolveLedger(), loyalty: resolveLoyalty() });
+/** POS-M7c: click & collect at the counter (the online order services). */
+export const collectDeps = (): CollectDeps => ({ checkout: checkoutDeps() });
 /** The tablet's own credential (customer screen only — it can't sign in, sell or look anything up). */
 export const POS_DISPLAY_COOKIE = "ah_pos_disp";
 export const displayCookie = (request: Request): string | null => readCookie(request.headers.get("cookie"), POS_DISPLAY_COOKIE) ?? null;

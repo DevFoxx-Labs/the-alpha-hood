@@ -12,6 +12,8 @@ import { cronAuthorised } from "@/lib/http/cron";
 import { jsonError } from "@/lib/http/guard";
 import { commerceErrorResponse } from "@/lib/http/commerce-http";
 import { resolveOrders } from "@/lib/orders/store";
+import { expireUncollected } from "@/lib/pos/collect";
+import { resolveLocations } from "@/lib/locations/store";
 
 /**
  * GET /api/cron/sweep — payment reconciliation (pending gateway payments), scheduled flows (alerts, review requests, abandoned checkout) and the retention clean-up
@@ -23,12 +25,14 @@ export async function GET(request: Request) {
   try {
     // CHK-06: a missed webhook can't leave a paid order unconfirmed, and unpaid orders release their stock.
     const reconciled = Object.keys(await reconcilePending(defaultDeps())).length;
+    // M7c: click & collect orders not collected in time → cancelled, refunded, back on the store's shelf.
+    const uncollected = await expireUncollected({ checkout: defaultDeps(), locations: resolveLocations() });
     const result = await runSweep({ orders: resolveOrders(), commerce, alerts: resolveAlerts() });
     // Notifications queued so far (order updates now; the alerts / reminders queued above go next run).
     const outbox = resolveOutbox();
     const delivery = outbox ? await deliverOutbox({ outbox, sms: resolveSms(), email: resolveEmail(), customers: resolveCustomers() }) : null;
     const purged = (await dbStores()?.maintenance.purgeExpired()) ?? {};
-    return Response.json({ ok: true, reconciled, ...result, delivery, purged }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ ok: true, reconciled, uncollected, ...result, delivery, purged }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return commerceErrorResponse(error);
   }

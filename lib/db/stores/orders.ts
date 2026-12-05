@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { formatDocumentNumber, seriesCounter } from "@/lib/orders/document-series";
-import { type Order, orderNumber, type OrderStatus, type OrderStore } from "@/lib/orders/store";
+import { type Order, orderNumber, type OrderStatus, type OrderStore, pickupStoreOf } from "@/lib/orders/store";
 import { isMongoDuplicate, type MongoConn } from "../mongo";
 import type { Primitives } from "../primitives";
 import { fromJson, isUniqueViolation, type SqlDb, sqlTx } from "../sql";
@@ -36,7 +36,7 @@ export function createSqlOrderStore(db: SqlDb, p: Primitives): OrderStore {
       if (from && !from.includes(o.status)) return null;
       if (to) o.status = to;
       patch?.(o);
-      await trx.updateTable("orders").set({ doc: JSON.stringify(o), status: o.status, version: row.version + 1 }).where("number", "=", number).execute();
+      await trx.updateTable("orders").set({ doc: JSON.stringify(o), status: o.status, pickup_store: pickupStoreOf(o), version: row.version + 1 }).where("number", "=", number).execute();
       // Keep the payment-id index in step; a payment id owned by another order violates the PK and aborts.
       for (const a of o.attempts) {
         const owner = await trx.selectFrom("order_payments").select("order_number").where("payment_id", "=", a.paymentId).executeTakeFirst();
@@ -55,7 +55,7 @@ export function createSqlOrderStore(db: SqlDb, p: Primitives): OrderStore {
           await sqlTx(db, async (trx) => {
             await trx
               .insertInto("orders")
-              .values({ number: order.number, id: order.id, customer_id: order.customerId, status: order.status, idempotency_key: order.idempotencyKey, created_at: new Date(order.createdAt), doc: JSON.stringify(order), version: 1 })
+              .values({ number: order.number, id: order.id, customer_id: order.customerId, status: order.status, idempotency_key: order.idempotencyKey, created_at: new Date(order.createdAt), pickup_store: pickupStoreOf(order), doc: JSON.stringify(order), version: 1 })
               .execute();
             for (const a of order.attempts) await trx.insertInto("order_payments").values({ payment_id: a.paymentId, order_number: order.number }).execute();
           });
@@ -80,6 +80,7 @@ export function createSqlOrderStore(db: SqlDb, p: Primitives): OrderStore {
     },
     listByStatus: (status) => list((b) => b.where("status", "=", status).orderBy("created_at")),
     listByCustomer: (customerId) => list((b) => b.where("customer_id", "=", customerId).orderBy("created_at", "desc")),
+    listPickups: (storeCode) => list((b) => b.where("pickup_store", "=", storeCode).orderBy("created_at").limit(1000)),
     listRecent: (limit) => list((b) => b.orderBy("created_at", "desc").limit(Math.max(1, Math.min(limit, 5000)))),
     async nextDocumentNumber(prefix, fy) {
       // Validates prefix + year before taking a number, so a bad call never burns one.
@@ -157,6 +158,10 @@ export function createMongoOrderStore(conn: Promise<MongoConn>, p: Primitives): 
     },
     async listByCustomer(customerId) {
       return (await (await col()).find({ customerId }).sort({ createdAt: -1 }).toArray()).map((d) => strip(d)!);
+    },
+    async listPickups(storeCode) {
+      // Same rule as pickupStoreOf, as a query (index orders_pickup_idx).
+      return (await (await col()).find({ "collect.storeCode": storeCode, status: "confirmed", fulfilment: { $in: ["confirmed", "packed"] } }).sort({ createdAt: 1 }).limit(1000).toArray()).map((d) => strip(d)!);
     },
     async listRecent(limit) {
       return (await (await col()).find().sort({ createdAt: -1 }).limit(Math.max(1, Math.min(limit, 5000))).toArray()).map((d) => strip(d)!);

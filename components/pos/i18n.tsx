@@ -42,6 +42,7 @@ const HI: Record<string, string> = {
   "Complete sale": "बिक्री पूरी करें",
   "Print bill": "बिल प्रिंट करें",
   "Give change": "बाकी लौटाएँ",
+  "Click & collect": "स्टोर से पिकअप",
 };
 
 const Ctx = createContext<{ lang: Lang; setLang: (l: Lang) => void } | null>(null);

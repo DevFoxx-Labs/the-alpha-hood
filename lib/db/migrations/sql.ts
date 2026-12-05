@@ -1270,6 +1270,21 @@ export function sqlMigrations(d: Driver): Record<string, Migration> {
         await db.schema.dropTable("pos_displays").ifExists().execute();
       },
     },
+
+    "2026_12_16_031_orders_pickup_store": {
+      async up(db: AnyDb) {
+        // POS-M7c (POS-SALE-10): additive, nullable column for the store pickup queue. Existing orders stay NULL
+        // (no click & collect orders exist before this migration).
+        if (!(await hasColumn(db, d, "orders", "pickup_store"))) {
+          await db.schema.alterTable("orders").addColumn("pickup_store", "varchar(8)").execute();
+        }
+        await createIndex(db, d, "orders_pickup_idx", "orders", ["pickup_store", "created_at"]);
+      },
+      async down(db: AnyDb) {
+        await (d === "postgres" ? db.schema.dropIndex("orders_pickup_idx").ifExists() : db.schema.dropIndex("orders_pickup_idx").on("orders")).execute().catch(() => {});
+        if (await hasColumn(db, d, "orders", "pickup_store")) await db.schema.alterTable("orders").dropColumn("pickup_store").execute();
+      },
+    },
   };
 }
 

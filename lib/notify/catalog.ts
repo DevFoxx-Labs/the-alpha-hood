@@ -36,6 +36,8 @@ export const NOTIFY_EVENTS: Record<Template, NotifyEvent> = {
   order_shipped: { group: "orders", label: "Order shipped", description: "Handed to the courier, with the tracking link.", channels: both },
   order_out_for_delivery: { group: "orders", label: "Out for delivery", description: "The courier is bringing it today.", channels: both },
   order_delivered: { group: "orders", label: "Order delivered", description: "Delivered — with the return window.", channels: both },
+  order_ready_for_pickup: { group: "orders", label: "Ready for pickup (click & collect)", description: "The order is ready at the store — with the store and the last day to collect.", channels: both },
+  order_collected: { group: "orders", label: "Collected at the store", description: "The customer collected the order — with the return window.", channels: { sms: false, email: true } },
   order_cancelled: { group: "orders", label: "Order cancelled", description: "Cancelled by the customer or the store, with what happens to the payment.", channels: both },
   refund_initiated: { group: "returns", label: "Refund started", description: "A refund has been started for an order or a return.", channels: both },
   return_requested: { group: "returns", label: "Return requested", description: "The customer's return request was received.", channels: both },

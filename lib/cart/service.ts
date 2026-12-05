@@ -47,6 +47,8 @@ export interface PricingContext {
   speed?: "standard" | "express";
   expressFee?: Paise | null;
   shipState?: string | null;
+  /** M7c click & collect: no shipping fee; GST of the store's state. */
+  collect?: boolean;
   customer?: { orderCount: number; couponUses: Record<string, number> } | null;
   now?: Date;
   /** LB-B4: lookbook offers, added to the built-in Shop-the-Look offers. Absent = none. */
@@ -151,6 +153,7 @@ export function priceLines(lines: CartLineView[], coupon: Coupon | null, ctx: Pr
     speed: ctx.speed,
     expressFee: ctx.expressFee,
     shipState: ctx.shipState,
+    collect: ctx.collect,
     customer: ctx.customer,
     now: ctx.now,
     // Built-in Shop-the-Look offers first, then the lookbook's (a line belongs to at most one look).

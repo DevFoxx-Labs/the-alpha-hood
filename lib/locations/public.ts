@@ -1,3 +1,4 @@
+import { clickCollectEnabled, isPickupStore } from "@/lib/collect/service";
 import { cacheLife, cacheTag } from "next/cache";
 import { resolveLocations } from "./store";
 import { type Amenity, type DayHours, isPublicLocation, type Location, type LocationAddress, type LocationType, type SpecialDay } from "./types";
@@ -42,7 +43,8 @@ export function toPublicStore(l: Location, today: string): PublicStore | null {
     specialDays: l.specialDays.filter((s) => s.to >= today),
     amenities: l.amenities,
     description: l.description,
-    clickAndCollect: false, // INV-07 / SL-15 not built yet: never advertise it before it works.
+    // M7c: advertised only while the switch is on and the store is set up for it (same rule as checkout).
+    clickAndCollect: clickCollectEnabled() && isPickupStore(l),
   };
 }
 

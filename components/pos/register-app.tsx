@@ -7,6 +7,7 @@ import { POS_SCREEN_LOCK_MS } from "@/lib/pos/auth-types";
 import { POS_ROLE_META, type PosRole } from "@/lib/pos/permissions";
 import { cn } from "@/lib/utils";
 import { api } from "./api";
+import { CollectPanel } from "./collect-panel";
 import { DepositPanel } from "./deposit-panel";
 import { ClockButton, ConnectionBanner, DisplayButton } from "./register-extras";
 import { LangToggle, PosLangProvider, useT } from "./i18n";
@@ -145,6 +146,9 @@ function Register() {
             {me.role !== "pos_associate" ? (
               <div className="w-full max-w-lg print:hidden">
                 <ShiftPanel role={me.role} leads={people.filter((p) => p.role === "store_lead" && p.id !== me.id && !p.locked && !p.needsPin).map((p) => ({ id: p.id, name: p.name }))} onSessionEnd={() => void lock()} />
+                <div className="mt-6">
+                  <CollectPanel canHandOver onSessionEnd={() => void lock()} />
+                </div>
                 <div className="mt-6">
                   <ReturnPanel isLead={me.role === "store_lead"} leads={people.filter((p) => p.role === "store_lead" && p.id !== me.id && !p.locked && !p.needsPin).map((p) => ({ id: p.id, name: p.name }))} onSessionEnd={() => void lock()} />
                 </div>

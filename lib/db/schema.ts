@@ -109,6 +109,8 @@ export interface OrdersTable {
   status: string;
   idempotency_key: string;
   created_at: Date;
+  /** M7c: the store whose pickup queue shows this order (open click & collect only), else NULL. */
+  pickup_store?: string | null;
   doc: unknown;
   version: number;
 }

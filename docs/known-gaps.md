@@ -279,7 +279,11 @@
   - customer screen (M7a): the tablet polls every 1.5 s (no push); "rate us" isn't built; the consent question
     expires after 3 minutes; a cashier could physically tap the tablet — the SOP must say the customer taps;
   - label printing from the register;
-  - click & collect (M7c) and offline selling (M7d) — being built;
+  - click & collect (M7c) built. Open:
+    - the online bag accepts only sizes in stock online, so a store-only size can't be ordered for pickup;
+    - no last-day reminder and no admin list / report of collect orders;
+    - GST place of supply for pickup orders needs the CA;
+  - offline selling (M7d) — next;
   - Hindi: the main register labels only (M6b). Dialog texts, server messages and the admin are still English;
   - F8 park key (park isn't built);
   - the pilot week and the **pentest of POS money flows**.

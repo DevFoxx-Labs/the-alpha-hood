@@ -386,3 +386,6 @@ describe("client bundle never imports the database layer", () => {
 
 // ── POS-M7a: tablets as customer screens, consent on them ──────────────────────────────────────────
 import "./pos-display-contract";
+
+// ── POS-M7c: click & collect ─────────────────────────────────────────────────────────────────────────
+import "./collect-contract";

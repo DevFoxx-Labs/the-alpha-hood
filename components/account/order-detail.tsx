@@ -28,6 +28,9 @@ import { dateLabel, FULFILMENT_LABEL, orderBadge, RETURN_STATUS_LABEL } from "./
 export type OrderDetail = ReturnType<typeof orderDetail>;
 
 const STEPS = ["placed", "confirmed", "packed", "shipped", "out_for_delivery", "delivered"] as const;
+/** M7c click & collect: no courier steps; "packed" = ready at the store, "delivered" = collected. */
+const COLLECT_STEPS = ["placed", "confirmed", "packed", "delivered"] as const;
+const COLLECT_LABEL: Record<string, string> = { packed: "Ready to collect", delivered: "Collected" };
 
 export function useOrder(number: string) {
   const [order, setOrder] = useState<OrderDetail | null>(null);
@@ -149,14 +152,14 @@ export function OrderDetailView({ number }: { number: string }) {
         </div>
 
         {order.status === "confirmed" && !terminal ? (
-          <ol aria-label="Order progress" className="mt-6 grid grid-cols-6 gap-1">
-            {STEPS.map((s) => {
+          <ol aria-label="Order progress" className={cn("mt-6 grid gap-1", order.collect ? "grid-cols-4" : "grid-cols-6")}>
+            {(order.collect ? COLLECT_STEPS : STEPS).map((s) => {
               const at = reached.get(s);
               return (
                 <li key={s} className="flex flex-col gap-1.5">
                   <span aria-hidden="true" className={cn("h-1", at ? "bg-black" : "bg-line")} />
                   <span className={cn("text-[10.5px] font-semibold uppercase tracking-[0.06em] lg:text-[11px]", at ? "text-ink" : "text-muted")}>
-                    {FULFILMENT_LABEL[s]}
+                    {(order.collect && COLLECT_LABEL[s]) || FULFILMENT_LABEL[s]}
                   </span>
                   {at ? <span className="hidden text-[11px] text-ink-2 sm:block">{dateLabel(at)}</span> : null}
                 </li>
@@ -283,7 +286,13 @@ export function OrderDetailView({ number }: { number: string }) {
           <p className="text-[11.5px] text-ink-2">Includes GST of {formatINR(order.totals.gst)}.</p>
         </dl>
         <p className="border-t border-line px-5 py-3 text-[12.5px] text-ink-2">
-          Delivering to {order.address.name}, {order.address.line1}, {order.address.city} {order.address.pincode}
+          {order.collect
+            ? order.collect.collectedAt
+              ? `Collected at ${order.collect.store} on ${dateLabel(order.collect.collectedAt)}`
+              : order.collect.collectBy
+                ? `Ready at ${order.collect.store} — collect by ${dateLabel(order.collect.collectBy)}. At the counter we send a code to your phone.`
+                : `Collect at ${order.collect.store} — we'll message you when it's ready.`
+            : `Delivering to ${order.address.name}, ${order.address.line1}, ${order.address.city} ${order.address.pincode}`}
         </p>
       </section>
 

@@ -10,6 +10,7 @@ import { AddressForm } from "@/components/address/address-form";
 import type { Address } from "@/lib/checkout/address-types";
 import { formatINR } from "@/lib/format";
 import type { DeliveryPromise } from "@/lib/shipping/common";
+import { CollectChoice, type PickupStoreView } from "./collect-step";
 
 /** CHK-03 saved addresses + new address (the shared form with the map) + delivery speed. */
 export function AddressStep({
@@ -23,7 +24,14 @@ export function AddressStep({
   shippingFee,
   disabled,
   self,
+  pickup = [],
+  collectAt = null,
+  onCollect,
 }: {
+  /** M7c: pickup stores offered by the server (empty = click & collect off). */
+  pickup?: PickupStoreView[];
+  collectAt?: string | null;
+  onCollect?: (code: string | null) => void;
   /** The signed-in customer, to pre-fill a new address "for me". */
   self: { name: string; phone: string };
   addresses: Address[];
@@ -40,11 +48,14 @@ export function AddressStep({
   const showForm = adding || addresses.length === 0;
 
   return (
-    <CheckoutStep number={2} title="Delivery address">
+    <CheckoutStep number={2} title={collectAt ? "Collect from a store" : "Delivery address"}>
       {disabled ? (
         <p className="text-[13px] text-ink-2">Verify your phone number first.</p>
       ) : (
         <>
+          {onCollect ? <CollectChoice stores={pickup} value={collectAt} onChange={onCollect} disabled={disabled} /> : null}
+          {collectAt ? null : (
+            <>
           {addresses.length > 0 ? (
             <RadioGroup value={selected ?? ""} onValueChange={onSelect} className="grid-cols-1 sm:grid-cols-2" aria-label="Delivery address">
               {addresses.map((a) => (
@@ -114,6 +125,8 @@ export function AddressStep({
               )}
             </>
           ) : null}
+            </>
+          )}
         </>
       )}
     </CheckoutStep>

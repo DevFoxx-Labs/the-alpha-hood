@@ -1,5 +1,50 @@
 # Change log
 
+## 2026-12-06 — POS-M7c: click & collect (POS-SALE-10)
+
+**Asked for:** "अब M7c शुरू करो". The owner agreed to: prepaid only; 7 days to collect (admin setting).
+
+**What changed.**
+- **Checkout:** "Deliver to me" or "Collect from a store · FREE" (step 2). The stores come from the server: switch
+  `CLICK_COLLECT_ENABLED` on (fail closed), store marked "Click & collect" in Stores & locations, active, not a
+  warehouse. A store is selectable only when (shelf − safety stock) covers every line. No shipping / express fee,
+  COD refused, GST CGST + SGST of the store's state. `POST /api/checkout/quote|place` take `collectAt`.
+- **Stock from the store's shelf:** new `lib/orders/stock-source.ts` is the one switch every checkout / payment /
+  expiry / cancel path now calls. Delivery orders use the warehouse as before; collect orders take the units from the
+  store in the stock ledger at placement (`cc:<order>:hold:<n>`, UNIQUE, never below zero) and put them back on
+  failure, expiry, cancel or no-show (`cc:<order>:release:<n>`).
+- **Register → Click & collect:** the store's queue (`GET /api/pos/collect`). Steps:
+  - **Picked — mark ready** (any role) → the customer gets `order_ready_for_pickup` with the store and the last day;
+  - **Hand over** (cashier / lead) → a code to the order's own verified phone (purpose bound to that order);
+  - the customer reads it out → collected once. The GST invoice is issued then, and the return window + Hood Coins
+    start like a delivery (`order_collected`).
+  - Only that store's register sees or acts on it.
+- **Not collected** by `CLICK_COLLECT_PICKUP_DAYS` (default 7) after ready → the cron cancels it through the one
+  cancel service: full refund to source, wallet back, units back on the shelf.
+- Warehouse pack / ship is refused for a collect order. A customer can cancel until it's ready.
+- Order pages show "Collect at <store>", "collect by", "Collected", and a 4-step progress bar.
+- Store pages show "Click & collect" only while it really works (switch + store set up).
+- Settings `CLICK_COLLECT_ENABLED`, `CLICK_COLLECT_PICKUP_DAYS`. New notification events (SMS + email switches,
+  DLT variables `orderNumber, store, by`). Security event `collect_code_mismatch`.
+- Privacy Notice v2026-12-16 (EN + HI): what the store sees and the collection code.
+- Migration `2026_12_16_031_orders_pickup_store`: a nullable `orders.pickup_store` column + index (Mongo: a partial
+  index). Additive; applied on local MySQL `alpha_hood_dev`.
+
+**Threat model (High: money + stock).**
+- *Someone else collects the order* → the code goes only to the order's verified phone. It is bound to the order and
+  the customer, and a mismatch is logged.
+- *Cashier marks collected without the customer* → no code, no handover; who handed over is recorded.
+- *Another store handles the order* → store-scoped queries; 404.
+- *Tampered checkout* (COD, a store without stock, a fee removed) → the server decides everything; `expectedTotal`
+  must match.
+- *Overselling the last unit* → ledger CHECK / conditional write; contract-tested race.
+- *Double refund / double restock on expiry* → the order lock + the cancel allow-list + idempotent ledger references
+  (parallel cron tested).
+- *Brute-forcing the code* → 5 tries per code, rate limits per register.
+
+Tests: `lib/db/collect-contract.ts` (memory + MySQL) and "POS-M7c" in `app/api/pos-api.test.ts`. `pnpm verify`:
+78 files, 1060 tests, build OK. Feature doc: `docs/features/pos-click-and-collect.md`.
+
 ## 2026-12-05 — POS-M7a: tablet as the customer screen, consent on it (POS-DEV-05, POS-CUS-03, POS-NFR-04)
 
 **Asked for:** the owner wants all remaining M6 items. They are split into milestones M7a (tablet screen + consent),

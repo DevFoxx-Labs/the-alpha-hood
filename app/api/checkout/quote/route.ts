@@ -1,5 +1,5 @@
 import { publicCartView } from "@/lib/cart/service";
-import { parseAddressId, parsePayment, parseSpeed } from "@/lib/checkout/parse";
+import { parseAddressId, parseCollectAt, parsePayment, parseSpeed } from "@/lib/checkout/parse";
 import { defaultDeps, quote } from "@/lib/checkout/service";
 import { giftCardTriesLeft, recordGiftCardFailure } from "@/lib/giftcards/limits";
 import { guardPublicWrite, jsonError } from "@/lib/http/guard";
@@ -8,7 +8,7 @@ import { cartIdFrom, commerceErrorResponse, privateJson, requireCustomer } from 
 import { asObject, rejectUnknownFields } from "@/lib/validation";
 
 /**
- * POST /api/checkout/quote `{ addressId?, speed?, payment? }` → server-computed breakdown, delivery promise
+ * POST /api/checkout/quote `{ addressId?, speed?, payment?, collectAt? }` → server-computed breakdown, delivery promise
  * and COD eligibility for the shopper's current choices. Read-only (POST only to carry the body).
  */
 export async function POST(request: Request) {
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   if (!auth.ok) return auth.response;
   try {
     const input = asObject(guard.body);
-    rejectUnknownFields(input, ["addressId", "speed", "payment", "tenders"]);
+    rejectUnknownFields(input, ["addressId", "speed", "payment", "tenders", "collectAt"]);
     const tenders = parseTenderChoice(input.tenders);
     if (tenders.giftCardCode && !(await giftCardTriesLeft(auth.customerId, guard.ip))) return jsonError(429, "rate_limited", "Too many gift card attempts. Try again later.");
     const q = await quote(defaultDeps(), {
@@ -27,6 +27,7 @@ export async function POST(request: Request) {
       addressId: parseAddressId(input.addressId, { optional: true }),
       speed: parseSpeed(input.speed),
       payment: parsePayment(input.payment, { optional: true }),
+      collectAt: parseCollectAt(input.collectAt),
       tenders,
     }).catch(async (e) => {
       if (e instanceof TenderError && e.code === "invalid_gift_card") await recordGiftCardFailure(auth.customerId, guard.ip);
@@ -43,6 +44,9 @@ export async function POST(request: Request) {
       tenders: { coins: q.tenders.coins, giftCard: q.tenders.giftCard ? { last4: q.tenders.giftCard.last4, amount: q.tenders.giftCard.amount } : null, storeCredit: q.tenders.storeCredit, total: q.tenders.total },
       payable: q.payable,
       wallet: q.wallet,
+      // M7c: pickup stores (public store details only) and the chosen one.
+      pickup: q.pickup,
+      collect: q.collect,
     });
   } catch (error) {
     return commerceErrorResponse(error);

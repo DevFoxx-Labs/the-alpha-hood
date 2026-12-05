@@ -24,6 +24,10 @@ import { shipping as defaultShipping, type ShippingAdapter } from "@/lib/shippin
 import { addressQuality } from "./address";
 import { codDecision } from "./cod-risk";
 import { checkoutEnabled, codEnabled } from "./flags";
+import { clickCollectEnabled, isPickupStore, pickupAddress, pickupStores, STORE_CODE_RE } from "@/lib/collect/service";
+import { resolveLocations, type LocationStore } from "@/lib/locations/store";
+import { resolveStockLedger, type StockLedger } from "@/lib/stock/ledger";
+import { commitOrderStock, holdOrderStock, isOrderStockHeld, releaseOrderStock } from "@/lib/orders/stock-source";
 
 /**
  * Checkout (CHK-01…07, 09). Every amount comes from `priceLines` on the server. Money flows run under a
@@ -49,7 +53,8 @@ export class CheckoutError extends Error {
       | "order_not_found"
       | "not_retryable"
       | "payment_unavailable"
-      | "phone_required",
+      | "phone_required"
+      | "collect_unavailable",
     message: string,
     public readonly status: number,
     public readonly details?: Record<string, unknown>,
@@ -71,6 +76,22 @@ export interface CheckoutDeps {
   loyalty?: LoyaltyStore;
   /** CHK-05 / PROMO-06 wallet stores (default: the resolved coins / store credit / gift card stores). */
   wallet?: TenderDeps;
+  /** M7c click & collect: stores and their shelf stock (default: resolved). */
+  locations?: Pick<LocationStore, "getByCode" | "list">;
+  storeStock?: StockLedger;
+}
+
+const locationsOf = (deps: CheckoutDeps) => deps.locations ?? resolveLocations();
+const storeStockOf = (deps: CheckoutDeps) => deps.storeStock ?? resolveStockLedger();
+/** The stock-source deps for this checkout (warehouse or store shelf). */
+export const stockDeps = (deps: CheckoutDeps) => ({ commerce: deps.commerce, orders: deps.orders, storeStock: storeStockOf(deps) });
+
+/** M7c: the chosen pickup store, checked on the server (switch on, store set up for click & collect). */
+async function collectStore(deps: CheckoutDeps, code: string) {
+  if (!clickCollectEnabled(deps.env)) throw new CheckoutError("collect_unavailable", "Collect from store isn't available right now.", 422);
+  const loc = STORE_CODE_RE.test(code) ? await locationsOf(deps).getByCode(code) : null;
+  if (!isPickupStore(loc)) throw new CheckoutError("collect_unavailable", "Choose a store that offers click & collect.", 422);
+  return loc;
 }
 
 export function tenderDeps(deps: Pick<CheckoutDeps, "loyalty" | "wallet">): TenderDeps {
@@ -96,6 +117,8 @@ export interface QuoteInput {
   payment: PaymentMethod | null;
   /** CHK-05 wallet choices (coins / store credit / gift card code); amounts are decided on the server. */
   tenders?: TenderChoice;
+  /** M7c: collect at this store (code) instead of delivery. */
+  collectAt?: string | null;
   now?: Date;
 }
 
@@ -104,17 +127,22 @@ export async function quote(deps: CheckoutDeps, input: QuoteInput) {
   const customer = await deps.customers.get(input.customerId);
   if (!customer) throw new CheckoutError("order_not_found", "Please verify your phone again.", 401);
   const view = await loadCartView(input.cartId, { now: input.now }, deps.commerce);
-  const address = input.addressId ? customer.addresses.find((a) => a.id === input.addressId) ?? null : null;
-  if (input.addressId && !address) throw new CheckoutError("address_not_found", "Address not found.", 404);
+  const store = input.collectAt ? await collectStore(deps, input.collectAt) : null;
+  const address = !store && input.addressId ? customer.addresses.find((a) => a.id === input.addressId) ?? null : null;
+  if (!store && input.addressId && !address) throw new CheckoutError("address_not_found", "Address not found.", 404);
 
   const promise = address ? await deps.shipping.check(address.pincode, input.now) : null;
-  const speed: "standard" | "express" = input.speed === "express" && promise?.express ? "express" : "standard";
+  const speed: "standard" | "express" = !store && input.speed === "express" && promise?.express ? "express" : "standard";
   const coupon = view.couponCode ? await lookupCoupon(view.couponCode) : null;
+  // M7c: stores the customer may collect from, with "everything here?" for this bag.
+  const needs = view.purchasable.map((l) => ({ productId: l.productId, size: l.size, quantity: l.quantity }));
+  const pickup = clickCollectEnabled(deps.env) ? await pickupStores({ locations: locationsOf(deps), storeStock: storeStockOf(deps) }, needs) : [];
   const ctx = {
     payment: input.payment,
     speed,
-    expressFee: promise?.express?.fee ?? null,
-    shipState: address?.state ?? null,
+    expressFee: store ? null : (promise?.express?.fee ?? null),
+    shipState: store ? store.address.state : (address?.state ?? null),
+    collect: !!store,
     customer: { orderCount: customer.orderCount, couponUses: customer.couponUses },
     now: input.now,
     // LB-B4: the same lookbook offers the cart view was priced with.
@@ -123,8 +151,9 @@ export async function quote(deps: CheckoutDeps, input: QuoteInput) {
   const pricing = priceLines(view.purchasable, coupon, ctx);
   // COD eligibility is judged on the COD total (incl. COD fee).
   const codPricing = priceLines(view.purchasable, coupon, { ...ctx, payment: "cod" });
-  const cod =
-    address && promise
+  const cod = store
+    ? { allowed: false, reasons: ["Pay online for click & collect."], score: 0, needsConfirmation: false }
+    : address && promise
       ? codDecision({
           codEnabled: codEnabled(deps.env),
           total: codPricing.total - (await planTenders(tenderDeps(deps), customer.id, codPricing, input.tenders ?? NO_TENDERS, input.now)).tenders.total,
@@ -147,13 +176,18 @@ export async function quote(deps: CheckoutDeps, input: QuoteInput) {
     tenders: plan.tenders,
     payable: plan.payable,
     wallet: plan.wallet,
+    pickup,
+    collect: store ? { code: store.code, name: store.name, available: pickup.find((p) => p.code === store.code)?.available ?? false } : null,
   };
 }
 
 export interface PlaceInput {
   customerId: string;
   cartId: string | null;
-  addressId: string;
+  /** Delivery address (ignored for click & collect). */
+  addressId: string | null;
+  /** M7c: collect at this store instead of delivery (prepaid only). */
+  collectAt?: string | null;
   speed: "standard" | "express";
   payment: PaymentMethod;
   upiApp?: string;
@@ -191,6 +225,8 @@ export async function placeOrder(deps: CheckoutDeps, input: PlaceInput): Promise
     const existing = await deps.orders.byIdempotency(input.customerId, input.idempotencyKey);
     if (existing) return placeResult(existing);
 
+    if (input.collectAt && input.payment === "cod") throw new CheckoutError("cod_unavailable", "Pay online for click & collect.", 422, { reasons: ["Pay online for click & collect."] });
+    if (!input.collectAt && !input.addressId) throw new CheckoutError("address_not_found", "Choose a delivery address.", 422);
     const q = await quote(deps, { ...input, addressId: input.addressId });
     if (!q.view.id || q.view.purchasable.length === 0) throw new CheckoutError("cart_empty", "Your bag is empty.", 409);
     if (q.view.hasIssues) {
@@ -200,8 +236,10 @@ export async function placeOrder(deps: CheckoutDeps, input: PlaceInput): Promise
     // CHK-02 / CHK-07: every order belongs to an OTP-verified mobile (delivery updates, COD risk controls). Accounts
     // started by email or Google add one in the contact step first.
     if (!customer.phone || customer.phone.startsWith("erased:")) throw new CheckoutError("phone_required", "Verify your mobile number to place your order.", 409);
-    const address = customer.addresses.find((a) => a.id === input.addressId)!;
-    if (!q.promise?.serviceable) throw new CheckoutError("not_serviceable", "We don't deliver to this pincode yet.", 422);
+    const store = input.collectAt ? (await collectStore(deps, input.collectAt)) : null;
+    if (store && !q.collect?.available) throw new CheckoutError("out_of_stock", "Some items aren't on the shelf at this store any more. Choose another store or delivery.", 409);
+    const address = store ? pickupAddress(store, { name: customer.name, phone: customer.phone }) : customer.addresses.find((a) => a.id === input.addressId)!;
+    if (!store && !q.promise?.serviceable) throw new CheckoutError("not_serviceable", "We don't deliver to this pincode yet.", 422);
     if (input.speed === "express" && q.speed !== "express") {
       throw new CheckoutError("express_unavailable", "Express delivery isn't available for this pincode.", 422);
     }
@@ -223,8 +261,9 @@ export async function placeOrder(deps: CheckoutDeps, input: PlaceInput): Promise
     const pricing = priceLines(q.view.purchasable, coupon, {
       payment: input.payment,
       speed: q.speed,
-      expressFee: q.promise.express?.fee ?? null,
+      expressFee: store ? null : (q.promise?.express?.fee ?? null),
       shipState: address.state,
+      collect: !!store,
       customer: { orderCount: customer.orderCount, couponUses: customer.couponUses },
       now: input.now,
       looks: q.view.looks,
@@ -240,7 +279,7 @@ export async function placeOrder(deps: CheckoutDeps, input: PlaceInput): Promise
 
     let codRisk: Order["codRisk"] = null;
     if (input.payment === "cod") {
-      const d = codDecision({ codEnabled: codEnabled(deps.env), total: plan.payable, promise: q.promise, customer, addressQuality: addressQuality(address) });
+      const d = codDecision({ codEnabled: codEnabled(deps.env), total: plan.payable, promise: q.promise!, customer, addressQuality: addressQuality(address) });
       if (!d.allowed) {
         securityEvent("cod_blocked", { customer: customer.id, reasons: d.reasons.length });
         throw new CheckoutError("cod_unavailable", d.reasons[0] ?? "Cash on delivery isn't available.", 422, { reasons: d.reasons });
@@ -251,10 +290,12 @@ export async function placeOrder(deps: CheckoutDeps, input: PlaceInput): Promise
     const byId = new Map(q.view.purchasable.map((l) => [l.id, l]));
     const now = input.now ?? new Date();
     const order = await deps.orders.create({
-      // HQ-01: a website order, sold online, shipped from the online warehouse.
+      // HQ-01: a website order, sold online, shipped from the online warehouse — or (M7c) collected at a store,
+      // from that store's shelf.
       channel: "web",
       soldAt: null,
-      fulfilledFrom: DEFAULT_WAREHOUSE_CODE,
+      fulfilledFrom: store ? store.code : DEFAULT_WAREHOUSE_CODE,
+      collect: store ? { storeCode: store.code, storeName: store.name, stockHeld: false, holdSeq: 0, readyAt: null, collectBy: null, collectedAt: null, handedOverBy: null } : null,
       customerId: customer.id,
       cartId: q.view.id,
       status: input.payment === "cod" || paidInFull ? "confirmed" : "pending_payment",
@@ -281,7 +322,7 @@ export async function placeOrder(deps: CheckoutDeps, input: PlaceInput): Promise
       }),
       pricing,
       address: { ...address },
-      delivery: { speed: q.speed, by: (q.speed === "express" ? q.promise.express?.by : q.promise.standardBy) ?? null },
+      delivery: { speed: q.speed, by: store ? null : ((q.speed === "express" ? q.promise!.express?.by : q.promise!.standardBy) ?? null) },
       couponCode: pricing.coupon?.ok ? pricing.coupon.code : null,
       codRisk,
       attribution: input.attribution ?? null,
@@ -310,12 +351,7 @@ export async function placeOrder(deps: CheckoutDeps, input: PlaceInput): Promise
 
     // Hold stock all-or-nothing; on failure the order never becomes visible as placed.
     try {
-      await deps.commerce.inventory.reserve(
-        order.id,
-        order.lines.map((l) => ({ productId: l.productId, size: l.size, quantity: l.quantity })),
-        RESERVATION_TTL_MS,
-        now,
-      );
+      await holdOrderStock(stockDeps(deps), order, RESERVATION_TTL_MS, now);
     } catch (e) {
       await deps.orders.transition(order.number, ["pending_payment", "confirmed"], "expired", (o) => o.notes.push("out_of_stock_at_placement"));
       if (e instanceof CommerceError && e.code === "out_of_stock") {
@@ -333,7 +369,7 @@ export async function placeOrder(deps: CheckoutDeps, input: PlaceInput): Promise
         });
         order.tenderHold = { seq, held: true };
       } catch (e) {
-        await deps.commerce.inventory.release(order.id);
+        await releaseOrderStock(stockDeps(deps), order, now);
         await deps.orders.transition(order.number, ["pending_payment", "confirmed"], "expired", (o) => o.notes.push("wallet_changed_at_placement"));
         throw new CheckoutError("total_changed", e instanceof Error ? e.message : "Your wallet changed.", 409);
       }
@@ -345,7 +381,7 @@ export async function placeOrder(deps: CheckoutDeps, input: PlaceInput): Promise
     }
 
     if (input.payment === "cod" || paidInFull) {
-      await deps.commerce.inventory.commit(order.id);
+      await commitOrderStock(stockDeps(deps), order);
       await finaliseConfirmed(deps, order);
       securityEvent("order_placed", { order: order.number, method: paidInFull ? "wallet" : "cod" });
       return { orderNumber: order.number, status: "confirmed", redirectUrl: `/checkout/order/${order.number}` };
@@ -359,7 +395,7 @@ export async function placeOrder(deps: CheckoutDeps, input: PlaceInput): Promise
     } catch (e) {
       const expired = await deps.orders.transition(order.number, ["pending_payment"], "expired", (o) => o.notes.push("gateway_create_failed"));
       if (expired) {
-        await deps.commerce.inventory.release(order.id);
+        await releaseOrderStock(stockDeps(deps), order, now);
         await releaseHeldTenders(deps, order.number, now);
       }
       throw e;
@@ -402,7 +438,7 @@ export async function handlePaymentEvent(deps: CheckoutDeps, event: PaymentEvent
         o.timeline.push({ status: "payment_failed", at: now.toISOString() }),
       );
       if (moved) {
-        await deps.commerce.inventory.release(order.id);
+        await releaseOrderStock(stockDeps(deps), order, now);
         await releaseHeldTenders(deps, order.number, now);
       }
       return "failed";
@@ -428,15 +464,10 @@ export async function handlePaymentEvent(deps: CheckoutDeps, event: PaymentEvent
     }
 
     // Stock still held? Late success after expiry tries to re-reserve; otherwise ops refunds.
-    let held = await deps.commerce.inventory.isHeld(order.id, now);
+    let held = await isOrderStockHeld(stockDeps(deps), order, now);
     if (!held) {
       try {
-        await deps.commerce.inventory.reserve(
-          order.id,
-          order.lines.map((l) => ({ productId: l.productId, size: l.size, quantity: l.quantity })),
-          RESERVATION_TTL_MS,
-          now,
-        );
+        await holdOrderStock(stockDeps(deps), order, RESERVATION_TTL_MS, now);
         held = true;
       } catch {
         held = false;
@@ -450,7 +481,7 @@ export async function handlePaymentEvent(deps: CheckoutDeps, event: PaymentEvent
           o.tenderHold = { seq, held: true };
         });
       } catch {
-        await deps.commerce.inventory.release(order.id);
+        await releaseOrderStock(stockDeps(deps), order, now);
         held = false;
       }
     }
@@ -462,7 +493,7 @@ export async function handlePaymentEvent(deps: CheckoutDeps, event: PaymentEvent
       return "needs_review";
     }
 
-    await deps.commerce.inventory.commit(order.id);
+    await commitOrderStock(stockDeps(deps), order);
     const confirmed = await deps.orders.transition(order.number, ["pending_payment", "payment_failed", "expired"], "confirmed", (o) => {
       o.confirmedAt = now.toISOString();
       o.fulfilment = "confirmed";
@@ -483,12 +514,7 @@ export async function retryPayment(deps: CheckoutDeps, customerId: string, order
       throw new CheckoutError("not_retryable", "This order can't be paid again.", 409);
     }
     try {
-      await deps.commerce.inventory.reserve(
-        order.id,
-        order.lines.map((l) => ({ productId: l.productId, size: l.size, quantity: l.quantity })),
-        RESERVATION_TTL_MS,
-        now,
-      );
+      await holdOrderStock(stockDeps(deps), order, RESERVATION_TTL_MS, now);
     } catch {
       throw new CheckoutError("out_of_stock", "Some items sold out since. Please place a new order.", 409);
     }
@@ -499,7 +525,7 @@ export async function retryPayment(deps: CheckoutDeps, customerId: string, order
           o.tenderHold = { seq, held: true };
         });
       } catch (e) {
-        await deps.commerce.inventory.release(order.id);
+        await releaseOrderStock(stockDeps(deps), order, now);
         throw new CheckoutError("not_retryable", e instanceof Error ? e.message : "Your wallet changed — please place a new order.", 409);
       }
     }
@@ -574,7 +600,7 @@ export async function reconcilePending(deps: CheckoutDeps, now = new Date()) {
       if (now.getTime() - Date.parse(order.createdAt) > RESERVATION_TTL_MS) {
         const expired = await deps.orders.transition(order.number, ["pending_payment"], "expired", (o) => o.notes.push("no_payment_attempt"));
         if (expired) {
-          await deps.commerce.inventory.release(order.id);
+          await releaseOrderStock(stockDeps(deps), order, now);
           await releaseHeldTenders(deps, order.number, now);
         }
         results[order.number] = "expired";
@@ -591,7 +617,7 @@ export async function reconcilePending(deps: CheckoutDeps, now = new Date()) {
         o.attempts.find((a) => a.paymentId === attempt.paymentId)!.status = "expired";
       });
       if (expired) {
-        await deps.commerce.inventory.release(order.id);
+        await releaseOrderStock(stockDeps(deps), order, now);
         await releaseHeldTenders(deps, order.number, now);
       }
       results[order.number] = "expired";

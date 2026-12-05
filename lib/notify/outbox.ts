@@ -23,6 +23,8 @@ export type Template =
   | "order_shipped"
   | "order_out_for_delivery"
   | "order_delivered"
+  | "order_ready_for_pickup"
+  | "order_collected"
   | "order_cancelled"
   | "refund_initiated"
   | "return_requested"

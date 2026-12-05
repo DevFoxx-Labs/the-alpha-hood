@@ -68,6 +68,13 @@ import { GET as displayConsentGET, POST as displayConsentPOST } from "./pos/disp
 import { POST as screenEnrolPOST } from "./pos/screen/enrol/route";
 import { GET as screenFeedGET } from "./pos/screen/feed/route";
 import { POST as screenAnswerPOST } from "./pos/screen/answer/route";
+import { GET as collectGET, POST as collectPOST } from "./pos/collect/route";
+import { POST as cartLinePOST } from "./cart/lines/route";
+import { POST as quotePOST } from "./checkout/quote/route";
+import { POST as placePOST } from "./checkout/place/route";
+import { POST as demoPayPOST } from "./payments/demo/route";
+import { POST as otpSendPOST } from "./otp/send/route";
+import { POST as otpVerifyPOST } from "./otp/verify/route";
 import nextConfig from "../../next.config";
 import { bumpSettingsVersion } from "@/lib/settings/version";
 import { resolveStockLedger } from "@/lib/stock/ledger";
@@ -732,5 +739,72 @@ describe("POS-M7a customer screen on a tablet over HTTP", () => {
     const gone = await screenFeedGET(req("/api/pos/screen/feed", "GET", undefined, { cookie: screen }));
     expect(gone.status).toBe(401);
     expect(gone.headers.getSetCookie().some((x) => x.startsWith("ah_pos_disp=;"))).toBe(true);
+  });
+});
+
+describe("POS-M7c click & collect over HTTP", () => {
+  it("checkout collects at a store (prepaid only) → the store's register marks it ready and hands it over with the customer's code", async () => {
+    vi.stubEnv("CHECKOUT_ENABLED", "true");
+    vi.stubEnv("COD_ENABLED", "true");
+    vi.stubEnv("CLICK_COLLECT_ENABLED", "true");
+    bumpSettingsVersion();
+    const locs = resolveLocations();
+    for (const [code, name] of [["QHC-01", "Pickup API store"], ["QHC-02", "Other API store"]]) {
+      if (!(await locs.getByCode(code))) await createLocation(locs, { code, draft: { ...emptyDraft("store"), name, status: "active", safetyStock: 0, capabilities: { ...emptyDraft("store").capabilities, sellsInStore: true, clickAndCollect: true }, address: { line1: "Shop 4, Pickup Road", line2: "", landmark: "", city: "Pune", state: "Maharashtra", pincode: "411045" } } });
+    }
+    // The online bag accepts sizes in stock online (known gap: store-only stock can't be bagged yet).
+    const product = MOCK_PRODUCTS.find((x) => x.price <= x.mrp && x.price >= 50_000 && x.sizes.some((z) => z.stock >= 3))!;
+    const size = product.sizes.find((z) => z.stock >= 3)!.label;
+    await resolveStockLedger().apply(`test-http-m7c-${Date.now()}`, [{ locationCode: "QHC-01", productId: product.id, size, delta: 2, reason: "receive" }], { actor: null, note: "test" });
+
+    // Customer: sign in, bag, quote with collectAt, place (COD refused), pay.
+    const sent = await (await otpSendPOST(req("/api/otp/send", "POST", { phone: "9815566778" }))).json();
+    const session = cookieOf(await otpVerifyPOST(req("/api/otp/verify", "POST", { challengeId: sent.challengeId, code: sent.demoCode })), "ah_session")!;
+    const cart = cookieOf(await cartLinePOST(req("/api/cart/lines", "POST", { productId: product.id, size, quantity: 1 })), "ah_cart")!;
+    const shopper = `${session}; ${cart}`;
+    expect((await quotePOST(req("/api/checkout/quote", "POST", { payment: "upi", collectAt: "bad code" }, { cookie: shopper }))).status).toBe(422);
+    const q = await (await quotePOST(req("/api/checkout/quote", "POST", { payment: "upi", collectAt: "QHC-01" }, { cookie: shopper }))).json();
+    expect(q.collect).toMatchObject({ code: "QHC-01", available: true });
+    expect(q.pricing.shipping).toBe(0);
+    expect(JSON.stringify(q.pickup)).not.toMatch(/gstin|safetyStock|capabilities/i);
+    expect((await placePOST(req("/api/checkout/place", "POST", { collectAt: "QHC-01", payment: "cod", expectedTotal: q.payable }, { cookie: shopper, headers: { "idempotency-key": crypto.randomUUID() } }))).status).toBe(422);
+    const placed = await (await placePOST(req("/api/checkout/place", "POST", { collectAt: "QHC-01", payment: "upi", expectedTotal: q.payable }, { cookie: shopper, headers: { "idempotency-key": crypto.randomUUID() } }))).json();
+    expect(placed.status).toBe("pending_payment");
+    const paymentId = placed.redirectUrl.split("/").pop();
+    expect((await demoPayPOST(req("/api/payments/demo", "POST", { paymentId, outcome: "succeeded" }, { cookie: shopper }))).status).toBe(200);
+
+    // Registers: one at the pickup store, one elsewhere.
+    const till = async (store: string, role: string) => {
+      const { pairingCode } = await (await devicesPOST(req("/api/admin/pos/devices", "POST", { storeCode: store, name: `M7c ${store} ${role}` }, { cookie: owner }))).json();
+      const dev = cookieOf(await enrolPOST(req("/api/pos/enrol", "POST", { code: pairingCode })), "ah_pos_dev")!;
+      const { staff, setupCode } = await (await posStaffPOST(req("/api/admin/pos/staff", "POST", { name: `M7c ${store} ${role}`, assignments: [{ storeCode: store, role }] }, { cookie: owner }))).json();
+      await pinPOST(req("/api/pos/pin", "POST", { staffId: staff.id, setupCode, pin: "482910" }, { cookie: dev }));
+      return `${dev}; ${cookieOf(await sessionPOST(req("/api/pos/session", "POST", { staffId: staff.id, pin: "482910" }, { cookie: dev })), "ah_pos")}`;
+    };
+    const cashier = await till("QHC-01", "pos_cashier");
+    const associate = await till("QHC-01", "pos_associate");
+    const elsewhere = await till("QHC-02", "pos_cashier");
+    const number = placed.orderNumber as string;
+
+    expect((await collectGET(req("/api/pos/collect", "GET"))).status).toBe(401);
+    const queue = await (await collectGET(req("/api/pos/collect", "GET", undefined, { cookie: cashier }))).json();
+    expect(queue.orders.find((o: { number: string }) => o.number === number)).toMatchObject({ state: "to_pick", customer: { maskedPhone: "98XXXXXX78" } });
+    expect(JSON.stringify(queue)).not.toContain("5566778");
+    expect((await (await collectGET(req("/api/pos/collect", "GET", undefined, { cookie: elsewhere }))).json()).orders.some((o: { number: string }) => o.number === number)).toBe(false);
+    expect((await collectPOST(req("/api/pos/collect", "POST", { action: "ready", number }, { cookie: elsewhere }))).status).toBe(404);
+    expect((await collectPOST(req("/api/pos/collect", "POST", { action: "ready", number, extra: 1 }, { cookie: cashier }))).status).toBe(422);
+    expect((await collectPOST(req("/api/pos/collect", "POST", { action: "ready", number }, { cookie: cashier, headers: { origin: "https://evil.example" } }))).status).toBe(403);
+    expect((await collectPOST(req("/api/pos/collect", "POST", { action: "ready", number }, { cookie: associate }))).status).toBe(200);
+    // Handing over needs a cashier (an associate can't), and the customer's own code.
+    expect((await collectPOST(req("/api/pos/collect", "POST", { action: "handover", number }, { cookie: associate }))).status).toBe(403);
+    vi.setSystemTime((clock += 40_000)); // past the phone's 30 s resend cooldown (sign-in code)
+    const code = await (await collectPOST(req("/api/pos/collect", "POST", { action: "handover", number }, { cookie: cashier }))).json();
+    expect(code.maskedPhone).toBe("98XXXXXX78");
+    const wrong = code.demoCode === "000000" ? "111111" : "000000";
+    expect((await collectPOST(req("/api/pos/collect", "POST", { action: "verify", number, challengeId: code.challengeId, code: wrong }, { cookie: cashier }))).status).toBe(422);
+    const ok = await collectPOST(req("/api/pos/collect", "POST", { action: "verify", number, challengeId: code.challengeId, code: code.demoCode }, { cookie: cashier }));
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).invoice).toMatch(/^INV\//);
+    expect((await (await collectPOST(req("/api/pos/collect", "POST", { action: "find", number }, { cookie: cashier }))).json()).order.collected).toBe(true);
   });
 });

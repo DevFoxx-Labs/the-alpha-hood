@@ -124,6 +124,32 @@ export interface Order {
   channel?: SalesChannel;
   soldAt?: string | null;
   fulfilledFrom?: string | null;
+  /**
+   * POS-SALE-10 click & collect (M7c): the customer collects at this store instead of a delivery. Stock is taken
+   * from the store's shelf (stock ledger), not the online warehouse. `fulfilment` reuses the delivery states:
+   * `packed` = ready for pickup, `delivered` = collected (so returns, coins and reviews work unchanged).
+   */
+  collect?: OrderCollect | null;
+}
+
+export interface OrderCollect {
+  storeCode: string;
+  storeName: string;
+  /** Store stock currently taken for this order (released on payment failure / cancel / not collected). */
+  stockHeld: boolean;
+  /** Increments on every hold, so each hold / release has its own idempotent ledger reference. */
+  holdSeq: number;
+  readyAt: string | null;
+  /** Ready orders not collected by then are cancelled and refunded. */
+  collectBy: string | null;
+  collectedAt: string | null;
+  /** POS staff id who handed it over. */
+  handedOverBy: string | null;
+}
+
+/** The store whose pickup queue shows this order (open click & collect orders only), or null. */
+export function pickupStoreOf(o: Pick<Order, "collect" | "status" | "fulfilment">): string | null {
+  return o.collect && o.status === "confirmed" && (o.fulfilment === "confirmed" || o.fulfilment === "packed") ? o.collect.storeCode : null;
 }
 
 /** HQ-01: the channel fields with the defaults for older orders — the one reader for reports and the POS. */
@@ -152,6 +178,8 @@ export interface OrderStore {
   byPaymentId(paymentId: string): Promise<Order | null>;
   listByStatus(status: OrderStatus): Promise<Order[]>;
   listByCustomer(customerId: string): Promise<Order[]>;
+  /** M7c: open click & collect orders of one store (`pickupStoreOf`), oldest first. */
+  listPickups(storeCode: string): Promise<Order[]>;
   /** Recent orders for dev tools. */
   listRecent(limit: number): Promise<Order[]>;
   /**
@@ -214,6 +242,12 @@ export function createMemoryOrderStore(): OrderStore {
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .map(clone);
     },
+    async listPickups(storeCode) {
+      return [...orders.values()]
+        .filter((o) => pickupStoreOf(o) === storeCode)
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        .map(clone);
+    },
     async listRecent(limit) {
       return [...orders.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit).map(clone);
     },
@@ -264,12 +298,18 @@ export function resolveOrders(env: Env = process.env): OrderStore {
     byPaymentId: fail,
     listByStatus: fail,
     listByCustomer: fail,
+    listPickups: fail,
     listRecent: fail,
     nextDocumentNumber: fail,
     transition: fail,
     update: fail,
     markEvent: fail,
   };
+}
+
+/** M7c: what the customer sees about a click & collect order (the store and the pickup dates). */
+export function collectView(o: Pick<Order, "collect">) {
+  return o.collect ? { store: o.collect.storeName, readyAt: o.collect.readyAt, collectBy: o.collect.collectBy, collectedAt: o.collect.collectedAt } : null;
 }
 
 /** What the customer's browser may see (confirmation page). */
@@ -295,6 +335,7 @@ export function publicOrder(o: Order) {
     tenders: o.tenders ? { coins: o.tenders.coins, giftCardLast4: o.tenders.giftCard?.last4 ?? null, giftCard: o.tenders.giftCard?.amount ?? 0, storeCredit: o.tenders.storeCredit, total: o.tenders.total } : null,
     payable: orderPayable(o),
     delivery: o.delivery,
+    collect: collectView(o),
     address: { name: o.address.name, city: o.address.city, pincode: o.address.pincode },
     createdAt: o.createdAt,
   };

@@ -558,4 +558,16 @@ export const MONGO_MIGRATIONS: MongoMigration[] = [
       if (await db.listCollections({ name: "pos_displays" }, { nameOnly: true }).hasNext()) await db.collection("pos_displays").drop();
     },
   },
+  {
+    name: "2026_12_16_031_orders_pickup_store",
+    async up(db) {
+      await db.collection("orders").createIndex({ "collect.storeCode": 1, status: 1, fulfilment: 1, createdAt: 1 }, { name: "orders_pickup_idx", partialFilterExpression: { "collect.storeCode": { $type: "string" } } });
+    },
+    async down(db) {
+      if (await db.listCollections({ name: "orders" }, { nameOnly: true }).hasNext()) {
+        const names = (await db.collection("orders").indexes()).map((i) => i.name);
+        if (names.includes("orders_pickup_idx")) await db.collection("orders").dropIndex("orders_pickup_idx");
+      }
+    },
+  },
 ];

@@ -130,7 +130,8 @@ export function OrderConfirmation() {
           ) : null}
         </p>
         <p className="mt-1 text-[12.5px] text-ink-2">
-          {order.paymentMethod === "cod" ? "Pay on delivery" : `Paid by ${order.paymentMethod.toUpperCase()}`} · Delivering to {order.address.name}, {order.address.city} {order.address.pincode}
+          {order.paymentMethod === "cod" ? "Pay on delivery" : `Paid by ${order.paymentMethod.toUpperCase()}`} ·{" "}
+          {order.collect ? `Collect at ${order.collect.store} — we'll message you when it's ready` : `Delivering to ${order.address.name}, ${order.address.city} ${order.address.pincode}`}
         </p>
         {order.canRetryPayment ? (
           <Button className="mt-5" onClick={retry} loading={retrying}>

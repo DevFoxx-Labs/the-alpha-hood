@@ -3,7 +3,8 @@ import { ONLINE_INVOICE_SERIES } from "./document-series";
 import { resolveLoyalty } from "@/lib/loyalty/store";
 import { queueRefund } from "@/lib/analytics/server";
 import { randomBytes } from "node:crypto";
-import { type CheckoutDeps, tenderDeps } from "@/lib/checkout/service";
+import { type CheckoutDeps, stockDeps, tenderDeps } from "@/lib/checkout/service";
+import { restockOrder } from "./stock-source";
 import { releaseTenders } from "@/lib/wallet/tenders";
 import { notify, type Template } from "@/lib/notify/outbox";
 import type { FulfilmentStatus, Order, Refund } from "./store";
@@ -76,6 +77,8 @@ export async function advanceFulfilment(deps: CheckoutDeps, orderNumber: string,
     }
     if (to === "cancelled") throw new OrderActionError("invalid_transition", "Use cancelOrder for cancellations.", 409);
     if (to === "packed" && order.hold) throw new OrderActionError("invalid_transition", `Order is on hold: ${order.hold.reason}`, 409);
+    // M7c: a click & collect order is made ready and handed over at its store's counter (OTP), never shipped.
+    if (order.collect) throw new OrderActionError("invalid_transition", `Collect order — the store ${order.collect.storeCode} marks it ready and hands it over at the counter.`, 409);
 
     const at = now.toISOString();
     let tracking = order.tracking;
@@ -124,10 +127,7 @@ export async function cancelOrder(
       throw new OrderActionError("not_cancellable", "This order can no longer be cancelled. You can return it after delivery.", 409);
     }
 
-    await deps.commerce.inventory.restock(
-      `cancel:${order.number}`,
-      order.lines.map((l) => ({ productId: l.productId, size: l.size, quantity: l.quantity })),
-    );
+    await restockOrder(stockDeps(deps), `cancel:${order.number}`, order, now);
 
     const refunds: Refund[] = [];
     const paid = capturedAmount(order) - refundedAmount(order);

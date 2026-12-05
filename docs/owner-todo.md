@@ -19,6 +19,16 @@ Items only the owner can do. Never ticked off without the owner's confirmation.
 - [ ] Until then: keep the placeholder looks only on a preview, or switch the section off in both layouts.
 - [ ] Decide the lookbook font: Lexend Zetta (from the brief) or our Anton.
 
+## 2026-12-06 (after POS-M7c: click & collect)
+- [ ] To start: Admin → Settings → Warehouse checks → "Click & collect" on. Then, per store, Stores & locations →
+      tick "Click & collect" and check its safety stock. Days to collect: 7 (change there if needed).
+- [ ] Store SOP: check the Click & collect panel every morning and after lunch. Pick → "mark ready". Hand over only
+      after the customer reads out the code — never without it.
+- [ ] SMS: register DLT templates for "Ready for pickup" (variables: order number, store, date) and "Collected", then
+      add them in Admin → SMS providers.
+- [ ] CA: confirm GST for pickup orders (CGST + SGST of the store's state) and the invoice at collection.
+- [ ] Lawyer: the new click & collect sentence in the Privacy Notice (v2026-12-16).
+
 ## 2026-12-05 (after POS-M7a: tablet customer screen + consent)
 - [ ] A tablet per counter if you want the customer to choose offers / Alpha Club themselves (any Android / iPad with
       a browser). Pair: store lead → Customer screen → Pair a tablet → type the code on the tablet at `/pos/display`.

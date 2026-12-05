@@ -128,6 +128,8 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
       { env: "POS_ALERT_NO_SALE_PER_DAY", label: "Alert the owner when one person opens the drawer without a sale more than this in a day", type: "int", range: { min: 0, max: 1000, def: 5, unit: "times" }, help: "0 = no alert. Default 5." },
       { env: "POS_ALERT_RETURNS_PER_DAY", label: "Alert the owner when one person makes more returns than this in a day", type: "int", range: { min: 0, max: 1000, def: 5, unit: "returns" }, help: "0 = no alert. Default 5." },
       { env: "POS_ENABLED", label: "Point of sale (store registers)", type: "bool", help: "Registers can enrol and staff can sign in at /pos. Off = every register stops at once (kill switch)." },
+      { env: "CLICK_COLLECT_ENABLED", label: "Click & collect (pick up online orders at a store)", type: "bool", help: "Checkout offers \"Collect from store\" for stores marked Click & collect in Stores & locations, when every item is on that store's shelf. Prepaid only. Off = not offered (orders already placed can still be collected)." },
+      { env: "CLICK_COLLECT_PICKUP_DAYS", label: "Days to collect after \"ready\"", type: "int", range: { min: 1, max: 30, def: 7, unit: "days" }, help: "Not collected by then → the order is cancelled, refunded in full and the items go back on the shelf. Default 7." },
       { env: "RETURN_SCAN_REQUIRED", label: "Scan returned pieces at quality check", type: "bool", help: "A return passes QC only after the returned pieces are scanned and match the return. A wrong item is refused and recorded." },
     ],
   },

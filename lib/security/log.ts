@@ -10,6 +10,7 @@ export type SecurityEvent =
   | "login"
   | "payment_signature_invalid"
   | "pos_exception_threshold"
+  | "collect_code_mismatch"
   | "payment_amount_mismatch"
   | "payment_late_success"
   | "order_placed"

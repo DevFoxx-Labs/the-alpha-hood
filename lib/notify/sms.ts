@@ -22,6 +22,8 @@ export const SMS_VARIABLES: Record<SmsTemplate, readonly string[]> = {
   order_shipped: ["orderNumber"],
   order_out_for_delivery: ["orderNumber"],
   order_delivered: ["orderNumber"],
+  order_ready_for_pickup: ["orderNumber", "store", "by"],
+  order_collected: ["orderNumber"],
   order_cancelled: ["orderNumber"],
   refund_initiated: ["orderNumber"],
   return_requested: ["orderNumber", "returnNumber"],

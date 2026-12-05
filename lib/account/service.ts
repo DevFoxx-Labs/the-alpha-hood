@@ -12,7 +12,7 @@ import type { CommunicationPurpose } from "@/lib/consent/purposes";
 import { nextStatus, publicHistory, type RequestContext } from "@/lib/consent/service";
 import { noticeVersion } from "@/lib/legal";
 import { canCustomerCancel, capturedAmount, refundedAmount } from "@/lib/orders/lifecycle";
-import { orderPayable, type Order } from "@/lib/orders/store";
+import { collectView, orderPayable, type Order } from "@/lib/orders/store";
 import { resolvePhotos } from "@/lib/returns/photos";
 import { returnEligibility } from "@/lib/returns/rules";
 import { publicReturn, resolveReturns, type ReturnDeps, type ReturnRequest } from "@/lib/returns/service";
@@ -82,6 +82,7 @@ export function orderDetail(o: Order, returns: ReturnRequest[], deps: Pick<Retur
       payable: orderPayable(o),
     },
     delivery: o.delivery,
+    collect: collectView(o),
     deliveredAt: o.deliveredAt,
     address: { name: o.address.name, line1: o.address.line1, city: o.address.city, state: o.address.state, pincode: o.address.pincode },
     createdAt: o.createdAt,
