@@ -1,5 +1,40 @@
 # Change log
 
+## 2026-12-05 — POS-M6b: customer screen, Hindi labels, Esc to lock (POS-DEV-05, POS-NFR-05)
+
+**Asked for:** "अब POS-M6 शुरू करो" (again, after M6a). These two items are already approved in POS.md and don't
+depend on a provider.
+
+**What changed.**
+- **Customer screen (POS-DEV-05).** "Customer screen" in the register header opens `/pos/display` in a second window
+  (drag it to the second monitor, F11). The register sends it the bag (items, price, MRP struck through), total and
+  savings, the UPI QR while waiting for payment, and "Thank you" with the change.
+  - It uses a same-origin `BroadcastChannel` in the same browser: no server, no sign-in, nothing stored.
+  - It's read-only: nothing on it can change the bill.
+  - It faces the queue too, so it shows only the customer's first name, never the number.
+- **Hindi labels (POS-NFR-05).** An "हिं / EN" switch in the register header. About 30 everyday labels are translated:
+  lock, clock in, scan, total, pay, clear bag, add customer, discount, shift, X report, returns, stock, deposits,
+  complete sale, print. The choice is kept per register (localStorage — a display preference, not personal data).
+  Bills, credit notes and server messages stay in English (tax documents). A test fails if a label used with `t()`
+  has no translation.
+- **Esc locks the register** (unless a dialog is open — Esc closes that first). F2 / F4 came in M6a.
+- **Docs:** `docs/features/pos-registers-and-sign-in.md` and `pos-selling-and-bills.md` updated in place; the M6b
+  section in `POS-BUILD-NOTES.md`.
+
+**Threat model.** The customer screen is a read-only same-origin window. Another site can't post to our channel
+(BroadcastChannel is same-origin), and the screen ignores messages that aren't one of its four known shapes. No
+personal data is shown beyond the first name, and nothing is sent anywhere. The register CSP covers `/pos/display`.
+
+**Not in M6b:**
+- consent prompts on the customer screen (they need the customer to tap and the server to record it — with the
+  e-receipt link, later);
+- a tablet as the customer screen (needs a server relay);
+- integrated card machine (provider), click & collect (P2), offline (P2);
+- full Hindi of every message;
+- the pilot week and the pentest.
+
+Tests: `components/pos/i18n.test.ts`; the full suite is green. No migration.
+
 ## 2026-12-05 — POS-M6a: hardening — register CSP, clock in/out, staff purchase, connection-lost state, keys (POS-AUTH-06, POS-SALE-12, POS-NFR-02/03/05)
 
 **Asked for:** "अब POS-M6 शुरू करो". M6 mixes software items with hardware / provider / P2 items. This is **M6a**: the

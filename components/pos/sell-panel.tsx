@@ -13,6 +13,8 @@ import { NO_WALLET, type WalletChoice, WalletTenders, walletTenders, walletTotal
 import { type AdjustmentDraft, DiscountPanel } from "./discount-panel";
 import { type Attached, type Buyer, CustomerPanel } from "./customer-panel";
 import { Receipt } from "./receipt";
+import { publishDisplay } from "./customer-display";
+import { useT } from "./i18n";
 import { type Approver, ApproverFields } from "./shift-panel";
 
 /**
@@ -39,6 +41,7 @@ const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? 
 const rupeesToPaise = (v: string) => (/^\d{1,7}(\.\d{1,2})?$/.test(v.trim()) ? Math.round(Number(v.trim()) * 100) : 0);
 
 export function SellPanel({ canPay, isLead, leads, team, meId, onSessionEnd }: { canPay: boolean; isLead: boolean; leads: Approver[]; team: Approver[]; meId: string; onSessionEnd: () => void }) {
+  const t = useT();
   const [bag, setBag] = useState<BagItem[]>([]);
   const [priced, setPriced] = useState<Priced | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -205,6 +208,26 @@ export function SellPanel({ canPay, isLead, leads, team, meId, onSessionEnd }: {
     finished(r.data.sale);
   }
 
+  // POS-DEV-05: keep the customer screen (second window) in step with the bag, the UPI QR and the finished bill.
+  useEffect(() => {
+    if (upi?.status === "pending" && upi.qr) return publishDisplay({ kind: "upi", amount: upi.amount, qr: upi.qr, expiresAt: upi.expiresAt });
+    if (sale && !duplicate && sale.status === "completed") {
+      const change = sale.tenders.reduce((n, t) => n + (t.type === "cash" ? t.change : 0), 0);
+      return publishDisplay({ kind: "done", number: sale.number, total: sale.totals.payable, savings: sale.totals.savings, change });
+    }
+    if (bag.length && priced) {
+      return publishDisplay({
+        kind: "bag",
+        lines: priced.lines.map((l) => ({ title: l.title, size: l.size, qty: l.qty, net: l.net, mrp: l.unitMrp * l.qty })),
+        total: priced.totals.total,
+        savings: priced.totals.savings,
+        // Faces the queue too: first name only, never the number.
+        customer: customer?.firstName ?? null,
+      });
+    }
+    publishDisplay({ kind: "idle" });
+  }, [bag.length, priced, upi, sale, duplicate, customer]);
+
   // POS-NFR-05 keyboard: F2 = scan / search box, F4 = Pay.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -233,7 +256,7 @@ export function SellPanel({ canPay, isLead, leads, team, meId, onSessionEnd }: {
           setCode("");
         }}
       >
-        <AInput data-scan-input value={code} onChange={(e) => setCode(e.target.value.slice(0, 128))} placeholder="Scan a tag or type a code" aria-label="Scan a tag or type a code" className="h-12 font-mono" autoFocus />
+        <AInput data-scan-input value={code} onChange={(e) => setCode(e.target.value.slice(0, 128))} placeholder={t("Scan a tag or type a code")} aria-label={t("Scan a tag or type a code")} className="h-12 font-mono" autoFocus />
         <AButton type="submit" className="h-12" aria-label="Add to bag">
           <AIcon icon={Search01Icon} />
         </AButton>
@@ -258,7 +281,7 @@ export function SellPanel({ canPay, isLead, leads, team, meId, onSessionEnd }: {
             </p>
             <div className="flex gap-2">
               <AButton variant="outline" onClick={() => window.print()}>
-                <AIcon icon={PrinterIcon} /> Print bill
+                <AIcon icon={PrinterIcon} /> {t("Print bill")}
               </AButton>
               <AButton variant="ghost" onClick={() => (setSale(null), setDuplicate(false))} aria-label="Close the bill">
                 <AIcon icon={Cancel01Icon} />
@@ -273,7 +296,7 @@ export function SellPanel({ canPay, isLead, leads, team, meId, onSessionEnd }: {
 
       <section className="rounded-xl border border-border bg-card print:hidden" aria-label="Bag">
         {bag.length === 0 ? (
-          <p className="p-6 text-center text-sm text-muted-foreground">Scan a tag to start a bill.</p>
+          <p className="p-6 text-center text-sm text-muted-foreground">{t("Scan a tag to start a bill.")}</p>
         ) : (
           <ul className="divide-y divide-border">
             {bag.map((l, i) => {
@@ -355,11 +378,15 @@ export function SellPanel({ canPay, isLead, leads, team, meId, onSessionEnd }: {
         {priced ? (
           <div className="space-y-2 border-t border-border p-4">
             <div className="flex items-baseline justify-between text-sm">
-              <span>{priced.totals.items} items · GST included</span>
-              {priced.totals.savings > 0 ? <span className="text-red-600">You save {formatINR(priced.totals.savings)}</span> : null}
+              <span>
+                {priced.totals.items} {t("items · GST included")}
+              </span>
+              {priced.totals.savings > 0 ? <span className="text-red-600">
+                  {t("You save")} {formatINR(priced.totals.savings)}
+                </span> : null}
             </div>
             <div className="flex items-baseline justify-between">
-              <span className="text-lg font-semibold">Total</span>
+              <span className="text-lg font-semibold">{t("Total")}</span>
               <span className="text-2xl font-bold tabular-nums">{formatINR(priced.totals.total)}</span>
             </div>
             {canPay ? (
@@ -370,19 +397,19 @@ export function SellPanel({ canPay, isLead, leads, team, meId, onSessionEnd }: {
                   setPaying(true);
                 }}
               >
-                Pay {formatINR(priced.totals.total)}
+                {t("Pay")} {formatINR(priced.totals.total)}
               </AButton>
             ) : (
               <p className="text-center text-sm text-muted-foreground">A cashier takes the payment.</p>
             )}
             <AButton variant="ghost" className="w-full" onClick={() => setBag([])}>
-              Clear bag
+              {t("Clear bag")}
             </AButton>
           </div>
         ) : null}
       </section>
 
-      <FormDialog open={paying} onOpenChange={setPaying} title={`Payment · ${formatINR(total)}`} description="Card / UPI: take the payment on the machine first, then type the slip details." submitLabel={busy ? "Completing…" : "Complete sale"} onSubmit={() => void complete()}>
+      <FormDialog open={paying} onOpenChange={setPaying} title={`Payment · ${formatINR(total)}`} description="Card / UPI: take the payment on the machine first, then type the slip details." submitLabel={busy ? "Completing…" : t("Complete sale")} onSubmit={() => void complete()}>
         <WalletTenders
           customerToken={customer?.token ?? null}
           saleKey={saleKey}

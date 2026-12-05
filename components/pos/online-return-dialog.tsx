@@ -6,6 +6,7 @@ import { AButton, AIcon, AInput, ASelect, FormDialog } from "@/components/admin/
 import { formatINR } from "@/lib/format";
 import { RETURN_REASONS, type ReturnReason } from "@/lib/returns/rules";
 import { api } from "./api";
+import { useT } from "./i18n";
 
 /**
  * POS-M3c on the register: an ONLINE order returned at the counter. The customer's own code → their order number →
@@ -19,6 +20,7 @@ const LABEL: Record<string, string> = { store_credit: "Store credit (to the cust
 const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`);
 
 export function OnlineReturnDialog({ onSessionEnd }: { onSessionEnd: () => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [phone, setPhone] = useState("");
   const [challenge, setChallenge] = useState<{ challengeId: string; demoCode?: string } | null>(null);
@@ -87,7 +89,7 @@ export function OnlineReturnDialog({ onSessionEnd }: { onSessionEnd: () => void 
           setOpen(true);
         }}
       >
-        <AIcon icon={DeliveryReturn01Icon} /> Online order
+        <AIcon icon={DeliveryReturn01Icon} /> {t("Online order")}
       </AButton>
       {done ? (
         <p className="text-sm print:hidden" role="status">

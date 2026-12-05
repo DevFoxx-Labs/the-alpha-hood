@@ -5,6 +5,7 @@ import { useState } from "react";
 import { AButton, AIcon, AInput, ASelect, FormDialog } from "@/components/admin/ui";
 import { formatINR } from "@/lib/format";
 import { DISCOUNT_REASONS, type DiscountReason } from "@/lib/pos/discounts";
+import { useT } from "./i18n";
 
 /**
  * POS-M2b on the register: a coupon (typed or scanned) and manual discounts — on one item (% / ₹ off / a lower price)
@@ -27,6 +28,7 @@ export function DiscountPanel({ items, coupon, couponInfo, adjustments, manualTo
   onCoupon: (c: string) => void;
   onAdjustments: (a: AdjustmentDraft[]) => void;
 }) {
+  const t = useT();
   const [code, setCode] = useState(coupon);
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState("bag");
@@ -102,7 +104,7 @@ export function DiscountPanel({ items, coupon, couponInfo, adjustments, manualTo
           setOpen(true);
         }}
       >
-        <AIcon icon={PercentIcon} /> Add a discount
+        <AIcon icon={PercentIcon} /> {t("Add a discount")}
       </AButton>
 
       <FormDialog open={open} onOpenChange={setOpen} title="Add a discount" description="Shown on the bill as a discount. Above your limit a store lead approves it when you pay." submitLabel="Add" onSubmit={add}>

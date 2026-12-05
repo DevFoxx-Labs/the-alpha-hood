@@ -8,6 +8,7 @@ import { CASH_REFUND_LIMIT, POS_RETURN_REASONS, type PosReturn, type PosReturnRe
 import type { PosSale } from "@/lib/pos/sale-types";
 import { Receipt } from "./receipt";
 import { api } from "./api";
+import { useT } from "./i18n";
 import { CreditNote } from "./credit-note";
 import { OnlineReturnDialog } from "./online-return-dialog";
 import { type Approver, ApproverFields } from "./shift-panel";
@@ -23,6 +24,7 @@ type Found = { sale: PosSale; eligibility: { open: boolean; reason: string | nul
 const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`);
 
 export function ReturnPanel({ isLead, leads, onSessionEnd }: { isLead: boolean; leads: Approver[]; onSessionEnd: () => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [number, setNumber] = useState("");
   const [found, setFound] = useState<Found | null>(null);
@@ -131,7 +133,7 @@ export function ReturnPanel({ isLead, leads, onSessionEnd }: { isLead: boolean; 
     <section className="w-full max-w-lg space-y-3 rounded-xl border border-border bg-card p-5 print:border-0 print:p-0" aria-labelledby="ret-title">
       <div className="flex items-center justify-between gap-2 print:hidden">
         <h2 id="ret-title" className="text-lg font-semibold">
-          Returns
+          {t("Returns")}
         </h2>
         <OnlineReturnDialog onSessionEnd={onSessionEnd} />
         <AButton
@@ -157,7 +159,7 @@ export function ReturnPanel({ isLead, leads, onSessionEnd }: { isLead: boolean; 
             setOpen(true);
           }}
         >
-          <AIcon icon={ReturnRequestIcon} /> Return with a bill
+          <AIcon icon={ReturnRequestIcon} /> {t("Return with a bill")}
         </AButton>
       </div>
       {done && found ? (

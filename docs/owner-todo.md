@@ -19,6 +19,12 @@ Items only the owner can do. Never ticked off without the owner's confirmation.
 - [ ] Until then: keep the placeholder looks only on a preview, or switch the section off in both layouts.
 - [ ] Decide the lookbook font: Lexend Zetta (from the brief) or our Anton.
 
+## 2026-12-05 (after POS-M6b: customer screen, Hindi)
+- [ ] Ask a staff member who reads Hindi to check the register's Hindi labels (switch "हिं" in the header) and tell
+      me what to change.
+- [ ] For the customer screen: a second monitor (or a small display) on the counter PC. Open "Customer screen" in the
+      register, drag it to the second monitor, press F11.
+
 ## 2026-12-05 (after POS-M6a: hardening, clock in/out, staff purchase)
 - [ ] Decide the staff discount (Settings → Warehouse checks → "Staff discount on staff purchases", 0 % = off now) and
       the monthly limit per person (default ₹10,000).
@@ -26,8 +32,7 @@ Items only the owner can do. Never ticked off without the owner's confirmation.
       customer Privacy Notice.
 - [ ] Decide the rest of M6:
   - which card / UPI machine provider (integrated machine);
-  - whether you want a customer-facing screen;
-  - Hindi labels on the register;
+  - (customer screen and Hindi labels: built in M6b)
   - click & collect (P2);
   - offline selling (P2 — only if stores really need it).
 - [ ] Before the store opens: run `/security-review`, a one-week pilot in one store, and an external pentest of the POS

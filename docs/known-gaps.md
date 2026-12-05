@@ -275,11 +275,12 @@
   - Alerts go by email only (no SMS / WhatsApp), and only when an email provider is live.
 - 🟠 POS-M6 still open:
   - integrated card machine (POS-DEV-04 P1, provider needed);
-  - customer display (POS-DEV-05: bag / total / UPI QR / consent on a second screen);
+  - customer display: built for a second monitor on the same PC (M6b). There are no consent prompts on it yet, and
+    no tablet / separate-device version (needs a server relay);
   - label printing from the register;
   - click & collect (P2) and offline selling (P2);
-  - **Hindi labels on the register**;
-  - Esc-to-lock / F8 park keys (park isn't built);
+  - Hindi: the main register labels only (M6b). Dialog texts, server messages and the admin are still English;
+  - F8 park key (park isn't built);
   - the pilot week and the **pentest of POS money flows**.
   - The register CSP still allows inline scripts (see the site-wide nonce CSP gap).
 - 🟡 Staff purchase applies only to card / cash / machine payments — not with UPI QR (the QR path ignores it).

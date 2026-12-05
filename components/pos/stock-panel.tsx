@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AButton, AIcon, AInput, FormDialog } from "@/components/admin/ui";
 import type { Transfer } from "@/lib/stock/types";
 import { api } from "./api";
+import { useT } from "./i18n";
 
 /**
  * POS-M4 on the register (store lead): this store's stock work —
@@ -18,6 +19,7 @@ type Mode = { kind: "receive" | "send"; t: Row } | { kind: "count" } | { kind: "
 const uuid = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : "00000000-0000-4000-8000-000000000000");
 
 export function StockPanel({ onSessionEnd }: { onSessionEnd: () => void }) {
+  const t = useT();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [low, setLow] = useState<Low[]>([]);
   const [mode, setMode] = useState<Mode>(null);
@@ -107,17 +109,17 @@ export function StockPanel({ onSessionEnd }: { onSessionEnd: () => void }) {
     <section className="w-full max-w-lg space-y-3 rounded-xl border border-border bg-card p-5 print:hidden" aria-labelledby="stock-title">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="stock-title" className="text-lg font-semibold">
-          Stock
+          {t("Stock")}
         </h2>
         <div className="flex flex-wrap gap-1">
           <AButton variant="outline" size="sm" onClick={() => start({ kind: "count" })}>
-            <AIcon icon={PackageCheckIcon} /> Count
+            <AIcon icon={PackageCheckIcon} /> {t("Count")}
           </AButton>
           <AButton variant="ghost" size="sm" onClick={() => start({ kind: "found" })}>
-            Found
+            {t("Found")}
           </AButton>
           <AButton variant="ghost" size="sm" onClick={() => start({ kind: "damage" })}>
-            Damaged
+            {t("Damaged")}
           </AButton>
         </div>
       </div>

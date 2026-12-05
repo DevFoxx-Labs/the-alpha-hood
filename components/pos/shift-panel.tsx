@@ -7,6 +7,7 @@ import { formatINR } from "@/lib/format";
 import type { PosRole } from "@/lib/pos/permissions";
 import { type CashMovementType, DENOMINATIONS, MOVEMENT_LABEL, type ShiftView } from "@/lib/pos/shift-types";
 import { api } from "./api";
+import { useT } from "./i18n";
 
 /**
  * POS-M1b shift & cash on the register (POS-SHIFT-01…05). Open with a counted float → paid in / out, cash drop
@@ -64,6 +65,7 @@ const MOVES: { type: CashMovementType; icon: typeof SafeIcon }[] = [
 ];
 
 export function ShiftPanel({ role, leads, onSessionEnd }: { role: PosRole; leads: Approver[]; onSessionEnd: () => void }) {
+  const t = useT();
   const [shift, setShift] = useState<ShiftView | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -190,7 +192,9 @@ export function ShiftPanel({ role, leads, onSessionEnd }: { role: PosRole; leads
     return (
       <section className="w-full max-w-lg space-y-4 rounded-xl border border-border bg-card p-5" aria-labelledby="open-title">
         <div>
-          <h2 id="open-title" className="text-lg font-semibold">Open a shift</h2>
+          <h2 id="open-title" className="text-lg font-semibold">
+            {t("Open a shift")}
+          </h2>
           <p className="text-sm text-muted-foreground">Count the cash in the drawer (the float) note by note.</p>
         </div>
         <CashCounter value={draft} onChange={setDraft} />
@@ -206,7 +210,9 @@ export function ShiftPanel({ role, leads, onSessionEnd }: { role: PosRole; leads
   return (
     <section className="w-full max-w-lg space-y-4 rounded-xl border border-border bg-card p-5" aria-labelledby="shift-title">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="shift-title" className="text-lg font-semibold">Shift open</h2>
+        <h2 id="shift-title" className="text-lg font-semibold">
+          {t("Shift open")}
+        </h2>
         <span className="text-sm text-muted-foreground">
           since {new Date(shift.openedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })} · float {formatINR(shift.floatTotal)}
         </span>
@@ -259,7 +265,7 @@ export function ShiftPanel({ role, leads, onSessionEnd }: { role: PosRole; leads
       <div className="flex flex-wrap gap-2">
         {isLead ? (
           <AButton variant="outline" onClick={() => void showX()}>
-            <AIcon icon={Invoice01Icon} /> X report
+            <AIcon icon={Invoice01Icon} /> {t("X report")}
           </AButton>
         ) : null}
         <AButton
@@ -270,7 +276,7 @@ export function ShiftPanel({ role, leads, onSessionEnd }: { role: PosRole; leads
             setClosing(true);
           }}
         >
-          Close shift
+          {t("Close shift")}
         </AButton>
       </div>
 

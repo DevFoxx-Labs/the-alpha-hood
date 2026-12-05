@@ -1,9 +1,10 @@
 "use client";
 
-import { Clock01Icon, WifiDisconnected01Icon } from "@hugeicons/core-free-icons";
+import { Clock01Icon, ComputerIcon, WifiDisconnected01Icon } from "@hugeicons/core-free-icons";
 import { useCallback, useEffect, useState } from "react";
 import { AButton, AIcon } from "@/components/admin/ui";
 import { api } from "./api";
+import { useT } from "./i18n";
 
 /**
  * POS-NFR-02: a clear "connection lost" state (the register is online-only: nothing is sold or stored offline).
@@ -47,6 +48,7 @@ export function ConnectionBanner() {
 
 /** POS-AUTH-06: clock in / out for the signed-in person (server time). */
 export function ClockButton({ onSessionEnd }: { onSessionEnd: () => void }) {
+  const t = useT();
   const [open, setOpen] = useState<{ inAt: string } | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
@@ -74,7 +76,17 @@ export function ClockButton({ onSessionEnd }: { onSessionEnd: () => void }) {
         else if (r.status === 401) onSessionEnd();
       }}
     >
-      <AIcon icon={Clock01Icon} /> {open ? `Out (in ${since})` : "Clock in"}
+      <AIcon icon={Clock01Icon} /> {open ? `${t("Out")} (${since})` : t("Clock in")}
+    </AButton>
+  );
+}
+
+/** POS-DEV-05: opens the customer screen in a new window (drag it to the second monitor, then press F11). */
+export function DisplayButton() {
+  const t = useT();
+  return (
+    <AButton variant="ghost" size="sm" aria-label="Open the customer screen" onClick={() => window.open("/pos/display", "ah-pos-display", "popup,width=1024,height=768")}>
+      <AIcon icon={ComputerIcon} /> {t("Customer screen")}
     </AButton>
   );
 }

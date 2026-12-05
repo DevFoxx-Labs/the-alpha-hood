@@ -6,6 +6,7 @@ import { AButton, AIcon, AInput, FormDialog } from "@/components/admin/ui";
 import { formatINR } from "@/lib/format";
 import { type PosSale, TENDER_LABEL, VOID_WINDOW_MS } from "@/lib/pos/sale-types";
 import { api } from "./api";
+import { useT } from "./i18n";
 import { type Approver, ApproverFields } from "./shift-panel";
 
 /**
@@ -16,6 +17,7 @@ import { type Approver, ApproverFields } from "./shift-panel";
 const when = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
 
 export function BillsPanel({ refresh, isLead, leads, onShow, onSessionEnd }: { refresh: number; isLead: boolean; leads: Approver[]; onShow: (s: PosSale, duplicate: boolean) => void; onSessionEnd: () => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [sales, setSales] = useState<PosSale[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +71,7 @@ export function BillsPanel({ refresh, isLead, leads, onShow, onSessionEnd }: { r
   return (
     <section className="rounded-xl border border-border bg-card print:hidden" aria-label="This shift's bills">
       <button type="button" className="flex w-full items-center justify-between p-4 text-left text-sm font-medium" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        This shift&apos;s bills
+        {t("This shift's bills")}
         <AIcon icon={open ? ArrowUp01Icon : ArrowDown01Icon} />
       </button>
       {open ? (

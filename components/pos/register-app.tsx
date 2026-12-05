@@ -8,7 +8,8 @@ import { POS_ROLE_META, type PosRole } from "@/lib/pos/permissions";
 import { cn } from "@/lib/utils";
 import { api } from "./api";
 import { DepositPanel } from "./deposit-panel";
-import { ClockButton, ConnectionBanner } from "./register-extras";
+import { ClockButton, ConnectionBanner, DisplayButton } from "./register-extras";
+import { LangToggle, PosLangProvider, useT } from "./i18n";
 import { ReturnPanel } from "./return-panel";
 import { StockPanel } from "./stock-panel";
 import { SellPanel } from "./sell-panel";
@@ -23,6 +24,15 @@ import { ShiftPanel } from "./shift-panel";
 type Card = { id: string; name: string; role: PosRole; needsPin: boolean; locked: boolean };
 type Register = { name: string; storeCode: string };
 export function RegisterApp() {
+  return (
+    <PosLangProvider>
+      <Register />
+    </PosLangProvider>
+  );
+}
+
+function Register() {
+  const t = useT();
   const [phase, setPhase] = useState<"loading" | "enrol" | "pick" | "pin" | "setup" | "in" | "off">("loading");
   const [register, setRegister] = useState<Register | null>(null);
   const [people, setPeople] = useState<Card[]>([]);
@@ -61,6 +71,17 @@ export function RegisterApp() {
     await load();
   }, [load]);
 
+  // POS-NFR-05: Esc locks the register (unless a dialog is open — Esc closes that first).
+  useEffect(() => {
+    if (phase !== "in") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      void lock();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [phase, lock]);
+
   // POS-AUTH-03: lock after 2 minutes without input.
   useEffect(() => {
     if (phase !== "in") return;
@@ -93,9 +114,11 @@ export function RegisterApp() {
             <span>
               {me.name} <span className="text-muted-foreground">· {POS_ROLE_META[me.role].label}</span>
             </span>
+            <LangToggle />
+            <DisplayButton />
             <ClockButton onSessionEnd={() => void lock()} />
             <AButton variant="outline" size="sm" onClick={() => void lock()} aria-label="Lock the register">
-              <AIcon icon={LockIcon} /> Lock
+              <AIcon icon={LockIcon} /> {t("Lock")}
             </AButton>
           </div>
         ) : null}
@@ -235,6 +258,7 @@ function PinPad({ value, onChange, onSubmit, busy }: { value: string; onChange: 
 }
 
 function PinEntry({ who, message, onBack, onDone, onError }: { who: Card; message: string | null; onBack: () => void; onDone: () => void; onError: (m: string) => void }) {
+  const t = useT();
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const submit = useCallback(
@@ -259,7 +283,9 @@ function PinEntry({ who, message, onBack, onDone, onError }: { who: Card; messag
       <button type="button" onClick={onBack} className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
         <AIcon icon={ArrowLeft01Icon} /> Not {who.name}?
       </button>
-      <h1 className="text-center text-lg font-semibold">{who.name}, enter your PIN</h1>
+      <h1 className="text-center text-lg font-semibold">
+        {who.name}, {t("enter your PIN")}
+      </h1>
       <PinPad value={pin} onChange={change} onSubmit={() => void submit(pin)} busy={busy} />
       {message ? <p className="text-center text-sm text-destructive" role="alert">{message}</p> : null}
     </div>

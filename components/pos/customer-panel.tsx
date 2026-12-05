@@ -4,6 +4,7 @@ import { Building03Icon, Cancel01Icon, UserAdd01Icon } from "@hugeicons/core-fre
 import { useState } from "react";
 import { AButton, AIcon, AInput, FormDialog } from "@/components/admin/ui";
 import { api } from "./api";
+import { useT } from "./i18n";
 
 /**
  * POS-M2a on the register (POS-CUS-01/02/05/06). "Add customer": the customer's own phone gets a code and they read
@@ -15,6 +16,7 @@ export type Attached = { token: string; firstName: string | null; maskedPhone: s
 export type Buyer = { gstin: string; legalName: string; address: string };
 
 export function CustomerPanel({ customer, buyer, onCustomer, onBuyer, onSessionEnd }: { customer: Attached | null; buyer: Buyer | null; onCustomer: (c: Attached | null) => void; onBuyer: (b: Buyer | null) => void; onSessionEnd: () => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<"phone" | "code">("phone");
   const [phone, setPhone] = useState("");
@@ -74,7 +76,7 @@ export function CustomerPanel({ customer, buyer, onCustomer, onBuyer, onSessionE
               setOpen(true);
             }}
           >
-            <AIcon icon={UserAdd01Icon} /> Add customer
+            <AIcon icon={UserAdd01Icon} /> {t("Add customer")}
           </AButton>
         )}
         {buyer ? (
@@ -93,7 +95,7 @@ export function CustomerPanel({ customer, buyer, onCustomer, onBuyer, onSessionE
               setB2b(true);
             }}
           >
-            <AIcon icon={Building03Icon} /> Business bill (GSTIN)
+            <AIcon icon={Building03Icon} /> {t("Business bill (GSTIN)")}
           </AButton>
         )}
       </div>

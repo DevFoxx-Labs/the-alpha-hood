@@ -6,6 +6,7 @@ import { AButton, AIcon, AInput, FormDialog } from "@/components/admin/ui";
 import { formatINR } from "@/lib/format";
 import type { PosDeposit } from "@/lib/pos/records-store";
 import { api } from "./api";
+import { useT } from "./i18n";
 
 /**
  * POS-SHIFT-04 on the register (store leads): record each bank deposit of the store's cash — amount, bank, slip
@@ -15,6 +16,7 @@ const today = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 1
 const STATUS: Record<PosDeposit["status"], string> = { recorded: "Waiting for finance", reconciled: "Matched", disputed: "Doesn't match — see admin" };
 
 export function DepositPanel({ onSessionEnd }: { onSessionEnd: () => void }) {
+  const t = useT();
   const [list, setList] = useState<PosDeposit[] | null>(null);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ businessDate: today(), depositedOn: today(), amount: "", bank: "", slipNo: "", note: "" });
@@ -54,7 +56,7 @@ export function DepositPanel({ onSessionEnd }: { onSessionEnd: () => void }) {
     <section className="w-full max-w-lg space-y-3 rounded-xl border border-border bg-card p-5 print:hidden" aria-labelledby="dep-title">
       <div className="flex items-center justify-between gap-2">
         <h2 id="dep-title" className="text-lg font-semibold">
-          Bank deposits
+          {t("Bank deposits")}
         </h2>
         <AButton
           variant="outline"
