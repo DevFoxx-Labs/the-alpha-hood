@@ -54,6 +54,8 @@ import { createMongoSaleStore, createSqlSaleStore } from "./stores/sales";
 import type { DepositStore, PaymentStore } from "@/lib/pos/records-store";
 import { createMongoAttendanceStore, createMongoDepositStore, createMongoPaymentStore, createSqlAttendanceStore, createSqlDepositStore, createSqlPaymentStore } from "./stores/pos-records";
 import type { AttendanceStore } from "@/lib/pos/records-store";
+import { createMongoDisplayStore, createSqlDisplayStore } from "./stores/pos-displays";
+import type { DisplayStore } from "@/lib/pos/display-store";
 import type { PosReturnStore } from "@/lib/pos/return-store";
 import { createMongoPosReturnStore, createSqlPosReturnStore } from "./stores/pos-returns";
 import { createMongoAudit, createMongoRateCounters, createMongoStaffStore, createSqlAudit, createSqlRateCounters, createSqlStaffStore } from "./stores/admin";
@@ -170,6 +172,8 @@ export interface DbStores {
   posReturns: PosReturnStore;
   /** POS-M6: clock-in / out. */
   attendance: AttendanceStore;
+  /** POS-M7a: tablets as customer screens. */
+  displays: DisplayStore;
   maintenance: Maintenance;
   /** COMMERCE_PROVIDER=own: catalogue, bag and stock all on this database (built once, cached). */
   own(): OwnCommerce;
@@ -258,6 +262,7 @@ export function createDbStores(cfg: DbConfig): DbStores {
       deposits: createMongoDepositStore(conn),
       posReturns: createMongoPosReturnStore(conn),
       attendance: createMongoAttendanceStore(conn),
+      displays: createMongoDisplayStore(conn),
       maintenance: createMongoMaintenance(conn),
       ...catalogParts(createMongoCatalogStore(conn, p), createMongoReviewStore(conn), (catalog) => ({ repo: createMongoCartRepo(conn), inventory: createMongoInventory(conn, p, catalog) })),
     };
@@ -306,6 +311,7 @@ export function createDbStores(cfg: DbConfig): DbStores {
     deposits: createSqlDepositStore(db),
     posReturns: createSqlPosReturnStore(db),
     attendance: createSqlAttendanceStore(db),
+    displays: createSqlDisplayStore(db),
     maintenance: createSqlMaintenance(db),
     ...catalogParts(createSqlCatalogStore(db, p), createSqlReviewStore(db), (catalog) => ({ repo: createSqlCartRepo(db), inventory: createSqlInventory(db, p, catalog) })),
   };

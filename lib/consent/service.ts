@@ -19,6 +19,8 @@ export interface RequestContext {
   ip: string;
   userAgent: string;
   source: ConsentSource;
+  /** How the choice was made, for preference / service consents. Default "preferences". */
+  method?: "preferences" | "customer_display";
 }
 
 const COOKIE_METHODS: ConsentMethod[] = ["cookie_banner", "preferences", "consent_settings"];

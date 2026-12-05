@@ -19,6 +19,15 @@ Items only the owner can do. Never ticked off without the owner's confirmation.
 - [ ] Until then: keep the placeholder looks only on a preview, or switch the section off in both layouts.
 - [ ] Decide the lookbook font: Lexend Zetta (from the brief) or our Anton.
 
+## 2026-12-05 (after POS-M7a: tablet customer screen + consent)
+- [ ] A tablet per counter if you want the customer to choose offers / Alpha Club themselves (any Android / iPad with
+      a browser). Pair: store lead → Customer screen → Pair a tablet → type the code on the tablet at `/pos/display`.
+- [ ] Cashier SOP line: "the customer taps the tablet themselves — never tap it for them".
+- [ ] Lawyer: check the new in-store consent sentence in the Privacy Notice (v2026-12-15, EN + HI).
+- [ ] For M7b (card machines): tell me which providers you sign with, and get from each their **integration
+      API documents + sandbox / test keys** (Pine Labs Plutus Cloud, Razorpay POS, Paytm EDC, PhonePe). Enter keys only in
+      Admin (never in chat).
+
 ## 2026-12-05 (after POS-M6b: customer screen, Hindi)
 - [ ] Ask a staff member who reads Hindi to check the register's Hindi labels (switch "हिं" in the header) and tell
       me what to change.

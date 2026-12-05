@@ -383,3 +383,6 @@ describe("client bundle never imports the database layer", () => {
     expect(clientFiles.length).toBeGreaterThan(20);
   }, 120_000); // walks every source file; slow on a busy machine
 });
+
+// ── POS-M7a: tablets as customer screens, consent on them ──────────────────────────────────────────
+import "./pos-display-contract";

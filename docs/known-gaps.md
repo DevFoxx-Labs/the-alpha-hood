@@ -274,11 +274,12 @@
   - The GSTR-1 mapping (B2CS / B2CL, sections) needs the CA.
   - Alerts go by email only (no SMS / WhatsApp), and only when an email provider is live.
 - 🟠 POS-M6 still open:
-  - integrated card machine (POS-DEV-04 P1, provider needed);
-  - customer display: built for a second monitor on the same PC (M6b). There are no consent prompts on it yet, and
-    no tablet / separate-device version (needs a server relay);
+  - integrated card machines (POS-DEV-04 P1) — next: M7b (Pine Labs, Razorpay POS, Paytm, PhonePe; needs each
+    provider's API docs + sandbox keys);
+  - customer screen (M7a): the tablet polls every 1.5 s (no push); "rate us" isn't built; the consent question
+    expires after 3 minutes; a cashier could physically tap the tablet — the SOP must say the customer taps;
   - label printing from the register;
-  - click & collect (P2) and offline selling (P2);
+  - click & collect (M7c) and offline selling (M7d) — being built;
   - Hindi: the main register labels only (M6b). Dialog texts, server messages and the admin are still English;
   - F8 park key (park isn't built);
   - the pilot week and the **pentest of POS money flows**.

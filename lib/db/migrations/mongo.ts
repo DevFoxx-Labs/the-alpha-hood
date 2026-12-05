@@ -543,4 +543,19 @@ export const MONGO_MIGRATIONS: MongoMigration[] = [
       if (await db.listCollections({ name: "pos_attendance" }, { nameOnly: true }).hasNext()) await db.collection("pos_attendance").drop();
     },
   },
+  {
+    name: "2026_12_15_030_pos_displays",
+    async up(db) {
+      await ensureCollection(db, "pos_displays");
+      await db.collection("pos_displays").createIndexes([
+        { key: { credentialHash: 1 }, name: "pos_displays_credential_uq", unique: true, partialFilterExpression: { credentialHash: { $type: "string" } } },
+        { key: { pairingHash: 1 }, name: "pos_displays_pairing_uq", unique: true, partialFilterExpression: { pairingHash: { $type: "string" } } },
+        { key: { deviceId: 1, createdAt: 1 }, name: "pos_displays_device_idx" },
+        { key: { storeCode: 1, createdAt: -1 }, name: "pos_displays_store_idx" },
+      ]);
+    },
+    async down(db) {
+      if (await db.listCollections({ name: "pos_displays" }, { nameOnly: true }).hasNext()) await db.collection("pos_displays").drop();
+    },
+  },
 ];

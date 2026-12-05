@@ -128,7 +128,7 @@ export async function setPreferences(
         subscriber_id: null,
         purpose,
         status: nextStatus(latest(rows, purpose), wanted[purpose]!),
-        method: "preferences" as const,
+        method: ctx.method ?? ("preferences" as const),
         source: ctx.source,
         notice_version: noticeVersion(["privacy"]),
         ip_address: ctx.ip,

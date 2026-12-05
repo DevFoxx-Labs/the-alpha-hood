@@ -581,7 +581,21 @@ export interface PosAttendanceTable {
   doc: string;
 }
 
+/** POS-M7a: tablets as customer screens (hashes UNIQUE; doc = the whole record incl. what it shows). */
+export interface PosDisplaysTable {
+  id: string;
+  device_id: string;
+  store_code: string;
+  status: string;
+  credential_hash: string | null;
+  pairing_hash: string | null;
+  version: number;
+  created_at: Date;
+  doc: string;
+}
+
 export interface Database {
+  pos_displays: PosDisplaysTable;
   pos_attendance: PosAttendanceTable;
   pos_returns: PosReturnsTable;
   pos_payments: PosPaymentsTable;

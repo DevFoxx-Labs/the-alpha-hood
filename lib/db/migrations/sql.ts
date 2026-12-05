@@ -1243,6 +1243,33 @@ export function sqlMigrations(d: Driver): Record<string, Migration> {
         await db.schema.dropTable("pos_attendance").ifExists().execute();
       },
     },
+
+    "2026_12_15_030_pos_displays": {
+      async up(db: AnyDb) {
+        // POS-M7a (POS-DEV-05, POS-CUS-03): tablets as customer screens. New table only.
+        await db.schema
+          .createTable("pos_displays")
+          .ifNotExists()
+          .addColumn("id", "varchar(40)", (col) => col.primaryKey())
+          .addColumn("device_id", "varchar(40)", (col) => col.notNull())
+          .addColumn("store_code", "varchar(8)", (col) => col.notNull())
+          .addColumn("status", "varchar(12)", (col) => col.notNull())
+          .addColumn("credential_hash", "varchar(64)")
+          .addColumn("pairing_hash", "varchar(64)")
+          .addColumn("version", "integer", (col) => col.notNull())
+          .addColumn("created_at", c.ts, (col) => col.notNull())
+          .addColumn("doc", "text", (col) => col.notNull())
+          .modifyEnd(mysqlTable(d))
+          .execute();
+        await createIndex(db, d, "pos_displays_credential_uq", "pos_displays", ["credential_hash"], true);
+        await createIndex(db, d, "pos_displays_pairing_uq", "pos_displays", ["pairing_hash"], true);
+        await createIndex(db, d, "pos_displays_device_idx", "pos_displays", ["device_id", "created_at"]);
+        await createIndex(db, d, "pos_displays_store_idx", "pos_displays", ["store_code", "created_at"]);
+      },
+      async down(db: AnyDb) {
+        await db.schema.dropTable("pos_displays").ifExists().execute();
+      },
+    },
   };
 }
 

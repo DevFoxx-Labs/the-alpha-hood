@@ -115,7 +115,7 @@ function Register() {
               {me.name} <span className="text-muted-foreground">· {POS_ROLE_META[me.role].label}</span>
             </span>
             <LangToggle />
-            <DisplayButton />
+            <DisplayButton isLead={me.role === "store_lead"} onSessionEnd={() => void lock()} />
             <ClockButton onSessionEnd={() => void lock()} />
             <AButton variant="outline" size="sm" onClick={() => void lock()} aria-label="Lock the register">
               <AIcon icon={LockIcon} /> {t("Lock")}

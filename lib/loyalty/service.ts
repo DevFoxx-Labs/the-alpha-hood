@@ -53,7 +53,7 @@ export async function recordServiceConsent(
         subscriber_id: null,
         purpose,
         status: nextStatus(prev, granted),
-        method: "preferences",
+        method: ctx.method ?? "preferences",
         source: ctx.source,
         notice_version: noticeVersion(["terms", "privacy"]),
         ip_address: ctx.ip,

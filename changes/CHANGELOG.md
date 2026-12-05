@@ -1,5 +1,52 @@
 # Change log
 
+## 2026-12-05 — POS-M7a: tablet as the customer screen, consent on it (POS-DEV-05, POS-CUS-03, POS-NFR-04)
+
+**Asked for:** the owner wants all remaining M6 items. They are split into milestones M7a (tablet screen + consent),
+M7b (integrated card machines: Pine Labs, Razorpay POS, Paytm, PhonePe), M7c (click & collect), M7d (offline selling)
+and M7e (security review, pilot and pentest preparation). This entry is M7a.
+
+**What changed.**
+- **Tablet as customer screen.** At the register, Customer screen → **Pair a tablet** (store lead). The register shows
+  an 8-digit code (10 min, single use, at most 2 screens per register). On the tablet: `/pos/display` → "Pair this
+  tablet" → type the code. The tablet gets its own httpOnly cookie `ah_pos_disp` (180 days).
+  - That cookie works only on `/api/pos/screen/*`: read this register's screen and answer a consent question. It
+    can't sign in, sell, look anything up or see a phone number. Every other POS route rejects it.
+  - The register sends what the customer sees (`POST /api/pos/display {action:"show"}`, ≤ 4 a second, coalesced); the
+    tablet polls `GET /api/pos/screen/feed` every 1.5 s. The server accepts only the four known shapes (bag, UPI QR,
+    done, idle), with size limits and `upi://` QR only.
+  - Unpair at the register, or revoke the register in admin → the tablet stops at once and its cookie is cleared.
+  - The second-monitor window (M6b) still works the same, with no server.
+- **Consent on the customer screen.** With a customer on the bill (attached with their own code), the cashier taps
+  **Ask on customer screen**. The tablet shows the first name and each optional purpose: offers by SMS / WhatsApp /
+  email, order updates on WhatsApp, join Alpha Club. Each starts at the customer's current choice (off if never asked).
+  Yes / No buttons, a QR to the Privacy Notice, "Not now".
+  - Only the tablet's answer is recorded: ledger rows `source: "pos"`, new method **`customer_display`**, with the
+    tablet's IP and browser and the Privacy Notice version. It goes through the same services as the account settings
+    (`setPreferences`, `joinClub`), so the account toggles stay in sync.
+  - The register sees only "waiting / saved / not answered" — never the choices.
+  - One answer per question (claimed by a conditional write; tapping twice or on two screens saves once). Questions
+    close after 3 minutes or when cancelled.
+  - Alpha Club can be joined there, never left (leaving forfeits coins, so it stays in the account).
+- **Privacy Notice v2026-12-15** (EN + HI): the in-store row now says the customer may be asked on the store's
+  tablet, only they tap yes / no, and the choice is recorded with time, store and the tablet's address.
+- Migration `2026_12_15_030_pos_displays` (new table / collection, UNIQUE credential and pairing hashes). Applied on
+  local MySQL `alpha_hood_dev`.
+
+**Threat model (High: consent proof).**
+- *A tablet cookie used to sell or read customers* → separate cookie, only accepted by the three screen routes (guard
+  test checks every route).
+- *Forged consent* → the register can't answer; the screen can answer only the question open on it, only offered
+  purposes, true / false only; one answer.
+- *Cashier ticks for the customer* → the register has no answer endpoint and never sees the choices; the tablet is
+  in the customer's hands (SOP: hand it over / face it to the customer).
+- *Injected screen content* → strict shape check, size caps, no HTML; QR must be `upi://`.
+- *Guessing pairing codes* → 8 digits, 10 min, single use, 5 tries / 10 min per IP; 10 codes / hour per register.
+- *Stolen tablet* → shows only the current bag; unpair at the register or revoke the register.
+
+Tests: `lib/db/pos-display-contract.ts` (memory + MySQL) and the M7a HTTP test in `app/api/pos-api.test.ts`.
+`pnpm verify`: 78 files, 1051 tests, build OK.
+
 ## 2026-12-05 — POS-M6b: customer screen, Hindi labels, Esc to lock (POS-DEV-05, POS-NFR-05)
 
 **Asked for:** "अब POS-M6 शुरू करो" (again, after M6a). These two items are already approved in POS.md and don't

@@ -69,7 +69,7 @@ for (const target of testTargets()) {
       const rows = await s.ledger.listByUser(c.id);
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ purpose: "terms_privacy", status: "granted", source: "pos", method: "counter_otp", ip_address: meta.ip });
-      expect(rows[0].notice_version).toMatch(/terms@.+;privacy@2026-12-11/);
+      expect(rows[0].notice_version).toMatch(/terms@.+;privacy@\d{4}-\d{2}-\d{2}/);
       // An existing customer: attached, no second consent row, the name isn't overwritten.
       const again = await startAttach(cdeps(), ctx, { phone: p }, tick());
       const r2 = await verifyAttach(cdeps(), ctx, { challengeId: again.challengeId, code: lastCode, name: "Someone Else" }, meta, new Date(clock));

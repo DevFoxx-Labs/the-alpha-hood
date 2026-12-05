@@ -5,11 +5,13 @@ import { useState } from "react";
 import { AButton, AIcon, AInput, FormDialog } from "@/components/admin/ui";
 import { api } from "./api";
 import { useT } from "./i18n";
+import { AskConsentButton } from "./register-extras";
 
 /**
  * POS-M2a on the register (POS-CUS-01/02/05/06). "Add customer": the customer's own phone gets a code and they read
  * it out — the counter then sees only a first name and a masked number. The notice is read to / shown to the customer
- * BEFORE the code is sent; the cashier never ticks a consent and never asks for offers / marketing at the counter.
+ * BEFORE the code is sent; the cashier never ticks a consent. Offers / Alpha Club: only the customer, on a paired
+ * tablet ("Ask on customer screen", POS-M7a) or later in their account.
  * "Business bill": the buyer's GSTIN, legal name and address (checked on the server).
  */
 export type Attached = { token: string; firstName: string | null; maskedPhone: string; isNew: boolean };
@@ -62,6 +64,9 @@ export function CustomerPanel({ customer, buyer, onCustomer, onBuyer, onSessionE
               <AIcon icon={Cancel01Icon} />
             </button>
           </span>
+        ) : null}
+        {customer ? (
+          <AskConsentButton key={customer.token} customerToken={customer.token} onSessionEnd={onSessionEnd} />
         ) : (
           <AButton
             variant="outline"

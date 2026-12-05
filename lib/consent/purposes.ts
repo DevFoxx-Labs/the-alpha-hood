@@ -70,7 +70,8 @@ export const CONSENT_STATUSES = ["granted", "denied", "withdrawn"] as const;
 export type ConsentStatus = (typeof CONSENT_STATUSES)[number];
 
 /** `counter_otp` (POS-CUS-02): at a store counter the customer read out a code sent to their own phone after being shown the Terms + Privacy notice — the cashier never ticks anything for them. */
-export const CONSENT_METHODS = ["checkbox", "signup_notice", "cookie_banner", "preferences", "consent_settings", "counter_otp"] as const;
+/** `customer_display` (POS-CUS-03): the customer tapped their own choice on the store's customer screen (a paired tablet). */
+export const CONSENT_METHODS = ["checkbox", "signup_notice", "cookie_banner", "preferences", "consent_settings", "counter_otp", "customer_display"] as const;
 export type ConsentMethod = (typeof CONSENT_METHODS)[number];
 
 /** `pos` = a store register (POS.md POS-CUS-02/03, POS-NFR-04). */

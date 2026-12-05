@@ -32,6 +32,8 @@ import { codeIndexFor } from "@/lib/codes/resolve";
 import { dbStores } from "@/lib/db";
 import { returnDeps as onlineReturnDeps } from "@/lib/account/service";
 import { resolvePosReturns } from "./return-store";
+import type { DisplayDeps } from "./display";
+import { resolveDisplays } from "./display-store";
 
 /**
  * POS-M1a HTTP helpers. Two httpOnly, SameSite=Strict cookies:
@@ -73,6 +75,17 @@ export const inventoryDeps = (): InventoryDeps & { pos: PosAuthDeps } => {
 };
 /** POS-M5: store reports (read-only). */
 export const reportDeps = (): ReportDeps => ({ sales: resolveSales(), returns: resolvePosReturns(), shifts: resolveShifts(), deposits: resolveDeposits(), commerce, webOrders: () => resolveOrders().listRecent(10_000) });
+/** POS-M7a: tablets as customer screens + what consent on them needs. */
+export const displayDeps = (): DisplayDeps => ({ displays: resolveDisplays(), pos: posDeps(), customers: resolveCustomers(), ledger: resolveLedger(), loyalty: resolveLoyalty() });
+/** The tablet's own credential (customer screen only — it can't sign in, sell or look anything up). */
+export const POS_DISPLAY_COOKIE = "ah_pos_disp";
+export const displayCookie = (request: Request): string | null => readCookie(request.headers.get("cookie"), POS_DISPLAY_COOKIE) ?? null;
+export function setDisplayCookie(res: NextResponse, credential: string) {
+  res.cookies.set(POS_DISPLAY_COOKIE, credential, { httpOnly: true, secure: secure(), sameSite: "strict", path: "/", maxAge: 180 * 86_400 });
+}
+export function clearDisplayCookie(res: NextResponse) {
+  res.cookies.set(POS_DISPLAY_COOKIE, "", { httpOnly: true, secure: secure(), sameSite: "strict", path: "/", maxAge: 0 });
+}
 export const deviceCookie = (request: Request): string | null => readCookie(request.headers.get("cookie"), POS_DEVICE_COOKIE) ?? null;
 export const sessionCookie = (request: Request): string | null => readCookie(request.headers.get("cookie"), POS_SESSION_COOKIE) ?? null;
 

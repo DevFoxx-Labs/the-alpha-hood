@@ -63,6 +63,11 @@ import { GET as adminPosReportsGET } from "./admin/pos/reports/route";
 import { GET as adminPosGstGET } from "./admin/pos/gst/route";
 import { GET as attendanceGET, POST as attendancePOST } from "./pos/attendance/route";
 import { GET as adminAttendanceGET } from "./admin/pos/attendance/route";
+import { GET as displayGET, POST as displayPOST } from "./pos/display/route";
+import { GET as displayConsentGET, POST as displayConsentPOST } from "./pos/display/consent/route";
+import { POST as screenEnrolPOST } from "./pos/screen/enrol/route";
+import { GET as screenFeedGET } from "./pos/screen/feed/route";
+import { POST as screenAnswerPOST } from "./pos/screen/answer/route";
 import nextConfig from "../../next.config";
 import { bumpSettingsVersion } from "@/lib/settings/version";
 import { resolveStockLedger } from "@/lib/stock/ledger";
@@ -129,6 +134,9 @@ describe("guard: every /api/pos route checks the register session, except the si
     for (const f of files) {
       const src = readFileSync(f, "utf8");
       if (PUBLIC.has(f)) expect(src, f).toMatch(/deviceFromCredential|posContext|guardPublicWrite/);
+      // POS-M7a: the tablet (customer screen) has its own credential and only these three routes.
+      else if (f === join(root, "screen", "enrol", "route.ts")) expect(src, f).toMatch(/enrolDisplay\(/);
+      else if (f.startsWith(join(root, "screen"))) expect(src, f).toContain("displayFromCredential(");
       else expect(src, f).toContain("posContext(");
     }
   });
@@ -659,5 +667,70 @@ describe("POS-M6 over HTTP", () => {
     expect((await adminAttendanceGET(req("/api/admin/pos/attendance", "GET"))).status).toBe(401);
     const hours = await (await adminAttendanceGET(req("/api/admin/pos/attendance?store=PAP-01", "GET", undefined, { cookie: owner }))).json();
     expect(hours.staffHours.some((x: { staffId: string }) => x.staffId === staff.id)).toBe(true);
+  });
+});
+
+describe("POS-M7a customer screen on a tablet over HTTP", () => {
+  it("lead pairs a tablet; its cookie only reads the screen and answers consent; consent rows source pos / customer_display", async () => {
+    const { pairingCode } = await (await devicesPOST(req("/api/admin/pos/devices", "POST", { storeCode: "PAP-01", name: "M7a till" }, { cookie: owner }))).json();
+    const dev = cookieOf(await enrolPOST(req("/api/pos/enrol", "POST", { code: pairingCode })), "ah_pos_dev")!;
+    const person = async (n: string, role: string, pin: string) => {
+      const { staff, setupCode } = await (await posStaffPOST(req("/api/admin/pos/staff", "POST", { name: n, assignments: [{ storeCode: "PAP-01", role }] }, { cookie: owner }))).json();
+      await pinPOST(req("/api/pos/pin", "POST", { staffId: staff.id, setupCode, pin }, { cookie: dev }));
+      return `${dev}; ${cookieOf(await sessionPOST(req("/api/pos/session", "POST", { staffId: staff.id, pin }, { cookie: dev })), "ah_pos")}`;
+    };
+    const cashier = await person("M7a cashier", "pos_cashier", "482910");
+    const lead = await person("M7a lead", "store_lead", "739156");
+
+    // Pairing: a lead only; same-origin.
+    expect((await displayPOST(req("/api/pos/display", "POST", { action: "pair" }, { cookie: cashier }))).status).toBe(403);
+    expect((await displayPOST(req("/api/pos/display", "POST", { action: "pair" }, { cookie: lead, headers: { origin: "https://evil.example" } }))).status).toBe(403);
+    const paired = await (await displayPOST(req("/api/pos/display", "POST", { action: "pair", name: "Counter tablet" }, { cookie: lead }))).json();
+    expect(paired.pairingCode).toMatch(/^\d{8}$/);
+    expect(JSON.stringify(await (await displayGET(req("/api/pos/display", "GET", undefined, { cookie: cashier }))).json())).not.toContain(paired.pairingCode);
+    expect((await screenEnrolPOST(req("/api/pos/screen/enrol", "POST", { code: "00000000" }))).status).toBe(422);
+    const screen = cookieOf(await screenEnrolPOST(req("/api/pos/screen/enrol", "POST", { code: paired.pairingCode })), "ah_pos_disp")!;
+    expect(screen).toBeTruthy();
+    expect((await screenEnrolPOST(req("/api/pos/screen/enrol", "POST", { code: paired.pairingCode }))).status).toBe(422);
+
+    // The tablet's cookie is not a register: no session routes, no selling, no lookups.
+    expect((await shiftGET(req("/api/pos/shift", "GET", undefined, { cookie: screen }))).status).toBe(401);
+    expect((await lookupGET(req("/api/pos/lookup?q=tee", "GET", undefined, { cookie: screen }))).status).toBe(401);
+    expect((await displayPOST(req("/api/pos/display", "POST", { action: "show", state: { kind: "idle" } }, { cookie: screen }))).status).toBe(401);
+    // And a register's cookies don't read a screen.
+    expect((await screenFeedGET(req("/api/pos/screen/feed", "GET", undefined, { cookie: cashier }))).status).toBe(401);
+
+    // The register shows the bag; the tablet sees it.
+    expect((await displayPOST(req("/api/pos/display", "POST", { action: "show", state: { kind: "bag", lines: [{ title: "Hood Tee", size: "M", qty: 1, net: 99_900, mrp: 129_900 }], total: 99_900, savings: 30_000, customer: "Asha" } }, { cookie: cashier }))).status).toBe(200);
+    expect((await displayPOST(req("/api/pos/display", "POST", { action: "show", state: { kind: "html", body: "<script>" } }, { cookie: cashier }))).status).toBe(422);
+    const feed = await (await screenFeedGET(req("/api/pos/screen/feed?since=-1", "GET", undefined, { cookie: screen }))).json();
+    expect(feed.state).toMatchObject({ kind: "bag", total: 99_900 });
+
+    // Consent: a customer attached by their own code, then asked on the tablet.
+    const sent = await (await customerPOST(req("/api/pos/customer", "POST", { phone: "9817788990" }, { cookie: cashier }))).json();
+    const v = await (await customerVerifyPOST(req("/api/pos/customer/verify", "POST", { challengeId: sent.challengeId, code: sent.demoCode, name: "Meera" }, { cookie: cashier }))).json();
+    expect((await displayConsentPOST(req("/api/pos/display/consent", "POST", { action: "ask", customer: "not-a-token" }, { cookie: cashier }))).status).toBe(422);
+    const ask = await (await displayConsentPOST(req("/api/pos/display/consent", "POST", { action: "ask", customer: v.token }, { cookie: cashier }))).json();
+    const f2 = await (await screenFeedGET(req("/api/pos/screen/feed", "GET", undefined, { cookie: screen }))).json();
+    expect(f2.consent).toMatchObject({ id: ask.askId, firstName: "Meera" });
+    expect(JSON.stringify(f2)).not.toContain("7788990");
+    // Only the tablet can answer (not the register's cookies); unknown fields refused.
+    expect((await screenAnswerPOST(req("/api/pos/screen/answer", "POST", { askId: ask.askId, choices: { marketing_sms: true } }, { cookie: cashier }))).status).toBe(401);
+    expect((await screenAnswerPOST(req("/api/pos/screen/answer", "POST", { askId: ask.askId, choices: { marketing_sms: true }, customerId: "x" }, { cookie: screen }))).status).toBe(422);
+    expect((await screenAnswerPOST(req("/api/pos/screen/answer", "POST", { askId: ask.askId, choices: { marketing_sms: true } }, { cookie: screen }))).status).toBe(200);
+    expect((await (await displayConsentGET(req(`/api/pos/display/consent?id=${ask.askId}`, "GET", undefined, { cookie: cashier }))).json())).toEqual({ status: "answered" });
+    const c = (await resolveCustomers().findByPhone("+919817788990"))!;
+    expect((await resolveLedger().listByUser(c.id)).map((r) => [r.purpose, r.status, r.source, r.method])).toEqual([
+      ["terms_privacy", "granted", "pos", "counter_otp"],
+      ["marketing_sms", "granted", "pos", "customer_display"],
+    ]);
+
+    // Unpair → the tablet's cookie stops and is cleared.
+    const list = await (await displayGET(req("/api/pos/display", "GET", undefined, { cookie: lead }))).json();
+    expect((await displayPOST(req("/api/pos/display", "POST", { action: "unpair", id: list.screens[0].id }, { cookie: cashier }))).status).toBe(403);
+    expect((await displayPOST(req("/api/pos/display", "POST", { action: "unpair", id: list.screens[0].id }, { cookie: lead }))).status).toBe(200);
+    const gone = await screenFeedGET(req("/api/pos/screen/feed", "GET", undefined, { cookie: screen }));
+    expect(gone.status).toBe(401);
+    expect(gone.headers.getSetCookie().some((x) => x.startsWith("ah_pos_disp=;"))).toBe(true);
   });
 });
