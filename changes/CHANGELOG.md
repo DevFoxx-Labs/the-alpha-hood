@@ -1,5 +1,53 @@
 # Change log
 
+## 2026-12-06 — POS-M7d: offline selling (POS-NFR-02)
+
+**Asked for:** "अब M7d शुरू करो". Owner decisions: at most 4 hours offline, at most ₹10,000 a bill, cash only, no returns
+or discounts offline. All three are admin settings.
+
+**What changed.**
+- **Offline pack.** While online, a cashier / lead register with an open shift gets a pack every 30 minutes
+  (`POST /api/pos/offline {action:"prepare"}`). It contains this store's shelf prices (one-piece counter price,
+  automatic offers, channel "pos") with tag codes, plus a block of 50 numbers from the register's own offline series
+  (`O<digit><2>/<fy>/<seq>`, ≤ 16 characters, can't clash with store / INV / CN series). The server keeps its copy.
+  One open pack per register (UNIQUE).
+- **Offline screen.** When the connection is lost, cashiers / leads see "Offline selling — cash only": scan →
+  total → cash → print "OFFLINE BILL · cash". Bills are queued in local storage. The last number used is saved
+  before queuing, so a number is never printed twice.
+  - No customers, coupons, discounts, staff purchases, card / UPI / wallet, returns, voids or other panels offline.
+  - No idle / Esc lock offline (sign-in needs the server).
+- **Sync.** Back online, the register sends the queue (`{action:"sync"}`). The server prices every bill again from
+  its own copy (`offlineBill`, shared with the register). It checks the number block, the time window, cash only and
+  the limit, then records the bill with the printed number in the pack's shift, in one transaction (drawer, stock,
+  bill). Idempotent per number.
+  - Stock short on the shelf record: the bill is still recorded, stock goes to 0, and the shortfall is saved on the
+    bill.
+  - Bad bills are refused and logged (`pos_offline_bill_rejected`).
+- **Close.** Renewal and shift close send everything and close the pack. Unused numbers go back to the series
+  (gap-free). Numbers printed but never sent are listed as missing (`pos_offline_bills_missing`) and never reused.
+  The server refuses to close a shift while the register holds an open pack.
+- **Admin:** `GET /api/admin/pos/offline` (`reports.read`, no price list); `POST /api/admin/pos/offline/[id]`
+  `{action:"close"}` (`pos.manage`, audited) for a lost register.
+- Settings `POS_OFFLINE_ENABLED` (off), `POS_OFFLINE_MAX_HOURS` (4), `POS_OFFLINE_BILL_LIMIT_INR` (10,000).
+- Migration `2026_12_17_032_pos_offline` (new tables / collections). Applied on local MySQL `alpha_hood_dev`.
+
+**Threat model (High: money, GST numbers, stock).**
+- *Register / cashier sends a lower price or a fake total* → the server never reads prices from the register; it
+  prices from its own copy.
+- *Invented bill numbers, or reusing a number* → must be in this register's block, matching the format; UNIQUE bill
+  number; idempotent key per number.
+- *Backdated bills / bills long after the window* → refused before the pack's issue time or > 5 min in the future;
+  late ones are flagged.
+- *Another register submits the pack* → device-bound; 404.
+- *Selling more than the shelf* → recorded with the shortfall, stock never below zero.
+- *Closing a shift with unsent cash* → refused while the pack is open.
+- *Lost device* → the admin closes the pack; unsent numbers are listed as missing.
+- **Accepted risk:** offline there's no lock and no second sign-in (needs the server) — limited by cash only, the
+  bill limit and the time limit.
+
+Tests: `lib/db/pos-offline-contract.ts` (memory + MySQL) and "POS-M7d" in `app/api/pos-api.test.ts`. Feature doc:
+`docs/features/pos-offline-selling.md`.
+
 ## 2026-12-06 — POS-M7c: click & collect (POS-SALE-10)
 
 **Asked for:** "अब M7c शुरू करो". The owner agreed to: prepaid only; 7 days to collect (admin setting).

@@ -570,4 +570,20 @@ export const MONGO_MIGRATIONS: MongoMigration[] = [
       }
     },
   },
+  {
+    name: "2026_12_17_032_pos_offline",
+    async up(db) {
+      await ensureCollection(db, "pos_offline_series");
+      await db.collection("pos_offline_series").createIndexes([{ key: { prefix: 1 }, name: "pos_offline_series_prefix_uq", unique: true }]);
+      await ensureCollection(db, "pos_offline_packs");
+      await db.collection("pos_offline_packs").createIndexes([
+        { key: { openDevice: 1 }, name: "pos_offline_packs_open_uq", unique: true, partialFilterExpression: { openDevice: { $type: "string" } } },
+        { key: { deviceId: 1, issuedAt: -1 }, name: "pos_offline_packs_device_idx" },
+        { key: { storeCode: 1, issuedAt: -1 }, name: "pos_offline_packs_store_idx" },
+      ]);
+    },
+    async down(db) {
+      for (const n of ["pos_offline_packs", "pos_offline_series"]) if (await db.listCollections({ name: n }, { nameOnly: true }).hasNext()) await db.collection(n).drop();
+    },
+  },
 ];

@@ -11,8 +11,9 @@ import { useT } from "./i18n";
  * POS-NFR-02: a clear "connection lost" state (the register is online-only: nothing is sold or stored offline).
  * Uses the browser's online / offline events and a light server ping every 30 s while visible.
  */
-export function ConnectionBanner() {
+export function ConnectionBanner({ onChange }: { onChange?: (offline: boolean) => void } = {}) {
   const [offline, setOffline] = useState(false);
+  useEffect(() => onChange?.(offline), [offline, onChange]);
   useEffect(() => {
     let stop = false;
     const check = async () => {

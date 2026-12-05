@@ -69,6 +69,10 @@ import { POST as screenEnrolPOST } from "./pos/screen/enrol/route";
 import { GET as screenFeedGET } from "./pos/screen/feed/route";
 import { POST as screenAnswerPOST } from "./pos/screen/answer/route";
 import { GET as collectGET, POST as collectPOST } from "./pos/collect/route";
+import { GET as offlineGET, POST as offlinePOST } from "./pos/offline/route";
+import { GET as adminOfflineGET } from "./admin/pos/offline/route";
+import { POST as adminOfflinePOST } from "./admin/pos/offline/[id]/route";
+import { offlineNumber } from "@/lib/pos/offline-types";
 import { POST as cartLinePOST } from "./cart/lines/route";
 import { POST as quotePOST } from "./checkout/quote/route";
 import { POST as placePOST } from "./checkout/place/route";
@@ -806,5 +810,52 @@ describe("POS-M7c click & collect over HTTP", () => {
     expect(ok.status).toBe(200);
     expect((await ok.json()).invoice).toMatch(/^INV\//);
     expect((await (await collectPOST(req("/api/pos/collect", "POST", { action: "find", number }, { cookie: cashier }))).json()).order.collected).toBe(true);
+  });
+});
+
+describe("POS-M7d offline selling over HTTP", () => {
+  it("cashier prepares a pack, sends an offline bill, closes; associates can't; the admin sees the pack", async () => {
+    vi.stubEnv("POS_OFFLINE_ENABLED", "true");
+    vi.stubEnv("LEGAL_ENTITY_NAME", "Test Apparel Pvt Ltd");
+    vi.stubEnv("LEGAL_REGISTERED_ADDRESS", "1 Test Road, Pune 411001");
+    bumpSettingsVersion();
+    const locs = resolveLocations();
+    if (!(await locs.getByCode("QZO-07"))) await createLocation(locs, { code: "QZO-07", draft: { ...emptyDraft("store"), name: "Offline API store", status: "active", gstin: "27ABCDE1234F1Z5", address: { line1: "Shop 9, Offline Road", line2: "", landmark: "", city: "Pune", state: "Maharashtra", pincode: "411045" } } });
+    const product = MOCK_PRODUCTS.find((x) => x.sizes.length > 0 && x.price <= x.mrp && x.price >= 50_000 && x.price < 3_000_00)!;
+    const size = product.sizes[0].label;
+    await resolveStockLedger().apply(`test-http-m7d-${Date.now()}`, [{ locationCode: "QZO-07", productId: product.id, size, delta: 3, reason: "receive" }], { actor: null, note: "test" });
+    const { pairingCode } = await (await devicesPOST(req("/api/admin/pos/devices", "POST", { storeCode: "QZO-07", name: "M7d till" }, { cookie: owner }))).json();
+    const dev = cookieOf(await enrolPOST(req("/api/pos/enrol", "POST", { code: pairingCode })), "ah_pos_dev")!;
+    const person = async (n: string, role: string) => {
+      const { staff, setupCode } = await (await posStaffPOST(req("/api/admin/pos/staff", "POST", { name: n, assignments: [{ storeCode: "QZO-07", role }] }, { cookie: owner }))).json();
+      await pinPOST(req("/api/pos/pin", "POST", { staffId: staff.id, setupCode, pin: "482910" }, { cookie: dev }));
+      return `${dev}; ${cookieOf(await sessionPOST(req("/api/pos/session", "POST", { staffId: staff.id, pin: "482910" }, { cookie: dev })), "ah_pos")}`;
+    };
+    const cashier = await person("M7d cashier", "pos_cashier");
+    const associate = await person("M7d associate", "pos_associate");
+    expect((await offlinePOST(req("/api/pos/offline", "POST", { action: "prepare" }, { cookie: associate }))).status).toBe(403);
+    expect((await offlinePOST(req("/api/pos/offline", "POST", { action: "prepare" }, { cookie: cashier, headers: { origin: "https://evil.example" } }))).status).toBe(403);
+    expect((await offlinePOST(req("/api/pos/offline", "POST", { action: "prepare" }, { cookie: cashier }))).status).toBe(409); // no shift
+    expect((await shiftPOST(req("/api/pos/shift", "POST", { float: { notes: { "50000": 1 } } }, { cookie: cashier }))).status).toBe(201);
+    expect((await offlinePOST(req("/api/pos/offline", "POST", { action: "prepare", prices: [] }, { cookie: cashier }))).status).toBe(422);
+    const prepared = await (await offlinePOST(req("/api/pos/offline", "POST", { action: "prepare" }, { cookie: cashier }))).json();
+    expect(prepared.pack, JSON.stringify(prepared)).toBeTruthy();
+    const { pack } = prepared;
+    expect(pack.items.some((i: { productId: string }) => i.productId === product.id)).toBe(true);
+    expect((await (await offlineGET(req("/api/pos/offline", "GET", undefined, { cookie: cashier }))).json()).pack.id).toBe(pack.id);
+    const item = pack.items.find((i: { productId: string; size: string }) => i.productId === product.id && i.size === size);
+    const payable = Math.round(item.unitNet / 100) * 100;
+    const bill = { seq: pack.from, number: offlineNumber(pack, pack.from), at: new Date(Date.parse(pack.issuedAt) + 1000).toISOString(), lines: [{ productId: product.id, size, qty: 1 }], tendered: payable };
+    // A price sent by the register is not a field the server reads (unknown fields in a bill line are ignored; totals come from its own copy).
+    const synced = await (await offlinePOST(req("/api/pos/offline", "POST", { action: "sync", packId: pack.id, bills: [bill], close: { lastUsed: pack.from } }, { cookie: cashier }))).json();
+    expect(synced.results[0]).toMatchObject({ number: bill.number, status: "recorded" });
+    expect(synced.closed).toEqual({ missing: [] });
+    expect((await (await offlineGET(req("/api/pos/offline", "GET", undefined, { cookie: cashier }))).json()).pack).toBeNull();
+    // Admin: reports.read sees the pack summary (no price list); closing needs pos.manage.
+    expect((await adminOfflineGET(req("/api/admin/pos/offline", "GET"))).status).toBe(401);
+    const list = await (await adminOfflineGET(req("/api/admin/pos/offline?store=QZO-07", "GET", undefined, { cookie: owner }))).json();
+    expect(list.packs[0]).toMatchObject({ id: pack.id, status: "closed", synced: 1, missing: [] });
+    expect(JSON.stringify(list)).not.toContain("unitNet");
+    expect((await adminOfflinePOST(req(`/api/admin/pos/offline/${pack.id}`, "POST", { action: "close" }), { params: Promise.resolve({ id: pack.id }) } as never)).status).toBe(401);
   });
 });

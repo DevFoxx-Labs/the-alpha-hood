@@ -18,7 +18,27 @@ export interface CompleteSaleInput {
   fy: string;
   /** Cash that stays in the drawer (cash tendered − change) and the bill amount. */
   shift: { id: string; cashIn: number; amount: number };
+  /**
+   * POS-M7d: a bill made offline. Its number was printed already (the register's offline block), so no counter is
+   * taken; the sale happened, so stock goes down only as far as the shelf record allows and the rest is recorded in
+   * `sale.offline.short` (never refused).
+   */
+  offline?: { number: string };
 }
+
+/** POS-M7d: how much of each move the shelf can give; the rest is short. Pure. */
+export function clampMoves(moves: StockMove[], onHand: (m: StockMove) => number): { moves: StockMove[]; short: { productId: string; size: string; qty: number }[] } {
+  const out: StockMove[] = [];
+  const short: { productId: string; size: string; qty: number }[] = [];
+  for (const m of moves) {
+    const take = Math.min(-m.delta, Math.max(0, onHand(m)));
+    if (take > 0) out.push({ ...m, delta: -take });
+    if (take < -m.delta) short.push({ productId: m.productId, size: m.size, qty: -m.delta - take });
+  }
+  return { moves: out, short };
+}
+
+export const withShort = (sale: PosSale, short: { productId: string; size: string; qty: number }[]): PosSale => (sale.offline ? { ...sale, offline: { ...sale.offline, short } } : sale);
 
 /** POS-BILL-07 void: one transaction — bill still "completed" + its shift still open → stock back, drawer down. */
 export interface VoidSaleInput {
@@ -83,17 +103,30 @@ export function createMemorySaleStore(ledger: StockLedger, shifts: ShiftStore): 
         if (prior) return { sale: copy(prior)!, replay: true };
         const shift = await shifts.get(input.shift.id);
         if (!shift || shift.status !== "open") throw new SaleShiftClosedError();
-        await ledger.apply(saleBatchRef(input.sale.id), saleMoves(input.sale), { actor: input.sale.cashierId, note: saleMoveNote(input.sale) }, new Date(input.sale.createdAt));
-        const counter = seriesCounter(input.prefix, input.fy);
-        const seq = (counters.get(counter) ?? 0) + 1;
-        const number = formatDocumentNumber(input.prefix, input.fy, seq);
-        counters.set(counter, seq);
+        if (input.offline && [...rows.values()].some((s) => s.number === input.offline!.number)) throw new Error("duplicate bill number");
+        let short: { productId: string; size: string; qty: number }[] = [];
+        if (input.offline) {
+          const levels = await ledger.levels({ locationCodes: [input.sale.storeCode], productIds: input.sale.lines.map((l) => l.productId) });
+          const c = clampMoves(saleMoves(input.sale), (m) => levels.find((l) => l.productId === m.productId && l.size === m.size)?.onHand ?? 0);
+          short = c.short;
+          if (c.moves.length) await ledger.apply(saleBatchRef(input.sale.id), c.moves, { actor: input.sale.cashierId, note: saleMoveNote(input.sale) }, new Date(input.sale.createdAt));
+        } else {
+          await ledger.apply(saleBatchRef(input.sale.id), saleMoves(input.sale), { actor: input.sale.cashierId, note: saleMoveNote(input.sale) }, new Date(input.sale.createdAt));
+        }
+        let number: string;
+        if (input.offline) number = input.offline.number;
+        else {
+          const counter = seriesCounter(input.prefix, input.fy);
+          const seq = (counters.get(counter) ?? 0) + 1;
+          number = formatDocumentNumber(input.prefix, input.fy, seq);
+          counters.set(counter, seq);
+        }
         for (let i = 0; i < 10; i++) {
           const cur = await shifts.get(input.shift.id);
           if (!cur) break;
           if (await shifts.update(cur.id, cur, { ...cur, cashSales: cur.cashSales + input.shift.cashIn, sales: cur.sales + input.shift.amount, version: cur.version + 1 })) break;
         }
-        const sale: PosSale = { ...input.sale, number };
+        const sale: PosSale = withShort({ ...input.sale, number }, short);
         rows.set(sale.id, structuredClone(sale));
         return { sale, replay: false };
       }),

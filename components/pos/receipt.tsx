@@ -25,6 +25,7 @@ export function Receipt({ sale, duplicate = false }: { sale: PosSale; duplicate?
         <p className="font-bold">GSTIN {sale.seller.gstin}</p>
         <p className="mt-1 border-y border-dashed border-black py-0.5 font-bold">TAX INVOICE</p>
         {duplicate ? <p className="mt-1 border border-black py-0.5 font-bold">DUPLICATE COPY</p> : null}
+        {sale.offline ? <p className="mt-1 border border-dashed border-black py-0.5 font-bold">OFFLINE BILL · cash</p> : null}
         {sale.status === "voided" ? (
           <p className="mt-1 border-2 border-black py-0.5 text-[13px] font-bold">
             VOID — CANCELLED BILL{sale.void ? ` (${sale.void.reason})` : ""}

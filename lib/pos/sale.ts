@@ -55,7 +55,7 @@ const wrap = async <T>(fn: () => Promise<T>): Promise<T> => {
  * POS-BILL-01: a GST bill needs the seller's real legal name and address and the store's GSTIN. Until the owner
  * fills them in, the register refuses to bill (never a bill with placeholder legal data).
  */
-async function sellerFor(deps: SaleDeps, storeCode: string): Promise<{ location: Location; seller: SaleSeller; prefix: string }> {
+export async function sellerFor(deps: Pick<SaleDeps, "locations" | "legal">, storeCode: string): Promise<{ location: Location; seller: SaleSeller; prefix: string }> {
   const location = await deps.locations.getByCode(storeCode);
   if (!location || location.type !== "store" || location.status !== "active" || !location.capabilities.sellsInStore) throw new PosAuthError("not_ready", "This store isn't open for counter sales.", 409);
   const legal = deps.legal ?? LEGAL_CONFIG;

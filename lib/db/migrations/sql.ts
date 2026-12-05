@@ -1285,6 +1285,43 @@ export function sqlMigrations(d: Driver): Record<string, Migration> {
         if (await hasColumn(db, d, "orders", "pickup_store")) await db.schema.alterTable("orders").dropColumn("pickup_store").execute();
       },
     },
+
+    "2026_12_17_032_pos_offline": {
+      async up(db: AnyDb) {
+        // POS-M7d (POS-NFR-02): offline packs + each register's offline bill series. New tables only.
+        await db.schema
+          .createTable("pos_offline_series")
+          .ifNotExists()
+          .addColumn("device_id", "varchar(40)", (col) => col.primaryKey())
+          .addColumn("prefix", "varchar(4)", (col) => col.notNull())
+          .addColumn("version", "integer", (col) => col.notNull())
+          .addColumn("doc", "text", (col) => col.notNull())
+          .modifyEnd(mysqlTable(d))
+          .execute();
+        await createIndex(db, d, "pos_offline_series_prefix_uq", "pos_offline_series", ["prefix"], true);
+        await db.schema
+          .createTable("pos_offline_packs")
+          .ifNotExists()
+          .addColumn("id", "varchar(40)", (col) => col.primaryKey())
+          .addColumn("device_id", "varchar(40)", (col) => col.notNull())
+          .addColumn("open_device", "varchar(40)")
+          .addColumn("store_code", "varchar(8)", (col) => col.notNull())
+          .addColumn("status", "varchar(8)", (col) => col.notNull())
+          .addColumn("issued_at", c.ts, (col) => col.notNull())
+          .addColumn("version", "integer", (col) => col.notNull())
+          // A pack holds the store's price list (can exceed 64 KB): JSON (MySQL up to 1 GB; jsonb on PostgreSQL).
+          .addColumn("doc", c.json, (col) => col.notNull())
+          .modifyEnd(mysqlTable(d))
+          .execute();
+        await createIndex(db, d, "pos_offline_packs_open_uq", "pos_offline_packs", ["open_device"], true);
+        await createIndex(db, d, "pos_offline_packs_device_idx", "pos_offline_packs", ["device_id", "issued_at"]);
+        await createIndex(db, d, "pos_offline_packs_store_idx", "pos_offline_packs", ["store_code", "issued_at"]);
+      },
+      async down(db: AnyDb) {
+        await db.schema.dropTable("pos_offline_packs").ifExists().execute();
+        await db.schema.dropTable("pos_offline_series").ifExists().execute();
+      },
+    },
   };
 }
 

@@ -7,6 +7,7 @@ import { formatINR } from "@/lib/format";
 import type { PosRole } from "@/lib/pos/permissions";
 import { type CashMovementType, DENOMINATIONS, MOVEMENT_LABEL, type ShiftView } from "@/lib/pos/shift-types";
 import { api } from "./api";
+import { closeForShift, prepareSoon } from "./offline-engine";
 import { useT } from "./i18n";
 
 /**
@@ -116,6 +117,7 @@ export function ShiftPanel({ role, leads, onSessionEnd }: { role: PosRole; leads
     setShift(r.data.shift);
     setDraft(emptyDraft());
     setError(null);
+    prepareSoon();
   }
 
   async function saveMove() {
@@ -139,6 +141,12 @@ export function ShiftPanel({ role, leads, onSessionEnd }: { role: PosRole; leads
 
   async function close() {
     setBusy(true);
+    // POS-M7d: offline bills are sent and the offline pack closed before the drawer is counted.
+    const sent = await closeForShift();
+    if (!sent.ok) {
+      setBusy(false);
+      return setError(`Send the offline bills first: ${sent.message ?? "no connection"}`);
+    }
     const body = { counted: toCount(draft), ...(needsApproval ? { note, approver: { staffId: lead, pin: leadPin } } : {}) };
     const r = await api<{ z: Z }>("/api/pos/shift/close", "POST", body);
     setBusy(false);

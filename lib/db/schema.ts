@@ -596,7 +596,28 @@ export interface PosDisplaysTable {
   doc: string;
 }
 
+/** POS-M7d: each register's offline series (prefix UNIQUE; doc = next number per financial year). */
+export interface PosOfflineSeriesTable {
+  device_id: string;
+  prefix: string;
+  version: number;
+  doc: string;
+}
+/** POS-M7d: offline packs (open_device UNIQUE while open; doc = prices, number block, synced numbers). */
+export interface PosOfflinePacksTable {
+  id: string;
+  device_id: string;
+  open_device: string | null;
+  store_code: string;
+  status: string;
+  issued_at: Date;
+  version: number;
+  doc: unknown;
+}
+
 export interface Database {
+  pos_offline_series: PosOfflineSeriesTable;
+  pos_offline_packs: PosOfflinePacksTable;
   pos_displays: PosDisplaysTable;
   pos_attendance: PosAttendanceTable;
   pos_returns: PosReturnsTable;

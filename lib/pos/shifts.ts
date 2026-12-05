@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { OfflineStore } from "./offline-store";
 import type { Env } from "@/lib/mock-guard";
 import { approve, type PosAuthDeps, PosAuthError, type PosContext } from "./auth";
 import { type CashMovement, type CashMovementType, CashCountError, countTotal, expectedCash, istDate, parseCount, type Shift, shiftIsStale, xReport } from "./shift-types";
@@ -10,6 +11,8 @@ import { ShiftConflictError, type ShiftStore } from "./shift-store";
  */
 export interface ShiftDeps extends PosAuthDeps {
   shifts: ShiftStore;
+  /** POS-M7d: a shift can't close while the register holds an open offline pack (absent = not checked). */
+  offline?: Pick<OfflineStore, "openFor">;
 }
 
 const ID = () => `shf_${randomBytes(10).toString("hex")}`;
@@ -121,6 +124,7 @@ export async function shiftX(deps: ShiftDeps, ctx: PosContext, now = new Date())
 export async function closeShift(deps: ShiftDeps, ctx: PosContext, input: { counted: unknown; note?: unknown; approver?: unknown }, now = new Date(), env: Env = process.env): Promise<{ shift: Shift; z: ReturnType<typeof xReport> & { counted: number; variance: number } }> {
   const counted = count(input.counted);
   const s = await openShiftOr409(deps, ctx, now, true);
+  if (deps.offline && (await deps.offline.openFor(ctx.device.id))) throw new PosAuthError("conflict", "Send the offline bills and close the offline pack first (it happens automatically when the register is online).", 409);
   const countedTotal = countTotal(counted);
   const expected = expectedCash(s);
   const variance = countedTotal - expected;

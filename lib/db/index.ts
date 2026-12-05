@@ -56,6 +56,8 @@ import { createMongoAttendanceStore, createMongoDepositStore, createMongoPayment
 import type { AttendanceStore } from "@/lib/pos/records-store";
 import { createMongoDisplayStore, createSqlDisplayStore } from "./stores/pos-displays";
 import type { DisplayStore } from "@/lib/pos/display-store";
+import { createMongoOfflineStore, createSqlOfflineStore } from "./stores/pos-offline";
+import type { OfflineStore } from "@/lib/pos/offline-store";
 import type { PosReturnStore } from "@/lib/pos/return-store";
 import { createMongoPosReturnStore, createSqlPosReturnStore } from "./stores/pos-returns";
 import { createMongoAudit, createMongoRateCounters, createMongoStaffStore, createSqlAudit, createSqlRateCounters, createSqlStaffStore } from "./stores/admin";
@@ -174,6 +176,8 @@ export interface DbStores {
   attendance: AttendanceStore;
   /** POS-M7a: tablets as customer screens. */
   displays: DisplayStore;
+  /** POS-M7d: offline packs + offline bill series. */
+  offline: OfflineStore;
   maintenance: Maintenance;
   /** COMMERCE_PROVIDER=own: catalogue, bag and stock all on this database (built once, cached). */
   own(): OwnCommerce;
@@ -263,6 +267,7 @@ export function createDbStores(cfg: DbConfig): DbStores {
       posReturns: createMongoPosReturnStore(conn),
       attendance: createMongoAttendanceStore(conn),
       displays: createMongoDisplayStore(conn),
+      offline: createMongoOfflineStore(conn),
       maintenance: createMongoMaintenance(conn),
       ...catalogParts(createMongoCatalogStore(conn, p), createMongoReviewStore(conn), (catalog) => ({ repo: createMongoCartRepo(conn), inventory: createMongoInventory(conn, p, catalog) })),
     };
@@ -312,6 +317,7 @@ export function createDbStores(cfg: DbConfig): DbStores {
     posReturns: createSqlPosReturnStore(db),
     attendance: createSqlAttendanceStore(db),
     displays: createSqlDisplayStore(db),
+    offline: createSqlOfflineStore(db),
     maintenance: createSqlMaintenance(db),
     ...catalogParts(createSqlCatalogStore(db, p), createSqlReviewStore(db), (catalog) => ({ repo: createSqlCartRepo(db), inventory: createSqlInventory(db, p, catalog) })),
   };

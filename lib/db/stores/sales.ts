@@ -1,5 +1,5 @@
 import { formatDocumentNumber, seriesCounter } from "@/lib/orders/document-series";
-import { type CompleteSaleInput, SaleNotVoidableError, SaleShiftClosedError, type SaleStore, saleBatchRef, saleMoveNote, saleMoves, voidBatchRef, voidMoves } from "@/lib/pos/sale-store";
+import { type CompleteSaleInput, withShort, SaleNotVoidableError, SaleShiftClosedError, type SaleStore, saleBatchRef, saleMoveNote, saleMoves, voidBatchRef, voidMoves } from "@/lib/pos/sale-store";
 import type { PosSale } from "@/lib/pos/sale-types";
 import type { Shift } from "@/lib/pos/shift-types";
 import { checkMoves, levelKey, moveRef, StockError } from "@/lib/stock/ledger";
@@ -57,9 +57,15 @@ export function createSqlSaleStore(db: SqlDb): SaleStore {
           if (again) throw new Replay(view(again));
           const sr = await trx.selectFrom("pos_shifts").select(["doc", "status", "version"]).where("id", "=", input.shift.id).forUpdate().executeTakeFirst();
           if (!sr || sr.status !== "open") throw new SaleShiftClosedError();
-          for (const [i, m] of moves.entries()) {
-            const cur = await trx.selectFrom("stock_levels").select("on_hand").where("location_code", "=", m.locationCode).where("product_id", "=", m.productId).where("size", "=", m.size).forUpdate().executeTakeFirst();
+          const short: { productId: string; size: string; qty: number }[] = [];
+          for (const [i, m0] of moves.entries()) {
+            const cur = await trx.selectFrom("stock_levels").select("on_hand").where("location_code", "=", m0.locationCode).where("product_id", "=", m0.productId).where("size", "=", m0.size).forUpdate().executeTakeFirst();
             const onHand = Number(cur?.on_hand ?? 0);
+            // POS-M7d: an offline bill already happened — take what the shelf record has, record the rest as short.
+            const take = input.offline ? Math.min(-m0.delta, Math.max(0, onHand)) : -m0.delta;
+            if (take < -m0.delta) short.push({ productId: m0.productId, size: m0.size, qty: -m0.delta - take });
+            if (take === 0) continue;
+            const m = { ...m0, delta: -take };
             if (onHand + m.delta < 0) throw new StockError("below_zero", `Only ${onHand} of ${m.productId} size ${m.size} in this store`);
             await trx.updateTable("stock_levels").set({ on_hand: onHand + m.delta }).where("location_code", "=", m.locationCode).where("product_id", "=", m.productId).where("size", "=", m.size).execute();
             await trx
@@ -67,15 +73,19 @@ export function createSqlSaleStore(db: SqlDb): SaleStore {
               .values({ ref: moveRef(saleBatchRef(input.sale.id), i), location_code: m.locationCode, product_id: m.productId, size: m.size, delta: m.delta, on_hand_after: onHand + m.delta, reason: "sale", actor: input.sale.cashierId, note: saleMoveNote(input.sale), created_at: now })
               .execute();
           }
-          const c = await trx.selectFrom("counters").select("value").where("name", "=", counter).forUpdate().executeTakeFirst();
-          const seq = Number(c?.value ?? 0) + 1;
-          const number = formatDocumentNumber(input.prefix, input.fy, seq);
-          await trx.updateTable("counters").set({ value: seq }).where("name", "=", counter).execute();
+          let number: string;
+          if (input.offline) number = input.offline.number;
+          else {
+            const c = await trx.selectFrom("counters").select("value").where("name", "=", counter).forUpdate().executeTakeFirst();
+            const seq = Number(c?.value ?? 0) + 1;
+            number = formatDocumentNumber(input.prefix, input.fy, seq);
+            await trx.updateTable("counters").set({ value: seq }).where("name", "=", counter).execute();
+          }
           const shift = fromJson<Shift>(sr.doc, null as unknown as Shift);
           const version = Number(sr.version) + 1;
           const nextShift: Shift = { ...shift, cashSales: shift.cashSales + input.shift.cashIn, sales: shift.sales + input.shift.amount, version };
           await trx.updateTable("pos_shifts").set({ doc: JSON.stringify(nextShift), version }).where("id", "=", input.shift.id).where("version", "=", Number(sr.version)).execute();
-          const sale: PosSale = { ...input.sale, number };
+          const sale: PosSale = withShort({ ...input.sale, number }, short);
           await trx
             .insertInto("pos_sales")
             .values({ id: sale.id, number, store_code: sale.storeCode, device_id: sale.deviceId, shift_id: sale.shiftId, idem_key: sale.key, business_date: sale.businessDate, created_at: now, total: sale.totals.payable, customer_id: sale.customer?.id ?? null, doc: JSON.stringify(sale) })
@@ -192,16 +202,26 @@ export function createMongoSaleStore(conn: Promise<MongoConn>): SaleStore {
           if (!shift) throw new SaleShiftClosedError();
           const levels = c.db.collection<LevelDoc>("stock_levels");
           const movements = c.db.collection<MoveDoc>("stock_movements");
-          for (const [i, m] of moves.entries()) {
-            const id = levelKey(m.locationCode, m.productId, m.size);
-            const d = await levels.findOneAndUpdate({ _id: id }, { $setOnInsert: { location_code: m.locationCode, product_id: m.productId, size: m.size, on_hand: 0 }, $inc: { v: 1 } }, { upsert: true, session, returnDocument: "after" });
+          const short: { productId: string; size: string; qty: number }[] = [];
+          for (const [i, m0] of moves.entries()) {
+            const id = levelKey(m0.locationCode, m0.productId, m0.size);
+            const d = await levels.findOneAndUpdate({ _id: id }, { $setOnInsert: { location_code: m0.locationCode, product_id: m0.productId, size: m0.size, on_hand: 0 }, $inc: { v: 1 } }, { upsert: true, session, returnDocument: "after" });
             const onHand = d?.on_hand ?? 0;
+            const take = input.offline ? Math.min(-m0.delta, Math.max(0, onHand)) : -m0.delta;
+            if (take < -m0.delta) short.push({ productId: m0.productId, size: m0.size, qty: -m0.delta - take });
+            if (take === 0) continue;
+            const m = { ...m0, delta: -take };
             if (onHand + m.delta < 0) throw new StockError("below_zero", `Only ${onHand} of ${m.productId} size ${m.size} in this store`);
             await levels.updateOne({ _id: id }, { $set: { on_hand: onHand + m.delta } }, { session });
             await movements.insertOne({ _id: moveRef(saleBatchRef(input.sale.id), i), location_code: m.locationCode, product_id: m.productId, size: m.size, delta: m.delta, on_hand_after: onHand + m.delta, reason: "sale", actor: input.sale.cashierId, note: saleMoveNote(input.sale), created_at: now }, { session });
           }
-          const ctr = await c.db.collection<{ _id: string; value: number }>("counters").findOneAndUpdate({ _id: counter }, { $inc: { value: 1 } }, { upsert: true, session, returnDocument: "after" });
-          const sale: PosSale = { ...input.sale, number: formatDocumentNumber(input.prefix, input.fy, ctr!.value) };
+          let number: string;
+          if (input.offline) number = input.offline.number;
+          else {
+            const ctr = await c.db.collection<{ _id: string; value: number }>("counters").findOneAndUpdate({ _id: counter }, { $inc: { value: 1 } }, { upsert: true, session, returnDocument: "after" });
+            number = formatDocumentNumber(input.prefix, input.fy, ctr!.value);
+          }
+          const sale: PosSale = withShort({ ...input.sale, number }, short);
           await c.db.collection<Doc>("pos_sales").insertOne({ ...sale, _id: sale.id }, { session });
           return sale;
         });

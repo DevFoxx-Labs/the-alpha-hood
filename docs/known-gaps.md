@@ -283,7 +283,13 @@
     - the online bag accepts only sizes in stock online, so a store-only size can't be ordered for pickup;
     - no last-day reminder and no admin list / report of collect orders;
     - GST place of supply for pickup orders needs the CA;
-  - offline selling (M7d) — next;
+  - offline selling (M7d) built. Open:
+    - no lock / second sign-in while offline;
+    - the queue lives in local storage (cleared browser data = unsent bills lost, numbers reported missing only if
+      the register reported them);
+    - prices up to 30 min old; scan only, no name search offline;
+    - no admin screen for offline packs (API only);
+    - CA to confirm the per-register offline series;
   - Hindi: the main register labels only (M6b). Dialog texts, server messages and the admin are still English;
   - F8 park key (park isn't built);
   - the pilot week and the **pentest of POS money flows**.

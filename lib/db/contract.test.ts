@@ -389,3 +389,6 @@ import "./pos-display-contract";
 
 // ── POS-M7c: click & collect ─────────────────────────────────────────────────────────────────────────
 import "./collect-contract";
+
+// ── POS-M7d: offline selling ─────────────────────────────────────────────────────────────────────────
+import "./pos-offline-contract";

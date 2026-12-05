@@ -38,6 +38,7 @@ import { createMemoryShiftStore } from "@/lib/pos/shift-store";
 import { createMemorySaleStore } from "@/lib/pos/sale-store";
 import { createMemoryAttendanceStore, createMemoryDepositStore, createMemoryPaymentStore } from "@/lib/pos/records-store";
 import { createMemoryDisplayStore } from "@/lib/pos/display-store";
+import { createMemoryOfflineStore } from "@/lib/pos/offline-store";
 import { createMemoryReturnStore as createMemoryPosReturnStore } from "@/lib/pos/return-store";
 import { noMaintenance } from "./stores/maintenance";
 import { createMemoryCreditLedger } from "@/lib/wallet/store-credit";
@@ -127,6 +128,7 @@ export function testTargets(): Target[] {
           posReturns: createMemoryPosReturnStore(sales, stock, shifts),
           attendance: createMemoryAttendanceStore(),
           displays: createMemoryDisplayStore(),
+          offline: createMemoryOfflineStore(),
           maintenance: noMaintenance,
         };
       },
@@ -187,6 +189,7 @@ export function testTargets(): Target[] {
           posReturns: s.posReturns,
           attendance: s.attendance,
           displays: s.displays,
+          offline: s.offline,
           maintenance: s.maintenance,
         };
       },

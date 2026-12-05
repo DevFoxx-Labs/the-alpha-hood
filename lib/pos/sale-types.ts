@@ -140,6 +140,11 @@ export interface PosSale {
   staffPurchase?: { buyerId: string; buyerName: string; percent: number; approverId: string; approverName: string } | null;
   /** POS-SALE-04: the coupon applied (server-checked). */
   coupon?: { code: string; discount: number } | null;
+  /**
+   * POS-M7d: made while the register was offline (cash only, priced from the offline pack). `short` = units that
+   * weren't on the shelf record when the bill came in (the stock went down only as far as it could — count it).
+   */
+  offline?: { packId: string; madeAt: string; syncedAt: string; short: { productId: string; size: string; qty: number }[] } | null;
   /** POS-SALE-05: manual discounts / overrides, who gave them and who approved. */
   manual?: { total: number; shareBp: number; items: AppliedAdjustment[]; byId: string; approverId: string | null; approverName: string | null } | null;
 }

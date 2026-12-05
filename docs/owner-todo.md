@@ -19,6 +19,15 @@ Items only the owner can do. Never ticked off without the owner's confirmation.
 - [ ] Until then: keep the placeholder looks only on a preview, or switch the section off in both layouts.
 - [ ] Decide the lookbook font: Lexend Zetta (from the brief) or our Anton.
 
+## 2026-12-06 (after POS-M7d: offline selling)
+- [ ] To start: Admin → Settings → Warehouse checks → "Offline selling at the counter" on. Hours (4) and bill limit
+      (₹10,000) are set there.
+- [ ] Cashier SOP: when the red "Connection lost" bar shows, sell for cash only, give the printed OFFLINE BILL, and
+      never clear the browser's data on a register. Close the shift only after the internet is back.
+- [ ] CA: confirm a separate GST series per register for offline bills (e.g. `O7K2/2627/000001`) and how to show
+      missing numbers in GSTR-1 (document summary).
+- [ ] Store lead: when a bill says "short", count that size.
+
 ## 2026-12-06 (after POS-M7c: click & collect)
 - [ ] To start: Admin → Settings → Warehouse checks → "Click & collect" on. Then, per store, Stores & locations →
       tick "Click & collect" and check its safety stock. Days to collect: 7 (change there if needed).

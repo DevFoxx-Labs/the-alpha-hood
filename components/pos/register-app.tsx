@@ -14,6 +14,8 @@ import { LangToggle, PosLangProvider, useT } from "./i18n";
 import { ReturnPanel } from "./return-panel";
 import { StockPanel } from "./stock-panel";
 import { SellPanel } from "./sell-panel";
+import { OfflineSell } from "./offline-sell";
+import { maintain } from "./offline-engine";
 import { ShiftPanel } from "./shift-panel";
 
 /**
@@ -40,6 +42,9 @@ function Register() {
   const [who, setWho] = useState<Card | null>(null);
   const [me, setMe] = useState<{ id: string; name: string; role: PosRole } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // POS-M7d: the connection state; offline, cashiers / leads sell from the offline price list.
+  const [offline, setOffline] = useState(false);
+  const canTender = !!me && me.role !== "pos_associate";
 
   const load = useCallback(async () => {
     const s = await api<{ staff: { id: string; name: string; role: PosRole }; register: Register }>("/api/pos/session");
@@ -72,20 +77,33 @@ function Register() {
     await load();
   }, [load]);
 
-  // POS-NFR-05: Esc locks the register (unless a dialog is open — Esc closes that first).
+  // POS-M7d: while online, keep the offline pack fresh and send offline bills (every minute).
   useEffect(() => {
-    if (phase !== "in") return;
+    if (phase !== "in" || !canTender || offline || !me) return;
+    const run = () => void maintain(me.id).catch(() => undefined);
+    const first = setTimeout(run, 2000);
+    const id = setInterval(run, 60_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
+  }, [phase, canTender, offline, me]);
+
+  // POS-NFR-05: Esc locks the register (unless a dialog is open — Esc closes that first). Not while offline:
+  // signing in again needs the server, so the person stays on until the connection is back.
+  useEffect(() => {
+    if (phase !== "in" || offline) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       void lock();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [phase, lock]);
+  }, [phase, lock, offline]);
 
-  // POS-AUTH-03: lock after 2 minutes without input.
+  // POS-AUTH-03: lock after 2 minutes without input (not while offline — see above; known gap).
   useEffect(() => {
-    if (phase !== "in") return;
+    if (phase !== "in" || offline) return;
     let timer = setTimeout(() => void lock(), POS_SCREEN_LOCK_MS);
     const bump = () => {
       clearTimeout(timer);
@@ -97,7 +115,7 @@ function Register() {
       clearTimeout(timer);
       events.forEach((e) => window.removeEventListener(e, bump, true));
     };
-  }, [phase, lock]);
+  }, [phase, lock, offline]);
 
   return (
     <div className="flex min-h-dvh flex-col bg-background">
@@ -118,13 +136,13 @@ function Register() {
             <LangToggle />
             <DisplayButton isLead={me.role === "store_lead"} onSessionEnd={() => void lock()} />
             <ClockButton onSessionEnd={() => void lock()} />
-            <AButton variant="outline" size="sm" onClick={() => void lock()} aria-label="Lock the register">
+            <AButton variant="outline" size="sm" disabled={offline} onClick={() => void lock()} aria-label="Lock the register">
               <AIcon icon={LockIcon} /> {t("Lock")}
             </AButton>
           </div>
         ) : null}
       </header>
-      <ConnectionBanner />
+      <ConnectionBanner onChange={setOffline} />
       <main className="flex flex-1 items-start justify-center p-4 sm:p-8">
         {phase === "loading" ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
         {phase === "off" ? <p className="max-w-sm text-center text-sm">The point of sale is switched off. Ask the owner (Settings).</p> : null}
@@ -141,7 +159,14 @@ function Register() {
         ) : null}
         {phase === "pin" && who ? <PinEntry who={who} message={message} onBack={() => setPhase("pick")} onDone={() => void load()} onError={setMessage} /> : null}
         {phase === "setup" && who ? <SetupPin who={who} onBack={() => setPhase("pick")} onDone={() => (setMessage("PIN saved — sign in with it."), setPhase("pin"))} /> : null}
-        {phase === "in" && me ? (
+        {phase === "in" && me && offline ? (
+          canTender ? (
+            <OfflineSell key={me.id} staffId={me.id} />
+          ) : (
+            <p className="max-w-sm text-center text-sm">No connection. A cashier or store lead can sell offline (cash only).</p>
+          )
+        ) : null}
+        {phase === "in" && me && !offline ? (
           <div className="flex w-full max-w-5xl flex-col items-center gap-6 lg:flex-row lg:items-start lg:justify-center">
             {me.role !== "pos_associate" ? (
               <div className="w-full max-w-lg print:hidden">

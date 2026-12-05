@@ -33,6 +33,8 @@ import { dbStores } from "@/lib/db";
 import { returnDeps as onlineReturnDeps } from "@/lib/account/service";
 import { resolvePosReturns } from "./return-store";
 import type { DisplayDeps } from "./display";
+import type { OfflineDeps } from "./offline";
+import { resolveOffline } from "./offline-store";
 import type { CollectDeps } from "./collect";
 import { defaultDeps as checkoutDeps } from "@/lib/checkout/service";
 import { resolveDisplays } from "./display-store";
@@ -49,7 +51,7 @@ const secure = () => process.env.NODE_ENV === "production";
 
 export const posDeps = (): PosAuthDeps => ({ store: resolvePosStore(), locations: resolveLocations() });
 /** POS-M1b: auth deps + the shift store. */
-export const shiftDeps = (): ShiftDeps => ({ ...posDeps(), shifts: resolveShifts() });
+export const shiftDeps = (): ShiftDeps => ({ ...posDeps(), shifts: resolveShifts(), offline: resolveOffline() });
 /** POS-M1c: shift deps + sales, the catalogue and store stock. */
 export const walletDeps = () => ({ loyalty: resolveLoyalty(), credit: resolveCredit(), giftCards: resolveGiftCards(), orders: resolveOrders(), returns: resolvePosReturns() });
 export const saleDeps = (): SaleDeps => ({ ...shiftDeps(), sales: resolveSales(), commerce, stock: resolveStockLedger(), customers: resolveCustomers(), wallet: walletDeps() });
@@ -79,6 +81,8 @@ export const inventoryDeps = (): InventoryDeps & { pos: PosAuthDeps } => {
 export const reportDeps = (): ReportDeps => ({ sales: resolveSales(), returns: resolvePosReturns(), shifts: resolveShifts(), deposits: resolveDeposits(), commerce, webOrders: () => resolveOrders().listRecent(10_000) });
 /** POS-M7a: tablets as customer screens + what consent on them needs. */
 export const displayDeps = (): DisplayDeps => ({ displays: resolveDisplays(), pos: posDeps(), customers: resolveCustomers(), ledger: resolveLedger(), loyalty: resolveLoyalty() });
+/** POS-M7d: offline packs + the sale deps that record their bills. */
+export const offlineDeps = (): OfflineDeps => ({ ...saleDeps(), offline: resolveOffline() });
 /** POS-M7c: click & collect at the counter (the online order services). */
 export const collectDeps = (): CollectDeps => ({ checkout: checkoutDeps() });
 /** The tablet's own credential (customer screen only — it can't sign in, sell or look anything up). */
