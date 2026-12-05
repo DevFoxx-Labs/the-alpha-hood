@@ -11,6 +11,24 @@ const securityHeaders = [
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
 ];
 
+/**
+ * POS-NFR-03: a Content-Security-Policy on the register (`/pos`). No third-party anything: scripts, styles, images,
+ * fetches and frames only from our own origin; no plugins; no framing; forms only to us. Next.js needs inline
+ * scripts for hydration ('unsafe-inline' until the site-wide nonce CSP lands — known gap) and eval in development.
+ */
+const posCsp = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
 const LISTING_PARAMS = [
   "size", "fit", "colour", "fabric", "sleeve", "pattern", "occasion",
   "price", "discount", "instock", "sort", "page",
@@ -46,6 +64,9 @@ const nextConfig: NextConfig = {
       { source: "/dev/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },
       { source: "/admin/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Cache-Control", value: "no-store" }] },
       { source: "/admin", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Cache-Control", value: "no-store" }] },
+      // POS-NFR-03: the register is never indexed or cached, and gets its own CSP.
+      { source: "/pos", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Cache-Control", value: "no-store" }, { key: "Content-Security-Policy", value: posCsp }] },
+      { source: "/pos/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Cache-Control", value: "no-store" }, { key: "Content-Security-Policy", value: posCsp }] },
       // PLP-02: filtered / sorted / paged listing URLs are crawlable but not indexed (canonical = clean URL).
       ...LISTING_PARAMS.map((key) => ({
         source: "/:path*",

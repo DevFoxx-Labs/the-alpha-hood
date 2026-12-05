@@ -15,6 +15,8 @@ export const DISCOUNT_REASONS = {
   regular: "Regular customer",
   mistake: "Our mistake (wrong tag, wait)",
   bulk: "Bulk / uniform order",
+  /** POS-SALE-12: set by the server for a staff purchase only — refused when typed at the register. */
+  staff: "Staff purchase",
 } as const;
 export type DiscountReason = keyof typeof DISCOUNT_REASONS;
 
@@ -52,7 +54,7 @@ export function parseAdjustments(raw: unknown): Adjustment[] {
   const seen = new Set<string>();
   for (const r of raw) {
     const o = (r && typeof r === "object" ? r : {}) as Record<string, unknown>;
-    const reason = typeof o.reason === "string" && o.reason in DISCOUNT_REASONS ? (o.reason as DiscountReason) : null;
+    const reason = typeof o.reason === "string" && o.reason in DISCOUNT_REASONS && o.reason !== "staff" ? (o.reason as DiscountReason) : null;
     if (!reason) throw new DiscountInputError("Choose a reason for the discount.");
     const value = o.value;
     const kind = o.kind;

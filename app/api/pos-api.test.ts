@@ -61,6 +61,9 @@ import { POST as stockCountPOST } from "./pos/stock/count/route";
 import { POST as stockScanPOST } from "./pos/stock/scan/route";
 import { GET as adminPosReportsGET } from "./admin/pos/reports/route";
 import { GET as adminPosGstGET } from "./admin/pos/gst/route";
+import { GET as attendanceGET, POST as attendancePOST } from "./pos/attendance/route";
+import { GET as adminAttendanceGET } from "./admin/pos/attendance/route";
+import nextConfig from "../../next.config";
 import { bumpSettingsVersion } from "@/lib/settings/version";
 import { resolveStockLedger } from "@/lib/stock/ledger";
 
@@ -626,5 +629,35 @@ describe("POS-M5 store reports over HTTP", () => {
     expect(csv.headers.get("content-type")).toContain("text/csv");
     expect((await csv.text()).split(String.fromCharCode(13, 10))[0]).toContain("section");
     expect((await resolveAudit().list({ target: "store:QSR-06" })).map((a) => a.action)).toContain("report.pos_gst_csv");
+  });
+});
+
+describe("POS-M6 over HTTP", () => {
+  it("the register has its own CSP (no third parties, no framing) and is never cached", async () => {
+    const rules = await nextConfig.headers!();
+    const pos = rules.find((r) => r.source === "/pos")!;
+    const csp = pos.headers.find((h) => h.key === "Content-Security-Policy")!.value;
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("connect-src 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("object-src 'none'");
+    expect(pos.headers.find((h) => h.key === "Cache-Control")!.value).toBe("no-store");
+  });
+
+  it("clock in / out for the signed-in person; twice is refused; admin sees hours", async () => {
+    const { pairingCode } = await (await devicesPOST(req("/api/admin/pos/devices", "POST", { storeCode: "PAP-01", name: "M6 till" }, { cookie: owner }))).json();
+    const dev = cookieOf(await enrolPOST(req("/api/pos/enrol", "POST", { code: pairingCode })), "ah_pos_dev")!;
+    const { staff, setupCode } = await (await posStaffPOST(req("/api/admin/pos/staff", "POST", { name: "M6 associate", assignments: [{ storeCode: "PAP-01", role: "pos_associate" }] }, { cookie: owner }))).json();
+    await pinPOST(req("/api/pos/pin", "POST", { staffId: staff.id, setupCode, pin: "482910" }, { cookie: dev }));
+    const cookie = `${dev}; ${cookieOf(await sessionPOST(req("/api/pos/session", "POST", { staffId: staff.id, pin: "482910" }, { cookie: dev })), "ah_pos")}`;
+    expect((await attendancePOST(req("/api/pos/attendance", "POST", { action: "in" }, { cookie: dev }))).status).toBe(401);
+    expect((await attendancePOST(req("/api/pos/attendance", "POST", { action: "in", staffId: "x" }, { cookie }))).status).toBe(422);
+    expect((await attendancePOST(req("/api/pos/attendance", "POST", { action: "in" }, { cookie }))).status).toBe(200);
+    expect((await attendancePOST(req("/api/pos/attendance", "POST", { action: "in" }, { cookie }))).status).toBe(409);
+    expect((await (await attendanceGET(req("/api/pos/attendance", "GET", undefined, { cookie }))).json()).open).toBeTruthy();
+    expect((await attendancePOST(req("/api/pos/attendance", "POST", { action: "out" }, { cookie }))).status).toBe(200);
+    expect((await adminAttendanceGET(req("/api/admin/pos/attendance", "GET"))).status).toBe(401);
+    const hours = await (await adminAttendanceGET(req("/api/admin/pos/attendance?store=PAP-01", "GET", undefined, { cookie: owner }))).json();
+    expect(hours.staffHours.some((x: { staffId: string }) => x.staffId === staff.id)).toBe(true);
   });
 });

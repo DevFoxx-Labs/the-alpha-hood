@@ -83,7 +83,72 @@ export interface DepositStore {
   update(id: string, expectedVersion: number, next: PosDeposit): Promise<PosDeposit | null>;
 }
 
+/** POS-AUTH-06 attendance: one row per clock-in; `outAt` is set at clock-out. One open row per person (database rule). */
+export interface Attendance {
+  id: string;
+  staffId: string;
+  staffName: string;
+  storeCode: string;
+  deviceId: string;
+  inAt: string;
+  outAt: string | null;
+  /** IST day of the clock-in. */
+  day: string;
+  version: number;
+}
+
+export class AlreadyClockedInError extends Error {
+  constructor() {
+    super("Already clocked in");
+    this.name = "AlreadyClockedInError";
+  }
+}
+
+export interface AttendanceStore {
+  /** Throws AlreadyClockedInError when the person has an open clock-in anywhere. */
+  clockIn(a: Attendance): Promise<Attendance>;
+  openFor(staffId: string): Promise<Attendance | null>;
+  /** Conditional on still being open; null = already clocked out. */
+  clockOut(id: string, at: string): Promise<Attendance | null>;
+  list(q: { storeCode?: string; staffId?: string; from?: string; to?: string; limit?: number }): Promise<Attendance[]>;
+}
+
 const clone = <T>(v: T | null | undefined): T | null => (v ? (structuredClone(v) as T) : null);
+
+export function createMemoryAttendanceStore(): AttendanceStore {
+  const rows = new Map<string, Attendance>();
+  return {
+    async clockIn(a) {
+      if ([...rows.values()].some((x) => x.staffId === a.staffId && !x.outAt)) throw new AlreadyClockedInError();
+      rows.set(a.id, structuredClone(a));
+      return clone(a)!;
+    },
+    openFor: async (staffId) => clone([...rows.values()].find((x) => x.staffId === staffId && !x.outAt)),
+    async clockOut(id, at) {
+      const cur = rows.get(id);
+      if (!cur || cur.outAt) return null;
+      const next = { ...cur, outAt: at, version: cur.version + 1 };
+      rows.set(id, next);
+      return clone(next);
+    },
+    list: async (q) =>
+      [...rows.values()]
+        .filter((x) => (!q.storeCode || x.storeCode === q.storeCode) && (!q.staffId || x.staffId === q.staffId) && (!q.from || x.day >= q.from) && (!q.to || x.day <= q.to))
+        .sort((a, b) => b.inAt.localeCompare(a.inAt))
+        .slice(0, Math.min(q.limit ?? 500, 2000))
+        .map((x) => clone(x)!),
+  };
+}
+
+export function resolveAttendance(env: Env = process.env): AttendanceStore {
+  const db = dbStores(env);
+  if (db) return db.attendance;
+  if (mockDataAllowed(env)) return devSingleton("pos-attendance", createMemoryAttendanceStore);
+  const fail = async (): Promise<never> => {
+    throw new BackendUnavailableError("Attendance");
+  };
+  return { clockIn: fail, openFor: fail, clockOut: fail, list: fail };
+}
 
 export function createMemoryPaymentStore(): PaymentStore {
   const rows = new Map<string, PosPayment>();

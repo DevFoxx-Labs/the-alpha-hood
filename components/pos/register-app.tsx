@@ -8,6 +8,7 @@ import { POS_ROLE_META, type PosRole } from "@/lib/pos/permissions";
 import { cn } from "@/lib/utils";
 import { api } from "./api";
 import { DepositPanel } from "./deposit-panel";
+import { ClockButton, ConnectionBanner } from "./register-extras";
 import { ReturnPanel } from "./return-panel";
 import { StockPanel } from "./stock-panel";
 import { SellPanel } from "./sell-panel";
@@ -92,12 +93,14 @@ export function RegisterApp() {
             <span>
               {me.name} <span className="text-muted-foreground">· {POS_ROLE_META[me.role].label}</span>
             </span>
+            <ClockButton onSessionEnd={() => void lock()} />
             <AButton variant="outline" size="sm" onClick={() => void lock()} aria-label="Lock the register">
               <AIcon icon={LockIcon} /> Lock
             </AButton>
           </div>
         ) : null}
       </header>
+      <ConnectionBanner />
       <main className="flex flex-1 items-start justify-center p-4 sm:p-8">
         {phase === "loading" ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
         {phase === "off" ? <p className="max-w-sm text-center text-sm">The point of sale is switched off. Ask the owner (Settings).</p> : null}

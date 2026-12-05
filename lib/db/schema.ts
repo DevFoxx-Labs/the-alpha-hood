@@ -569,7 +569,20 @@ export interface PosReturnsTable {
   doc: string;
 }
 
+/** POS-M6: clock-in / out. open_staff = staff id while clocked in (UNIQUE), NULL after. */
+export interface PosAttendanceTable {
+  id: string;
+  staff_id: string;
+  open_staff: string | null;
+  store_code: string;
+  day: string;
+  in_at: Date;
+  version: number;
+  doc: string;
+}
+
 export interface Database {
+  pos_attendance: PosAttendanceTable;
   pos_returns: PosReturnsTable;
   pos_payments: PosPaymentsTable;
   pos_deposits: PosDepositsTable;

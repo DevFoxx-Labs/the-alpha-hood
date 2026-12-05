@@ -136,6 +136,8 @@ export interface PosSale {
   /** POS-M3a: units returned so far per bill line index, and refunded so far per tender index. */
   returned?: Record<string, number>;
   refundedTenders?: number[];
+  /** POS-SALE-12: a staff member's own purchase (staff discount, approved by a store lead). */
+  staffPurchase?: { buyerId: string; buyerName: string; percent: number; approverId: string; approverName: string } | null;
   /** POS-SALE-04: the coupon applied (server-checked). */
   coupon?: { code: string; discount: number } | null;
   /** POS-SALE-05: manual discounts / overrides, who gave them and who approved. */

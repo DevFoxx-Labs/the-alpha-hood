@@ -154,7 +154,7 @@ export async function cashReport(deps: ReportDeps, p: Period) {
   };
 }
 
-export type ExceptionKind = "discount" | "override" | "void" | "no_sale" | "return" | "own_sale_return" | "big_cash_refund";
+export type ExceptionKind = "discount" | "override" | "void" | "no_sale" | "return" | "own_sale_return" | "big_cash_refund" | "staff_purchase";
 
 export interface ExceptionRow {
   kind: ExceptionKind;
@@ -174,6 +174,10 @@ export async function exceptionsReport(deps: ReportDeps, p: Period) {
   const shifts = (await deps.shifts.list({ storeCode: p.storeCode, from: p.from, to: p.to, limit: 1000 })) as Shift[];
   const rows: ExceptionRow[] = [];
   for (const s of done) {
+    if (s.staffPurchase) {
+      rows.push({ kind: "staff_purchase", at: s.createdAt, storeCode: s.storeCode, staffId: s.staffPurchase.buyerId, staffName: s.staffPurchase.buyerName, approverId: s.staffPurchase.approverId, amount: s.totals.payable, ref: s.number, note: `${s.staffPurchase.percent}% staff discount · rung by ${s.cashierName}` });
+      continue;
+    }
     if (s.manual && s.manual.total > 0) {
       const override = s.manual.items.some((i) => i.kind === "price");
       rows.push({ kind: override ? "override" : "discount", at: s.createdAt, storeCode: s.storeCode, staffId: s.manual.byId, staffName: s.cashierName, approverId: s.manual.approverId, amount: s.manual.total, ref: s.number, note: s.manual.items.map((i) => i.reason).join(", ") });

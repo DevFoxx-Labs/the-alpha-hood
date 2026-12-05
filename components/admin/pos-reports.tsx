@@ -17,6 +17,7 @@ type Sales = { totals: { bills: number; voided: number; units: number; sales: nu
 type Cash = { perCashier: { staffId: string; shifts: number; variance: number; short: number; over: number; worst: number }[]; depositsVsCash: { storeCode: string; day: string; cashTaken: number; deposited: number; gap: number }[] };
 type Exceptions = { rows: { kind: string; at: string; storeCode: string; staffName: string; approverId: string | null; amount: number; ref: string; note: string }[]; perPerson: { staffId: string; staffName: string; counts: Record<string, number>; amount: number }[] };
 type Commission = { people: { staffId: string; name: string; units: number; sales: number; returns: number; net: number }[] };
+type Att = { staffHours: { staffId: string; name: string; days: number; hours: number; clockedInNow: boolean }[] };
 type Gst = { gstin: string; b2c: { rate: number; taxable: number; cgst: number; sgst: number; value: number }[]; b2b: { number: string; buyerGstin: string; buyer: string; value: number }[]; hsn: { hsn: string; rate: number; qty: number; taxable: number; value: number }[]; creditNotes: { number: string; against: string; value: number }[]; documents: { invoices: { first: string | null; last: string | null; total: number; cancelled: number }; creditNotes: { first: string | null; last: string | null; total: number } } };
 
 const KINDS = [
@@ -25,8 +26,9 @@ const KINDS = [
   { value: "exceptions", label: "Exceptions" },
   { value: "commission", label: "Commission" },
   { value: "gst", label: "GST month" },
+  { value: "attendance", label: "Attendance" },
 ];
-const EXC_LABEL: Record<string, string> = { discount: "Hand discount", override: "Price changed", void: "Void", no_sale: "Drawer opened, no sale", return: "Return", own_sale_return: "Return of own sale", big_cash_refund: "Big cash refund" };
+const EXC_LABEL: Record<string, string> = { discount: "Hand discount", override: "Price changed", void: "Void", no_sale: "Drawer opened, no sale", return: "Return", own_sale_return: "Return of own sale", big_cash_refund: "Big cash refund", staff_purchase: "Staff purchase" };
 const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "medium", timeZone: "Asia/Kolkata" });
 
 function useLoad<T>(url: string | null) {
@@ -87,8 +89,8 @@ export function PosReportsScreen() {
   const { data: locs } = useLoad<{ locations: Location[] }>("/api/admin/locations");
   const stores = (locs?.locations ?? []).filter((l) => l.type === "store");
   const qs = new URLSearchParams({ kind, ...(store ? { store } : {}), ...(params.get("from") ? { from: params.get("from")! } : {}), ...(params.get("to") ? { to: params.get("to")! } : {}) }).toString();
-  const reportUrl = kind === "gst" ? (store ? `/api/admin/pos/gst?store=${store}&month=${month}` : null) : `/api/admin/pos/reports?${qs}`;
-  const { data, error, reload } = useLoad<Sales & Cash & Exceptions & Commission & Gst>(reportUrl);
+  const reportUrl = kind === "gst" ? (store ? `/api/admin/pos/gst?store=${store}&month=${month}` : null) : kind === "attendance" ? `/api/admin/pos/attendance?${qs}` : `/api/admin/pos/reports?${qs}`;
+  const { data, error, reload } = useLoad<Sales & Cash & Exceptions & Commission & Gst & Att>(reportUrl);
 
   return (
     <div className="space-y-5">
@@ -210,6 +212,18 @@ export function PosReportsScreen() {
             ]}
           />
         </div>
+      ) : kind === "attendance" ? (
+        <DataTable
+          rows={data.staffHours}
+          rowKey={(r) => r.staffId}
+          empty={{ title: "No clock-ins", description: "Nobody clocked in during this period." }}
+          columns={[
+            { key: "n", header: "Person", cell: (r) => r.name },
+            { key: "d", header: "Days", className: "text-right", cell: (r) => r.days },
+            { key: "h", header: "Hours", className: "text-right", cell: (r) => <span className="tabular-nums">{r.hours}</span> },
+            { key: "o", header: "Now", cell: (r) => (r.clockedInNow ? <StatusBadge status="in" label="Clocked in" tone="success" /> : "—") },
+          ]}
+        />
       ) : kind === "commission" ? (
         <DataTable
           rows={data.people}

@@ -17,6 +17,7 @@ import { type Adjustment, computeManual, DiscountInputError, type ManualResult, 
 import type { PosStaff } from "./auth-types";
 import { attachedCustomer, parseBuyer } from "./customers";
 import { earnOnSale, prepareWallet, returnWallet, takeWallet, type WalletDeps } from "./wallet";
+import { approveStaffPurchase, prepareStaffPurchase } from "./staff-purchase";
 import type { OrderStore } from "@/lib/orders/store";
 import { annualSpend } from "@/lib/loyalty/service";
 import { billPrefix, type BagLineInput, gstinMatchesState, parseBag, parseTenders, type PosSale, SALE_KEY_RE, SaleInputError, type SaleLine, type SaleSeller, type SaleBuyer, type SaleCustomer, type SaleTotals, settle, type TenderInput, VOID_WINDOW_MS } from "./sale-types";
@@ -227,13 +228,14 @@ export async function counterParties(deps: SaleDeps, ctx: PosContext, input: { c
 }
 
 /** POS-SALE-01…03: the bag as priced on the server, plus how many of each are in this store (display only). */
-export async function quoteBag(deps: SaleDeps, ctx: PosContext, input: { lines: unknown; coupon?: unknown; adjustments?: unknown; customer?: unknown }, now = new Date()) {
+export async function quoteBag(deps: SaleDeps, ctx: PosContext, input: { lines: unknown; coupon?: unknown; adjustments?: unknown; customer?: unknown; staffPurchase?: unknown }, now = new Date()) {
   return wrap(async () => {
     const bag = parseBag(input.lines);
     const { location } = await sellerFor(deps, ctx.storeCode);
     const { customer } = await counterParties(deps, ctx, { customer: input.customer }, now);
     const { coupon, context } = await couponFor(input.coupon, customer, deps);
-    const adjustments = parseAdjustments(input.adjustments);
+    const staff = await prepareStaffPurchase(deps, ctx, input.staffPurchase);
+    const adjustments = staff ? [staff.adjustment] : parseAdjustments(input.adjustments);
     const priced = await price(deps, location.address.state, bag, { coupon, customer: context, adjustments });
     const levels = await deps.stock.levels({ locationCodes: [ctx.storeCode], productIds: [...new Set(bag.map((l) => l.productId))] });
     const here = (l: BagLineInput) => levels.find((x) => x.productId === l.productId && x.size === l.size)?.onHand ?? 0;
@@ -242,7 +244,8 @@ export async function quoteBag(deps: SaleDeps, ctx: PosContext, input: { lines: 
       lines: priced.lines,
       totals: priced.totals,
       coupon: priced.coupon,
-      manual: manual ? { total: manual.total, base: manual.base, shareBp: manual.shareBp, override: manual.override, needsApproval: needsApproval(ctx.staff, ctx.storeCode, manual), overCounterLimit: manual.shareBp > COUNTER_MAX_BP } : null,
+      manual: manual ? { total: manual.total, base: manual.base, shareBp: manual.shareBp, override: manual.override, needsApproval: staff ? true : needsApproval(ctx.staff, ctx.storeCode, manual), overCounterLimit: staff ? false : manual.shareBp > COUNTER_MAX_BP } : null,
+      staffPurchase: staff ? { buyerId: staff.buyer.id, buyerName: staff.buyer.name, percent: staff.percent } : null,
       stock: bag.map((l) => ({ productId: l.productId, size: l.size, here: here(l) })),
     };
   });
@@ -256,7 +259,7 @@ export async function quoteBag(deps: SaleDeps, ctx: PosContext, input: { lines: 
 export async function completeSale(
   deps: SaleDeps,
   ctx: PosContext,
-  input: { key: unknown; lines: unknown; tenders: unknown; customer?: unknown; buyer?: unknown; coupon?: unknown; adjustments?: unknown; approver?: unknown; spendToken?: unknown },
+  input: { key: unknown; lines: unknown; tenders: unknown; customer?: unknown; buyer?: unknown; coupon?: unknown; adjustments?: unknown; approver?: unknown; spendToken?: unknown; staffPurchase?: unknown },
   now = new Date(),
   /**
    * Server only (POS-PAY-02): a UPI QR payment the gateway confirmed, with the customer / buyer resolved when the QR
@@ -277,11 +280,16 @@ export async function completeSale(
     const { location, seller, prefix } = await sellerFor(deps, ctx.storeCode);
     const { customer, buyer } = confirmed ? { customer: confirmed.customer ?? null, buyer: confirmed.buyer ?? null } : await counterParties(deps, ctx, input, now);
     const { coupon, context } = await couponFor(input.coupon, customer, deps);
-    const adjustments = parseAdjustments(input.adjustments);
+    const typed = parseAdjustments(input.adjustments);
+    // POS-SALE-12: a staff purchase replaces hand discounts with the staff discount, approved by a store lead.
+    const staff = confirmed ? null : await prepareStaffPurchase(deps, ctx, input.staffPurchase);
+    if (staff && typed.length) throw new SaleInputError("A staff purchase can't have other hand discounts.");
+    const adjustments = staff ? [staff.adjustment] : typed;
     const priced = await price(deps, location.address.state, bag, { coupon, customer: context, adjustments });
     if (priced.coupon && !priced.coupon.ok) throw new SaleInputError(priced.coupon.reason ?? "That coupon can't be used on this bill.");
     // POS-SALE-05: approved here, or (UPI QR) already approved when the QR was made.
-    const approver = confirmed ? (confirmed.approverId ? await deps.store.getStaff(confirmed.approverId) : null) : await authoriseManual(deps, ctx, priced.manual, input.approver, now);
+    const staffApprover = staff ? await approveStaffPurchase({ ...deps, sales: deps.sales }, ctx, staff, priced.totals.total, input.approver, now) : null;
+    const approver = staffApprover ?? (confirmed ? (confirmed.approverId ? await deps.store.getStaff(confirmed.approverId) : null) : await authoriseManual(deps, ctx, priced.manual, input.approver, now));
     if (confirmed && priced.manual && needsApproval(ctx.staff, ctx.storeCode, priced.manual) && !approver) throw new PosAuthError("needs_approval", "The discount wasn't approved.", 409);
     const lines = await salespeople(deps, ctx, priced.lines, bag);
     const settled = settle(priced.totals.total, tenders);
@@ -309,6 +317,7 @@ export async function completeSale(
       customer,
       buyer,
       coupon: priced.coupon?.ok ? { code: priced.coupon.code, discount: priced.coupon.discount } : null,
+      staffPurchase: staff && staffApprover ? { buyerId: staff.buyer.id, buyerName: staff.buyer.name, percent: staff.percent, approverId: staffApprover.id, approverName: staffApprover.name } : null,
       manual: priced.manual && priced.manual.total > 0 ? { total: priced.manual.total, shareBp: priced.manual.shareBp, items: priced.manual.applied, byId: ctx.staff.id, approverId: approver?.id ?? null, approverName: approver?.name ?? null } : null,
     };
     // Wallet value is taken just before the bill's transaction (own ledgers, unique references) and put back if the

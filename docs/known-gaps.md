@@ -273,6 +273,16 @@
   - Reports read up to 1,000 documents per query; there's no paging.
   - The GSTR-1 mapping (B2CS / B2CL, sections) needs the CA.
   - Alerts go by email only (no SMS / WhatsApp), and only when an email provider is live.
+- 🟠 POS-M6 still open:
+  - integrated card machine (POS-DEV-04 P1, provider needed);
+  - customer display (POS-DEV-05: bag / total / UPI QR / consent on a second screen);
+  - label printing from the register;
+  - click & collect (P2) and offline selling (P2);
+  - **Hindi labels on the register**;
+  - Esc-to-lock / F8 park keys (park isn't built);
+  - the pilot week and the **pentest of POS money flows**.
+  - The register CSP still allows inline scripts (see the site-wide nonce CSP gap).
+- 🟡 Staff purchase applies only to card / cash / machine payments — not with UPI QR (the QR path ignores it).
 - 🟠 **UPI QR works only with the demo gateway.** Razorpay's QR API isn't wired yet (`createQrPayment` is absent, so
   the register refuses UPI QR). Use the card / UPI machine.
 - 🟠 **UPI QR is confirmed by polling only** (every 3 s while the QR is on screen). There's no webhook, and "Stop

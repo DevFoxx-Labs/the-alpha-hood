@@ -323,6 +323,8 @@ import "./pos-exchange-contract";
 import "./pos-inventory-contract";
 // ── POS-M5: reports & loss prevention ─────────────────────────────────────────────────────────────
 import "./pos-report-contract";
+// ── POS-M6: clock-in / out, staff purchases ───────────────────────────────────────────────────────
+import "./pos-m6-contract";
 
 // ── Guard: database code must never reach the browser bundle ─────────────────────────────────────
 import { existsSync as fileExists, readFileSync as readSource, readdirSync, statSync } from "node:fs";

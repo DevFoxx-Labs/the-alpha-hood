@@ -121,6 +121,8 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
         ],
         help: "Not set = store credit only. Prepaid online orders always go back to the original payment (or store credit).",
       },
+      { env: "POS_STAFF_DISCOUNT_PCT", label: "Staff discount on staff purchases at the counter (%)", type: "int", range: { min: 0, max: 50, def: 0, unit: "%" }, help: "0 = staff purchases are off. A store lead (not the buyer, not the cashier) approves each one." },
+      { env: "POS_STAFF_PURCHASE_LIMIT_INR", label: "Staff purchase limit per person per month (₹)", type: "int", range: { min: 0, max: 1_000_000, def: 10000, unit: "₹" }, help: "By bill total, all stores. 0 = no limit. Default ₹10,000." },
       { env: "POS_ALERT_VOIDS_PER_DAY", label: "Alert the owner when one person voids more bills than this in a day", type: "int", range: { min: 0, max: 1000, def: 3, unit: "bills" }, help: "One email per person and day. 0 = no alert. Default 3." },
       { env: "POS_ALERT_DISCOUNT_INR_PER_DAY", label: "Alert the owner when one person gives more hand discount than this in a day (₹)", type: "int", range: { min: 0, max: 1_000_000, def: 2000, unit: "₹" }, help: "One email per person and day. 0 = no alert. Default ₹2,000." },
       { env: "POS_ALERT_NO_SALE_PER_DAY", label: "Alert the owner when one person opens the drawer without a sale more than this in a day", type: "int", range: { min: 0, max: 1000, def: 5, unit: "times" }, help: "0 = no alert. Default 5." },

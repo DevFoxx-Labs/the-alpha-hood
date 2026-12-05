@@ -19,6 +19,20 @@ Items only the owner can do. Never ticked off without the owner's confirmation.
 - [ ] Until then: keep the placeholder looks only on a preview, or switch the section off in both layouts.
 - [ ] Decide the lookbook font: Lexend Zetta (from the brief) or our Anton.
 
+## 2026-12-05 (after POS-M6a: hardening, clock in/out, staff purchase)
+- [ ] Decide the staff discount (Settings → Warehouse checks → "Staff discount on staff purchases", 0 % = off now) and
+      the monthly limit per person (default ₹10,000).
+- [ ] An employee privacy notice for staff (PIN hash, attendance, sales per person) — lawyer to review. This is not the
+      customer Privacy Notice.
+- [ ] Decide the rest of M6:
+  - which card / UPI machine provider (integrated machine);
+  - whether you want a customer-facing screen;
+  - Hindi labels on the register;
+  - click & collect (P2);
+  - offline selling (P2 — only if stores really need it).
+- [ ] Before the store opens: run `/security-review`, a one-week pilot in one store, and an external pentest of the POS
+      money flows (POS.md §15.7).
+
 ## 2026-12-05 (after POS-M5: store reports & alerts)
 - [ ] Set the alert levels (Settings → Warehouse checks). The defaults are: more than 3 voids, ₹2,000 of hand
       discounts, 5 drawer opens without a sale, or 5 returns by one person in a day.

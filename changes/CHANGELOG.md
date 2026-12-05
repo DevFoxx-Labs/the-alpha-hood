@@ -1,5 +1,54 @@
 # Change log
 
+## 2026-12-05 — POS-M6a: hardening — register CSP, clock in/out, staff purchase, connection-lost state, keys (POS-AUTH-06, POS-SALE-12, POS-NFR-02/03/05)
+
+**Asked for:** "अब POS-M6 शुरू करो". M6 mixes software items with hardware / provider / P2 items. This is **M6a**: the
+parts that need no outside decision. The rest is listed under "Not in M6a".
+
+**What changed.**
+- **Register CSP (POS-NFR-03):** `/pos` gets its own `Content-Security-Policy` — everything from our origin only, no
+  objects, no framing (`frame-ancestors 'none'`), forms only to us — plus `no-store` and `noindex`. `'unsafe-inline'`
+  scripts stay until the site-wide nonce CSP (existing gap).
+- **Clock in / out (POS-AUTH-06):**
+  - any POS role, from the register header; one open clock-in per person (a database rule, also under parallel
+    taps); clock out only at the store you clocked in at; server times;
+  - Admin → Store reports → **Attendance** (days and hours per person);
+  - migration `2026_12_14_029_pos_attendance` (additive, after the lookbook's 028).
+- **Staff purchase (POS-SALE-12):**
+  - "Staff purchase for <person>" in the bag;
+  - the staff discount % and the monthly limit per person are admin settings (`POS_STAFF_DISCOUNT_PCT` — 0 = off,
+    fail closed — and `POS_STAFF_PURCHASE_LIMIT_INR`, default ₹10,000);
+  - a store lead's PIN is required, never the buyer's or the cashier's;
+  - it can't be combined with hand discounts, and the reason "staff" can't be typed at the register;
+  - the bill records the buyer and the approver, and it shows in Exceptions as "Staff purchase".
+- **Connection lost (POS-NFR-02 P0):** a red banner when the browser goes offline or the server can't be reached
+  (30 s check): "don't take payment until it's back". The register stays online-only (offline selling is P2).
+- **Keys (POS-NFR-05):** F2 = scan / search box, F4 = Pay.
+- **Docs:**
+  - updated in place: `docs/features/pos-registers-and-sign-in.md`, `pos-selling-and-bills.md`,
+    `pos-reports-and-alerts.md`;
+  - the M6 section in `POS-BUILD-NOTES.md`.
+
+**Threat model.**
+- **Self-approved staff discounts.** The approver must be a store lead of this store and not the cashier or the
+  buyer (tested); the monthly limit is checked across all stores; a 0 % setting turns it off.
+- **Typing the staff reason to skip limits.** Refused (422, tested).
+- **Attendance tampering.** Server time only; only the signed-in person; one open row per person (UNIQUE); clock-out
+  only at the store you clocked in at (tested).
+- **XSS / clickjacking on the register.** The CSP and `frame-ancestors 'none'` (header test).
+
+**Not in M6a (needs a decision, hardware or is P2):**
+- integrated card machine (POS-DEV-04 P1 — needs the provider);
+- customer display (POS-DEV-05);
+- label printer at the register (POS-DEV-06 — Admin → Labels exists);
+- click & collect (POS-SALE-10, P2);
+- offline selling (POS-NFR-02 P2);
+- Hindi labels on the register;
+- the pilot week and the pentest.
+
+Tests: `lib/db/pos-m6-contract.ts` (memory + MySQL) and HTTP tests (CSP header, attendance 401 / 422 / 409, admin
+hours).
+
 ## 2026-12-05 — POS-M5: store reports & loss-prevention alerts (POS-RPT-02…06)
 
 **Asked for:** "अब POS-M5 शुरू करो".

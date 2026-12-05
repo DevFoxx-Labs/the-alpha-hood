@@ -529,4 +529,18 @@ export const MONGO_MIGRATIONS: MongoMigration[] = [
       if (await db.listCollections({ name: "lookbook_counts" }, { nameOnly: true }).hasNext()) await db.collection("lookbook_counts").drop();
     },
   },
+  {
+    name: "2026_12_14_029_pos_attendance",
+    async up(db) {
+      await ensureCollection(db, "pos_attendance");
+      await db.collection("pos_attendance").createIndexes([
+        { key: { openStaff: 1 }, name: "pos_attendance_open_uq", unique: true, partialFilterExpression: { openStaff: { $type: "string" } } },
+        { key: { storeCode: 1, day: 1 }, name: "pos_attendance_store_idx" },
+        { key: { staffId: 1, day: 1 }, name: "pos_attendance_staff_idx" },
+      ]);
+    },
+    async down(db) {
+      if (await db.listCollections({ name: "pos_attendance" }, { nameOnly: true }).hasNext()) await db.collection("pos_attendance").drop();
+    },
+  },
 ];

@@ -1218,6 +1218,31 @@ export function sqlMigrations(d: Driver): Record<string, Migration> {
         await db.schema.dropTable("lookbook_counts").ifExists().execute();
       },
     },
+
+    "2026_12_14_029_pos_attendance": {
+      async up(db: AnyDb) {
+        // POS-M6 (POS-AUTH-06). New table only.
+        await db.schema
+          .createTable("pos_attendance")
+          .ifNotExists()
+          .addColumn("id", "varchar(40)", (col) => col.primaryKey())
+          .addColumn("staff_id", "varchar(40)", (col) => col.notNull())
+          .addColumn("open_staff", "varchar(40)")
+          .addColumn("store_code", "varchar(8)", (col) => col.notNull())
+          .addColumn("day", "varchar(10)", (col) => col.notNull())
+          .addColumn("in_at", c.ts, (col) => col.notNull())
+          .addColumn("version", "integer", (col) => col.notNull())
+          .addColumn("doc", "text", (col) => col.notNull())
+          .modifyEnd(mysqlTable(d))
+          .execute();
+        await createIndex(db, d, "pos_attendance_open_uq", "pos_attendance", ["open_staff"], true);
+        await createIndex(db, d, "pos_attendance_store_idx", "pos_attendance", ["store_code", "day"]);
+        await createIndex(db, d, "pos_attendance_staff_idx", "pos_attendance", ["staff_id", "day"]);
+      },
+      async down(db: AnyDb) {
+        await db.schema.dropTable("pos_attendance").ifExists().execute();
+      },
+    },
   };
 }
 

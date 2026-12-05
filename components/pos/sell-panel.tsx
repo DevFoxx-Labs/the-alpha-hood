@@ -30,6 +30,7 @@ type Priced = {
   stock: { productId: string; size: string; here: number }[];
   coupon: { code: string; ok: boolean; discount: number; reason?: string } | null;
   manual: { total: number; shareBp: number; needsApproval: boolean; overCounterLimit: boolean } | null;
+  staffPurchase?: { buyerId: string; buyerName: string; percent: number } | null;
 };
 type Lookup = { kind: "unit"; productId: string; size: string; title: string; here: number } | { kind: "colour"; title: string } | { kind: "retired" | "unknown"; code: string | null };
 type MachineTender = { id: number; type: Exclude<TenderType, "cash" | "upi_qr">; amount: string; rrn: string; approval: string; last4: string };
@@ -55,6 +56,8 @@ export function SellPanel({ canPay, isLead, leads, team, meId, onSessionEnd }: {
   const [coupon, setCoupon] = useState("");
   const [adjustments, setAdjustments] = useState<AdjustmentDraft[]>([]);
   const [wallet, setWallet] = useState<WalletChoice>(NO_WALLET);
+  // POS-SALE-12: the staff member buying for themself (staff discount, a store lead approves).
+  const [staffBuyer, setStaffBuyer] = useState("");
   const [lead, setLead] = useState("");
   const [leadPin, setLeadPin] = useState("");
   // One sale key per bag (a retried "complete" returns the same bill; the customer's spend code is bound to it).
@@ -78,7 +81,7 @@ export function SellPanel({ canPay, isLead, leads, team, meId, onSessionEnd }: {
       return () => clearTimeout(id);
     }
     const id = setTimeout(async () => {
-      const r = await api<{ bag: Priced }>("/api/pos/bag", "POST", { lines: bag, ...(coupon ? { coupon } : {}), ...(adjustments.length ? { adjustments } : {}), ...(customer ? { customer: customer.token } : {}) });
+      const r = await api<{ bag: Priced }>("/api/pos/bag", "POST", { lines: bag, ...(coupon ? { coupon } : {}), ...(staffBuyer ? { staffPurchase: { staffId: staffBuyer } } : adjustments.length ? { adjustments } : {}), ...(customer ? { customer: customer.token } : {}) });
       if (n !== seq.current) return;
       if (r.ok) {
         setPriced(r.data.bag);
@@ -86,7 +89,7 @@ export function SellPanel({ canPay, isLead, leads, team, meId, onSessionEnd }: {
       } else fail(r);
     }, 120);
     return () => clearTimeout(id);
-  }, [bag, coupon, adjustments, customer, fail]);
+  }, [bag, coupon, adjustments, customer, staffBuyer, fail]);
 
   const add = useCallback(
     async (raw: string) => {
@@ -129,6 +132,7 @@ export function SellPanel({ canPay, isLead, leads, team, meId, onSessionEnd }: {
     ...(adjustments.length ? { adjustments } : {}),
     ...(priced?.manual?.needsApproval && lead ? { approver: { staffId: lead, pin: leadPin } } : {}),
     ...(wallet.spendToken ? { spendToken: wallet.spendToken } : {}),
+    ...(staffBuyer ? { staffPurchase: { staffId: staffBuyer }, adjustments: undefined, approver: lead ? { staffId: lead, pin: leadPin } : undefined } : {}),
   });
 
   function finished(s: PosSale) {
@@ -145,6 +149,7 @@ export function SellPanel({ canPay, isLead, leads, team, meId, onSessionEnd }: {
     setCoupon("");
     setAdjustments([]);
     setWallet(NO_WALLET);
+    setStaffBuyer("");
     setLead("");
     setLeadPin("");
     setBillsTick((t) => t + 1);
@@ -199,6 +204,22 @@ export function SellPanel({ canPay, isLead, leads, team, meId, onSessionEnd }: {
     if (!r.ok) return fail(r);
     finished(r.data.sale);
   }
+
+  // POS-NFR-05 keyboard: F2 = scan / search box, F4 = Pay.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "F2") {
+        e.preventDefault();
+        (document.querySelector("input[data-scan-input]") as HTMLInputElement | null)?.focus();
+      } else if (e.key === "F4" && canPay && priced && bag.length && !paying) {
+        e.preventDefault();
+        setError(null);
+        setPaying(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [canPay, priced, bag.length, paying]);
 
   const quick = [...new Set([Math.ceil(cashDue / 100) * 100, Math.ceil(cashDue / 10_000) * 10_000, Math.ceil(cashDue / 50_000) * 50_000, Math.ceil(cashDue / 200_000) * 200_000])].filter((v) => v > 0).slice(0, 4);
 
@@ -315,6 +336,20 @@ export function SellPanel({ canPay, isLead, leads, team, meId, onSessionEnd }: {
               onAdjustments={setAdjustments}
             />
             {priced?.manual?.overCounterLimit ? <p className="text-sm text-destructive">This discount is above what anyone at the counter can approve — lower it.</p> : null}
+            {canPay && team.length > 1 ? (
+              <label className="flex flex-wrap items-center gap-2 text-sm">
+                <span>Staff purchase for</span>
+                <select className="h-8 rounded-md border border-input bg-background px-2 text-xs" aria-label="Staff member buying for themself" value={staffBuyer} onChange={(e) => (setStaffBuyer(e.target.value), e.target.value ? setAdjustments([]) : null)}>
+                  <option value="">— not a staff purchase —</option>
+                  {team.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+                {priced?.staffPurchase ? <span className="text-red-600">{priced.staffPurchase.percent}% staff discount</span> : null}
+              </label>
+            ) : null}
           </div>
         ) : null}
         {priced ? (
@@ -412,7 +447,7 @@ export function SellPanel({ canPay, isLead, leads, team, meId, onSessionEnd }: {
         </div>
         {priced?.manual?.needsApproval ? (
           <div className="space-y-2 rounded-lg border border-border p-3">
-            <p className="text-sm font-medium">Discount above your limit — a store lead approves it</p>
+            <p className="text-sm font-medium">{staffBuyer ? "Staff purchase — a store lead (not the buyer) approves it" : "Discount above your limit — a store lead approves it"}</p>
             <ApproverFields leads={leads} id={lead} pin={leadPin} onId={setLead} onPin={setLeadPin} />
           </div>
         ) : null}
