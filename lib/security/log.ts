@@ -12,6 +12,7 @@ export type SecurityEvent =
   | "pos_exception_threshold"
   | "pos_offline_bill_rejected"
   | "pos_offline_bills_missing"
+  | "pos_offline_number_reuse"
   | "collect_code_mismatch"
   | "payment_amount_mismatch"
   | "payment_late_success"

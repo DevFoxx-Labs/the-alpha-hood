@@ -8,7 +8,7 @@ import { posCan } from "./permissions";
 import { type ReturnBuild, ReturnBillError, type PosReturnStore } from "./return-store";
 import { allocateRefund, CASH_REFUND_LIMIT, creditPrefix, exchangeOwner, parseReturnLines, planReturnLines, POS_RETURN_REASONS, type PosReturn, type PosReturnReason, type RefundPart, ReturnInputError } from "./return-types";
 import { completeSale, quoteBag, type SaleDeps } from "./sale";
-import { parseTenders, SaleInputError, settle } from "./sale-types";
+import { INTERNAL_KEY_PREFIX, isReservedKey, parseTenders, SaleInputError, settle } from "./sale-types";
 import { attachedCustomer } from "./customers";
 import type { PosSale } from "./sale-types";
 import { istDate, shiftIsStale } from "./shift-types";
@@ -249,13 +249,15 @@ export async function exchange(
   input: { saleId: unknown; key: unknown; lines: unknown; reason: unknown; newLines: unknown; tenders?: unknown; customer?: unknown; approver?: unknown; machineRefunded?: unknown },
   now = new Date(),
 ): Promise<{ ret: PosReturn; sale: Awaited<ReturnType<typeof completeSale>>["sale"]; replay: boolean }> {
-  if (typeof input.key !== "string" || !/^[A-Za-z0-9-]{16,60}$/.test(input.key)) throw new PosAuthError("invalid_input", "Missing exchange key. Reload the register.", 422);
+  if (typeof input.key !== "string" || !/^[A-Za-z0-9-]{16,59}$/.test(input.key) || isReservedKey(input.key)) throw new PosAuthError("invalid_input", "Missing exchange key. Reload the register.", 422);
+  const rKey = `${INTERNAL_KEY_PREFIX}${input.key}-r`;
+  const sKey = `${INTERNAL_KEY_PREFIX}${input.key}-s`;
   const quote = await quoteBag(deps, ctx, { lines: input.newLines, customer: input.customer }, now);
   const price = quote.totals.total;
   const extra = Array.isArray(input.tenders) ? input.tenders : [];
   // Check the money BEFORE any document is made: the returned value (as it stands now) + the extra payment must cover
   // the new items — so a missing payment never leaves a credit note behind.
-  if (!(await deps.returns.byKey(ctx.device.id, `${input.key}-r`))) {
+  if (!(await deps.returns.byKey(ctx.device.id, rKey))) {
     try {
       const sale = typeof input.saleId === "string" ? await deps.sales.get(input.saleId) : null;
       if (sale && sale.storeCode === ctx.storeCode) {
@@ -267,9 +269,9 @@ export async function exchange(
       throw e;
     }
   }
-  const r = await createReturn(deps, ctx, { saleId: input.saleId, key: `${input.key}-r`, lines: input.lines, reason: input.reason, to: "exchange", approver: input.approver, machineRefunded: input.machineRefunded }, now, price);
+  const r = await createReturn(deps, ctx, { saleId: input.saleId, key: rKey, lines: input.lines, reason: input.reason, to: "exchange", approver: input.approver, machineRefunded: input.machineRefunded }, now, price);
   const kept = r.ret.refunds.reduce((n, p) => n + (p.type === "exchange" && p.returnId === r.ret.id ? p.amount : 0), 0);
   const tenders = [...(kept > 0 ? [{ type: "exchange", returnId: r.ret.id, amount: Math.min(kept, price) }] : []), ...extra];
-  const { sale, replay } = await completeSale(deps, ctx, { key: `${input.key}-s`, lines: input.newLines, tenders, customer: input.customer }, now);
+  const { sale, replay } = await completeSale(deps, ctx, { key: sKey, lines: input.newLines, tenders, customer: input.customer }, now);
   return { ret: r.ret, sale, replay: r.replay && replay };
 }

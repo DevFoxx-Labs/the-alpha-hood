@@ -176,6 +176,12 @@ export const BAG_MAX_LINES = 50;
 /** Per product + size on one bill: the same cap as the online bag (one price engine, `STORE_CONFIG.maxQtyPerSku`). */
 export const BAG_MAX_QTY = STORE_CONFIG.maxQtyPerSku;
 export const SALE_KEY_RE = /^[A-Za-z0-9-]{16,64}$/;
+/**
+ * M7e (security review): keys the server makes itself (an exchange's credit note + new bill) start with this; a key
+ * sent by the register may not, so it can never collide with — and replay — an exchange's documents.
+ */
+export const INTERNAL_KEY_PREFIX = "xc-";
+export const isReservedKey = (k: unknown) => typeof k === "string" && k.toLowerCase().startsWith(INTERNAL_KEY_PREFIX);
 export const SALE_ID_RE = /^sale_[a-f0-9]{20}$/;
 
 /** Income-tax Act s.269ST: no cash receipt of ₹2,00,000 or more from one person for one transaction. */

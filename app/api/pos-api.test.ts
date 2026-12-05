@@ -591,6 +591,11 @@ describe("POS-M3b exchange + no-bill returns over HTTP", () => {
     expect(r.sale.lines[0]).toMatchObject({ productId: product.id, size: b });
     expect(r.sale.tenders.map((t: { type: string }) => t.type)).toEqual(["exchange"]);
     expect((await exchangePOST(req("/api/pos/exchange", "POST", body, { cookie }))).status).toBe(200);
+    // M7e security review: the exchange's own documents can't be replayed through the sale / return routes.
+    expect(r.sale.key).toBe(`xc-${body.key}-s`);
+    expect((await salePOST(req("/api/pos/sale", "POST", { key: `xc-${body.key}-s`, lines: body.newLines, tenders: [{ type: "cash", tendered: 10_000_00 }] }, { cookie }))).status).toBe(422);
+    expect((await returnPOST(req("/api/pos/return", "POST", { saleId: bill.id, key: `XC-${body.key}-r`, lines: body.lines, reason: "size", to: "cash" }, { cookie }))).status).toBe(422);
+    expect((await exchangePOST(req("/api/pos/exchange", "POST", { ...body, key: `xc-${body.key}` }, { cookie }))).status).toBe(422);
   });
 });
 

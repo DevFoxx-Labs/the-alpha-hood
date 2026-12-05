@@ -99,9 +99,17 @@ export async function preparePack(deps: OfflineDeps, ctx: PosContext, now = new 
   if (!shift) throw new PosAuthError("conflict", "Open a shift first.", 409);
   if (shiftIsStale(shift, now)) throw new PosAuthError("conflict", `This shift is from ${shift.businessDate}. Close it first.`, 409);
   const open = await deps.offline.openFor(ctx.device.id);
-  if (open) throw new PosAuthError("conflict", "This register still has an offline pack. Send its bills and close it first.", 409);
   const { location, seller } = await sellerFor(deps, ctx.storeCode);
   const items = await priceList(deps, ctx.storeCode, location.address.state);
+  if (open) {
+    // M7e: a refresh keeps the SAME pack and number block (prices + time window renewed). Numbers are never handed
+    // out twice; a new block is only issued after the old pack is closed (shift close / another person).
+    if (open.shiftId !== shift.id || open.staffId !== ctx.staff.id) throw new PosAuthError("conflict", "This register still has an offline pack. Send its bills and close it first.", 409);
+    const next: OfflinePack = { ...open, items, seller, placeOfSupply: location.address.state, billLimit: offlineBillLimit(env), expiresAt: new Date(now.getTime() + offlineMaxHours(env) * 3_600_000).toISOString(), refreshedAt: now.toISOString(), version: open.version + 1 };
+    const saved = await deps.offline.update(open.id, open.version, next);
+    if (!saved) throw new PosAuthError("conflict", "The offline pack is busy. Try again.", 409);
+    return packView(saved);
+  }
   const base: Omit<OfflinePack, "from" | "to"> = {
     id: `opk_${randomBytes(10).toString("hex")}`,
     deviceId: ctx.device.id,
@@ -164,6 +172,11 @@ function parseBill(raw: unknown): { seq: number; number: string; at: Date; lines
 /** Step 3 (online again): records queued bills, then (optionally) closes the pack. */
 export async function syncPack(deps: OfflineDeps, ctx: PosContext, input: { packId: unknown; bills: unknown; close?: unknown }, now = new Date()) {
   const pack = await myPack(deps, ctx, input.packId);
+  // M7e (security review): a closed pack takes no more bills — its numbers are settled (recorded or missing).
+  if (pack.status !== "open") {
+    securityEvent("pos_offline_bill_rejected", { store: pack.storeCode, pack: pack.id });
+    throw new PosAuthError("conflict", "This offline pack is closed. Its bills can't be added any more — ask head office.", 409);
+  }
   if (!Array.isArray(input.bills) || input.bills.length > MAX_BILLS_PER_SYNC) throw new PosAuthError("invalid_input", `Send up to ${MAX_BILLS_PER_SYNC} bills at a time.`, 422);
   const results: BillResult[] = [];
   for (const raw of input.bills) {
@@ -189,6 +202,11 @@ async function recordBill(deps: OfflineDeps, pack: OfflinePack, b: NonNullable<R
   if (t < Date.parse(pack.issuedAt) || t > now.getTime() + CLOCK_SKEW_MS) return reject("The bill's time is outside the offline period.");
   if (financialYear(b.at) !== pack.fy) return reject("The bill is from another financial year.");
   const existing = await deps.sales.byKey(pack.deviceId, `offline-${b.number}`);
+  // A number already recorded under ANOTHER pack is never "the same bill" (defence in depth: numbers are never reissued).
+  if (existing && existing.offline?.packId !== pack.id) {
+    securityEvent("pos_offline_number_reuse", { store: pack.storeCode, pack: pack.id });
+    return reject("This bill number was already used by another offline pack.");
+  }
   if (existing) {
     await markSynced(deps, pack.id, b.seq);
     return { number: b.number, status: "already" };
@@ -240,8 +258,10 @@ async function markSynced(deps: OfflineDeps, id: string, seq: number) {
 
 /**
  * Step 4: closes the pack. `lastUsed` = the highest number the register printed (from its own counter, kept apart
- * from the queue). Unused numbers after it go back to the series. Printed-but-never-sent numbers are listed as
- * missing (they can't be reissued: a paper bill may exist).
+ * from the queue). Printed-but-never-sent numbers are listed as **missing**; numbers after `lastUsed` as **unused**.
+ * M7e (security review): no number of a closed pack is ever issued again — the register's word about what it
+ * printed can't be trusted, so the series moves on past the whole block (unused numbers = "cancelled, never
+ * issued" in the GSTR-1 document summary). Packs are refreshed in place, so this happens about once per shift.
  */
 export async function closePack(deps: Pick<OfflineDeps, "offline">, ctx: Pick<PosContext, "device" | "storeCode" | "staff">, input: { packId: unknown; lastUsed: unknown }, now = new Date(), by?: string) {
   for (let i = 0; i < 10; i++) {
@@ -253,8 +273,11 @@ export async function closePack(deps: Pick<OfflineDeps, "offline">, ctx: Pick<Po
     const last = Math.max(maxSynced, reported ?? maxSynced);
     const missing: number[] = [];
     for (let n = pack.from; n <= last; n++) if (!pack.synced.includes(n)) missing.push(n);
-    const next: OfflinePack = { ...pack, status: "closed", lastUsed: reported, cancelled: missing, closedAt: now.toISOString(), closedBy: by ?? ctx.staff.id, version: pack.version + 1 };
-    const saved = await deps.offline.close(pack.id, pack.version, next, last + 1);
+    const unused: number[] = [];
+    for (let n = last + 1; n <= pack.to; n++) unused.push(n);
+    const next: OfflinePack = { ...pack, status: "closed", lastUsed: reported, cancelled: missing, unused, closedAt: now.toISOString(), closedBy: by ?? ctx.staff.id, version: pack.version + 1 };
+    // returnFrom = to + 1 → the series never goes back.
+    const saved = await deps.offline.close(pack.id, pack.version, next, pack.to + 1);
     if (saved) {
       if (missing.length) securityEvent("pos_offline_bills_missing", { store: pack.storeCode, pack: pack.id, count: missing.length });
       return { missing };
@@ -271,4 +294,4 @@ export async function adminClosePack(deps: Pick<OfflineDeps, "offline">, packId:
 }
 
 /** What the admin sees: no price list. */
-export const packSummary = (p: OfflinePack) => ({ id: p.id, storeCode: p.storeCode, deviceId: p.deviceId, staffName: p.staffName, status: p.status, numbers: `${offlineNumber(p, p.from)} – ${offlineNumber(p, p.to)}`, issuedAt: p.issuedAt, expiresAt: p.expiresAt, synced: p.synced.length, missing: p.cancelled.map((n) => offlineNumber(p, n)), closedAt: p.closedAt, closedBy: p.closedBy });
+export const packSummary = (p: OfflinePack) => ({ id: p.id, storeCode: p.storeCode, deviceId: p.deviceId, staffName: p.staffName, status: p.status, numbers: `${offlineNumber(p, p.from)} – ${offlineNumber(p, p.to)}`, issuedAt: p.issuedAt, refreshedAt: p.refreshedAt ?? null, expiresAt: p.expiresAt, synced: p.synced.length, missing: p.cancelled.map((n) => offlineNumber(p, n)), unused: (p.unused ?? []).map((n) => offlineNumber(p, n)), closedAt: p.closedAt, closedBy: p.closedBy });

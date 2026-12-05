@@ -8,8 +8,8 @@ import type { OfflinePackView } from "./offline-types";
  * - **Series:** every register has its own prefix (`O` + digit + 2 letters/digits, e.g. `O7K2`). It can never clash
  *   with a store series (2 letters + 2 digits) or INV / CN. Per financial year, `next` is the first unissued number.
  * - **Issue** (one transaction): the register may hold at most ONE open pack (UNIQUE), and the pack takes
- *   `from..to` from the series. **Close** (one transaction) gives back the unused tail when no later block was issued,
- *   so the series stays gap-free when nothing (or only part) was used offline.
+ *   `from..to` from the series. **Close** (one transaction) closes the pack. The service passes `returnFrom = to + 1`,
+ *   so no number is ever issued twice (M7e security review); the store keeps the parameter for that rule only.
  * - Writes are conditional on `version`.
  */
 export interface OfflinePack extends OfflinePackView {
@@ -21,6 +21,10 @@ export interface OfflinePack extends OfflinePackView {
   lastUsed: number | null;
   /** Numbers that were issued but can never be used (pack closed by an admin with bills lost on the device). */
   cancelled: number[];
+  /** M7e: numbers after the last printed one — never issued, never reused ("cancelled, never issued"). */
+  unused?: number[];
+  /** M7e: last price / time-window refresh (same pack, same numbers). */
+  refreshedAt?: string | null;
   closedAt: string | null;
   closedBy: string | null;
   version: number;

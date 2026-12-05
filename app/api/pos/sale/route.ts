@@ -1,3 +1,4 @@
+import { isReservedKey } from "@/lib/pos/sale-types";
 import { guardPublicWrite, jsonError, PRIVATE_NO_STORE } from "@/lib/http/guard";
 import { rateLimiter } from "@/lib/http/rate-limit";
 import { posContext } from "@/lib/pos/auth";
@@ -27,6 +28,8 @@ export async function POST(request: Request) {
       const gift = await rateLimiter.hit(`pos-gift:device:${ctx.device.id}`, 20, 60 * 60_000);
       if (!gift.ok) return jsonError(429, "rate_limited", "Too many gift card tries on this register. Wait an hour.");
     }
+    // M7e: server-made keys (exchange documents) can't be sent by the register.
+    if (isReservedKey(body.key)) return jsonError(422, "invalid_input", "Missing key. Reload the register.", PRIVATE_NO_STORE);
     const { sale, replay } = await completeSale(deps, ctx, { key: body.key, lines: body.lines, tenders: body.tenders, customer: body.customer, buyer: body.buyer, coupon: body.coupon, adjustments: body.adjustments, approver: body.approver, spendToken: body.spendToken, staffPurchase: body.staffPurchase });
     if (!replay && sale.manual) alertLater("discount", ctx.storeCode, { id: ctx.staff.id, name: ctx.staff.name });
     return Response.json({ sale, replay }, { status: replay ? 200 : 201, headers: PRIVATE_NO_STORE });

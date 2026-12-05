@@ -19,6 +19,14 @@ Items only the owner can do. Never ticked off without the owner's confirmation.
 - [ ] Until then: keep the placeholder looks only on a preview, or switch the section off in both layouts.
 - [ ] Decide the lookbook font: Lexend Zetta (from the brief) or our Anton.
 
+## 2026-12-06 (after POS-M7e: security review, pilot plan, pentest scope)
+- [ ] **Pentest:** send `docs/alpha-hood-store-kit/POS-PENTEST-SCOPE.md` to 2–3 security firms (CERT-In empanelled if
+      possible) for a quote. Fill in the contact, staging URL and dates (marked `<OWNER: …>`). We need a **staging
+      server** for it (it doesn't exist yet — hosting is an open item).
+- [ ] **Pilot:** choose the pilot store and the week; work through `POS-PILOT-PLAN.md` §1 (legal name, GSTIN, SMS,
+      hardware, opening stock count, training).
+- [ ] CA: offline packs leave unused numbers as "cancelled, never issued" — confirm how to report them in GSTR-1.
+
 ## 2026-12-06 (after POS-M7d: offline selling)
 - [ ] To start: Admin → Settings → Warehouse checks → "Offline selling at the counter" on. Hours (4) and bill limit
       (₹10,000) are set there.

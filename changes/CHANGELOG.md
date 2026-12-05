@@ -1,5 +1,45 @@
 # Change log
 
+## 2026-12-06 — POS-M7e: security review of the whole POS, fixes, pilot plan, pentest scope
+
+**Asked for:** "हाँ, अब M7e शुरू करो" and "offline वाली कमी ठीक करो और M7e आगे बढ़ाओ".
+
+**Reviews.**
+- `/security-review` of M7a–M7d (commits `e74efc7`…`fc338dc`): a find pass and an independent false-positive check.
+  It confirmed one Medium insider flaw in offline selling (7/10), fixed below.
+- A separate review of M1a–M6b (auth, approvals, shifts, selling, wallet, UPI QR, returns, exchanges, online returns,
+  stock, reports, admin routes): no finding at confidence ≥ 7. Five lower-confidence items: one fixed, four logged
+  in `docs/known-gaps.md`.
+
+**Fixed.**
+- **Offline numbers reused through a closed pack** (Medium, insider).
+  - Before: bills could still be added to a closed pack, and closing gave unused numbers back on the register's
+    word. A cashier could pre-record cheap fake bills under numbers that the next pack reissued; the real expensive
+    bills then synced as "already" — skimmed cash, stock not deducted, no alert.
+  - Now:
+    - a closed pack refuses every bill (409 + security event);
+    - no number of a pack is ever issued again (the series always moves past the block; unused numbers are stored
+      as `unused` = "cancelled, never issued");
+    - a number already recorded by another pack is rejected (`pos_offline_number_reuse`);
+    - the 30-minute refresh updates the SAME pack (prices + time window), so unused numbers appear about once per
+      shift, not every 30 minutes.
+- **Exchange keys could collide with register keys** (low).
+  - Before: an exchange's credit note / new bill used `<key>-r` / `<key>-s`, which a register could send itself,
+    making an exchange "replay" an unrelated document.
+  - Now: server-made keys start with `xc-`, and the sale, return, UPI and exchange routes refuse register keys with
+    that prefix.
+  - Old exchanges keep their old keys. A retry of an exchange started before this change would be a new exchange —
+    retries happen within seconds, so there is no practical risk.
+
+**Documents.**
+- `docs/alpha-hood-store-kit/POS-PILOT-PLAN.md` (Hindi, for the owner and the pilot store): preparation, the daily
+  checklist, a planned test per day, go / no-go, a 1-page SOP, the issue sheet.
+- `docs/alpha-hood-store-kit/POS-PENTEST-SCOPE.md` (English, for the external firm): system, scope / out of scope,
+  staging accounts, abuse cases to test, rules of engagement, deliverables.
+
+Tests: offline contract updated (refresh keeps the pack, closed pack refuses bills, numbers never reissued — the
+review's exploit path); exchange reserved-key HTTP test. Feature doc `docs/features/pos-offline-selling.md` updated.
+
 ## 2026-12-06 — POS-M7d: offline selling (POS-NFR-02)
 
 **Asked for:** "अब M7d शुरू करो". Owner decisions: at most 4 hours offline, at most ₹10,000 a bill, cash only, no returns

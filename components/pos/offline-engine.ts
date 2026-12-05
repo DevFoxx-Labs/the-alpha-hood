@@ -7,8 +7,9 @@ import { api } from "./api";
  * POS-M7d on the register: the offline pack, the queue of bills made offline, and the last number printed — kept in
  * this browser's local storage (staff device; prices and bills only — no customer data, nothing secret).
  *
- * - `maintain()` (every minute while online): sends queued bills; renews the pack every 30 minutes when nothing is
- *   waiting (closing the old one gives its unused numbers back); prepares one if missing.
+ * - `maintain()` (every minute while online): sends queued bills; refreshes the pack every 30 minutes (same pack and
+ *   numbers, new prices and time window); prepares one if missing. A different person signed in → the old pack is
+ *   closed first (its unused numbers are never reused).
  * - `makeBill()` (offline): takes the next number of the pack, prices from the pack, records `last` FIRST, then
  *   queues the bill — so a number is never printed twice, even if the browser crashes in between.
  * - `closeForShift()`: before closing the shift — send everything and close the pack.
@@ -17,6 +18,7 @@ const PACK = "ah_pos_offline_pack";
 const QUEUE = "ah_pos_offline_queue";
 const LAST = "ah_pos_offline_last";
 const REJECTED = "ah_pos_offline_rejected";
+const FETCHED = "ah_pos_offline_fetched";
 const RENEW_MS = 30 * 60_000;
 /** Prepare is tried at most every 5 minutes (no shift / switched off → quiet retry later). */
 let lastPrepareTry = 0;
@@ -84,6 +86,7 @@ async function sendQueue(close: boolean): Promise<{ ok: boolean; message?: strin
       if (close) {
         localStorage.removeItem(PACK);
         localStorage.removeItem(LAST);
+        localStorage.removeItem(FETCHED);
       }
       return { ok: true };
     }
@@ -91,34 +94,34 @@ async function sendQueue(close: boolean): Promise<{ ok: boolean; message?: strin
   return { ok: false, message: "Too many offline bills to send at once — try again." };
 }
 
-/** Online housekeeping (call every minute): send bills, renew / prepare the pack. Errors are quiet (retried). */
+/** Online housekeeping (call every minute): send bills, refresh / prepare the pack. Errors are quiet (retried). */
 export async function maintain(staffId: string): Promise<void> {
   let pack = offlinePack();
-  if (pack && offlineQueue().some((b) => b.packId === pack!.id)) {
-    await sendQueue(false);
-  }
+  if (pack && offlineQueue().some((b) => b.packId === pack!.id)) await sendQueue(false);
   if (!pack) {
     const cur = await api<{ pack: OfflinePackView | null }>("/api/pos/offline");
     if (cur.ok && cur.data.pack) {
-      // A pack left open on the server (e.g. local storage cleared): close it; numbers we can't account for are listed.
+      // A pack left open on the server but not on this browser (local storage cleared): close it. We can't know
+      // which numbers were printed, so none of them is ever used again; unsent ones show as missing / unused.
       await api("/api/pos/offline", "POST", { action: "close", packId: cur.data.pack.id, lastUsed: null });
     }
   }
   pack = offlinePack();
-  const stale = pack && (Date.now() - Date.parse(pack.issuedAt) > RENEW_MS || pack.staffId !== staffId);
-  if (pack && stale && !offlineQueue().some((b) => b.packId === pack!.id)) {
-    const r = await sendQueue(true);
-    if (!r.ok) return;
+  const waiting = !!pack && offlineQueue().some((b) => b.packId === pack!.id);
+  // Another person signed in: close the old pack (bills sent first); a new one is prepared for them.
+  if (pack && pack.staffId !== staffId && !waiting) {
+    if (!(await sendQueue(true)).ok) return;
     pack = null;
   }
-  if (!pack && Date.now() - lastPrepareTry > 5 * 60_000) {
-    lastPrepareTry = Date.now();
-    const r = await api<{ pack: OfflinePackView }>("/api/pos/offline", "POST", { action: "prepare" });
-    if (r.ok) {
-      write(PACK, r.data.pack);
-      localStorage.removeItem(LAST);
-    }
-  }
+  const due = !pack ? Date.now() - lastPrepareTry > 5 * 60_000 : !waiting && Date.now() - read<number>(FETCHED, 0) > RENEW_MS;
+  if (!due) return;
+  lastPrepareTry = Date.now();
+  const r = await api<{ pack: OfflinePackView }>("/api/pos/offline", "POST", { action: "prepare" });
+  if (!r.ok) return;
+  // A refresh returns the same pack (same numbers): the last printed number stays.
+  if (r.data.pack.id !== pack?.id) localStorage.removeItem(LAST);
+  write(PACK, r.data.pack);
+  write(FETCHED, Date.now());
 }
 
 /** Before closing the shift: send every offline bill and close the pack. */

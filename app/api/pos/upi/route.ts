@@ -1,3 +1,4 @@
+import { isReservedKey } from "@/lib/pos/sale-types";
 import { guardPublicWrite, jsonError, PRIVATE_NO_STORE } from "@/lib/http/guard";
 import { rateLimiter } from "@/lib/http/rate-limit";
 import { posContext } from "@/lib/pos/auth";
@@ -20,6 +21,8 @@ export async function POST(request: Request) {
     if (!rl.ok) return jsonError(429, "rate_limited", "Too many QR codes. Wait a moment.");
     const body = asObject(g.body);
     rejectUnknownFields(body, ["key", "lines", "tenders", "customer", "buyer", "coupon", "adjustments", "approver"]);
+    // M7e: server-made keys (exchange documents) can't be sent by the register.
+    if (isReservedKey(body.key)) return jsonError(422, "invalid_input", "Missing key. Reload the register.", PRIVATE_NO_STORE);
     const p = await startUpiQr(deps, ctx, { key: body.key, lines: body.lines, tenders: body.tenders, customer: body.customer, buyer: body.buyer, coupon: body.coupon, adjustments: body.adjustments, approver: body.approver });
     return Response.json({ payment: paymentView(p) }, { status: 201, headers: PRIVATE_NO_STORE });
   } catch (error) {

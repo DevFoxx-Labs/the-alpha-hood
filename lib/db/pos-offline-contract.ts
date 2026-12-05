@@ -68,8 +68,13 @@ for (const target of testTargets()) {
       expect(pack.items.find((i) => i.productId === product.id && i.size === SIZE)).toMatchObject({ unitMrp: product.mrp });
       expect(pack.billLimit).toBe(10_000_00);
       expect(JSON.stringify(pack)).not.toMatch(/customer/i); // no customer data offline
+      // M7e: preparing again (the 30-minute refresh) keeps the SAME pack and numbers — also when two run at once.
       const race = await Promise.allSettled([preparePack(deps(), ctx), preparePack(deps(), ctx)]);
-      expect(race.every((r) => r.status === "rejected")).toBe(true);
+      for (const r of race) if (r.status === "fulfilled") expect(r.value).toMatchObject({ id: pack.id, from: pack.from, to: pack.to });
+      expect(race.some((r) => r.status === "fulfilled")).toBe(true);
+      // Another person on this register can't take over the pack (it must be closed first).
+      const lead = await till();
+      await expect(preparePack(deps(), { ...lead, device: ctx.device, storeCode: ctx.storeCode })).rejects.toMatchObject({ code: "conflict" });
     });
 
     it("sync: records bills with the printed number, stock down, drawer up; idempotent; never trusts the register", async () => {
@@ -125,20 +130,25 @@ for (const target of testTargets()) {
       expect((await s.sales.byNumber(b.number))!.offline!.short).toEqual([{ productId: product.id, size: SIZE2, qty: 2 }]);
     });
 
-    it("close: unused numbers go back (gap-free); printed-but-not-sent numbers are missing; the shift waits for the pack", async () => {
+    it("close: numbers are never issued twice; printed-but-not-sent are missing; a closed pack takes no bills; the shift waits", async () => {
       const ctx = await till();
       await openShift(deps(), ctx, { float });
       const p1 = await preparePack(deps(), ctx);
-      // Nothing used → closing gives the whole block back.
       await expect(closeShift(deps(), ctx, { counted: float })).rejects.toMatchObject({ code: "conflict" });
-      expect(await closePack(deps(), ctx, { packId: p1.id, lastUsed: p1.from - 1 })).toEqual({ missing: [] });
+      // Two bills sent, the register says it printed three → the third is missing, the rest unused; none reused.
+      const res = await syncPack(deps(), ctx, { packId: p1.id, bills: [bill(p1, p1.from, [{ productId: product.id, size: SIZE, qty: 1 }]), bill(p1, p1.from + 1, [{ productId: product.id, size: SIZE, qty: 1 }])], close: { lastUsed: p1.from + 2 } });
+      expect(res.closed).toEqual({ missing: [p1.from + 2] });
+      const closed = (await s.offline.get(p1.id))!;
+      expect(closed.unused).toHaveLength(p1.to - p1.from - 2);
+      // M7e security review: the exploit path — close early without saying what was printed, then add bills to the
+      // closed pack and get the same numbers again on the next pack — is closed.
       const p2 = await preparePack(deps(), ctx);
-      expect(p2.from).toBe(p1.from);
-      // Two bills sent, the register says it printed three → the third is missing; the next block starts after it.
-      const res = await syncPack(deps(), ctx, { packId: p2.id, bills: [bill(p2, p2.from, [{ productId: product.id, size: SIZE, qty: 1 }]), bill(p2, p2.from + 1, [{ productId: product.id, size: SIZE, qty: 1 }])], close: { lastUsed: p2.from + 2 } });
-      expect(res.closed).toEqual({ missing: [p2.from + 2] });
+      expect(p2.from).toBe(p1.to + 1);
+      expect(await closePack(deps(), ctx, { packId: p2.id, lastUsed: null })).toEqual({ missing: [] });
+      await expect(syncPack(deps(), ctx, { packId: p2.id, bills: [bill(p2, p2.from, [{ productId: product.id, size: SIZE, qty: 1 }])] })).rejects.toMatchObject({ code: "conflict" });
       const p3 = await preparePack(deps(), ctx);
-      expect(p3.from).toBe(p2.from + 3);
+      expect(p3.from).toBe(p2.to + 1);
+      expect(await s.sales.byNumber(offlineNumber(p2, p2.from))).toBeNull();
       await closePack(deps(), ctx, { packId: p3.id, lastUsed: null });
       // The drawer now holds the float + the two offline cash bills: the blind count matches → closes.
       const sh = (await s.shifts.openFor(ctx.device.id))!;

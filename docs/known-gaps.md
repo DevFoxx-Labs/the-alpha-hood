@@ -283,6 +283,14 @@
     - the online bag accepts only sizes in stock online, so a store-only size can't be ordered for pickup;
     - no last-day reminder and no admin list / report of collect orders;
     - GST place of supply for pickup orders needs the CA;
+  - M7e security review (6 Dec 2026), lower-confidence items still open (insider / defence in depth):
+    - 🟡 the customer's spend code approves "this bill", not an amount — a cashier could use the full coin / credit
+      allowance (`lib/pos/wallet.ts`). Fix later: show the amount on the customer screen before the code is read.
+    - 🟡 leftover exchange credit is store-wide, not bound to the customer (`lib/pos/wallet.ts`).
+    - 🟡 the staff-purchase monthly limit sums the latest 1,000 bills of the month (`lib/pos/staff-purchase.ts`).
+    - 🟡 register pairing-code guesses are limited per IP only (8 digits, 10 min).
+    - Offline: every pack closing leaves its unused numbers as "cancelled, never issued" (about one block per shift)
+      — the price of never reusing a number; the CA should confirm the GSTR-1 document summary.
   - offline selling (M7d) built. Open:
     - no lock / second sign-in while offline;
     - the queue lives in local storage (cleared browser data = unsent bills lost, numbers reported missing only if
